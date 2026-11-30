@@ -1,108 +1,12 @@
-// Source for the shim we PREPEND directly into MV3 service-worker
-// `background.js` files at install time.
-//
-// After the electron-chrome-extensions integration landed, most of the
-// chrome.* APIs (tabs, windows, permissions, management, runtime
-// messaging, action, contextMenus, cookies, etc.) come from the library's
-// own session preload. The library does NOT implement
-// chrome.userScripts (Tampermonkey/Violentmonkey gate userscript
-// injection on this) or chrome.scripting.executeScript, so we still ship
-// a polyfill for those and forward to main via vimperium-ipc://.
-//
-// The reason this is prepended on disk rather than registered as a
-// session preload: in Electron 41 we observed `registerPreloadScript`
-// with `type: 'service-worker'` doesn't actually fire for
-// chrome-extension service workers. Patching the file on disk is the
-// only injection point that reliably runs before the extension's own
-// SW code.
-//
-// Strict mode + IIFE so the shim never leaks identifiers into the
-// extension's own global. Idempotent: a reinstall over a previously
-// patched background.js sees the magic comment and skips. All overrides
-// are conditional (`if (typeof X !== 'function')`) so we never clobber
-// what the library OR Electron already provide.
-//
-// Versions:
-//   V1–V6 — hand-rolled stubs for chrome.tabs, permissions, management,
-//           runtime, action, scripting, userScripts. Mostly redundant
-//           after V7.
-//   V7 — slim to chrome.userScripts + chrome.scripting.executeScript
-//        only; conditional overrides. electron-chrome-extensions
-//        provides the rest of the surface.
-//   V8 — force-overwrite chrome.userScripts.* and
-//        chrome.scripting.executeScript (Electron 41 ships partial
-//        stubs that throw or no-op; the typeof guard was skipping
-//        our impl). Plus a shim-ran beacon so we can confirm in
-//        main's log that the SW shim actually executed for each
-//        extension.
-//   V9 — wrap chrome.management.getSelf to return
-//        installType: 'development'. Tampermonkey 5.4.x in MV3 gates
-//        chrome.userScripts use on installType === 'development' (the
-//        Chrome dev-mode toggle). Without this Tampermonkey decides
-//        userScripts is unavailable and never even calls register().
-//   V10 — single-promise getSelf wrapper (V9's two-callback path
-//         called the user callback twice in callback-style mode,
-//         which Tampermonkey's popup choked on → white screen).
-//   V11 — chrome.proxy / chrome.privacy / chrome.browsingData stubs
-//         so VPN / privacy extensions like Browsec don't crash on
-//         first access (background.js:190 read 'settings' on
-//         undefined chrome.proxy).
-//   V12 — V11 stubs were silently failing on Browsec's chrome (likely
-//         frozen for unknown-permission keys); switch direct
-//         assignment to defineProperty-with-fallback so values land
-//         on sealed objects too. Added stubs for chrome.contentSettings
-//         / chrome.types / chrome.topSites / chrome.idle. Plus a
-//         post-patch-state beacon to confirm in main's log that the
-//         stubs actually took.
-//   V13 — Stop the whack-a-mole. Wrap self.chrome in a Proxy that
-//         returns a callable + chainable + event-like auto-stub for
-//         ANY unknown property. Browsec was failing on a new line
-//         (190 → 282 → 335) every iteration as we added stubs one
-//         namespace at a time; the Proxy means there ARE no missing
-//         namespaces from the SW's perspective. Specific patches
-//         (chrome.userScripts, chrome.scripting.executeScript,
-//         chrome.management.getSelf decoration) still land on the
-//         real chrome and the Proxy preserves them via Reflect.get.
-//   V14 — Real chrome.proxy.settings implementation: forwards the
-//         extension's chrome.proxy.config to main, which converts to
-//         Electron's session.setProxy() shape and applies to every
-//         partitioned session. Browsec / Hola / Hoxx / similar VPN
-//         extensions can now actually route traffic via Vimperium.
-//   V35 — chrome.runtime.onStartup actually fires on cold app start.
-//         The library exposes runtime.onInstalled but not onStartup,
-//         so until V35 listeners landed on a noop event stub. Browsec
-//         gates proxy-state restoration on onStartup — without this,
-//         the extension stays idle every cold launch until the user
-//         clicks Turn on. Cold-start detection is a one-shot
-//         /cold-start-check fetch against main: returns true exactly
-//         once per (extId, main-process-lifetime).
-//   V36 — diagnostic wrappers around chrome.runtime.onMessage and
-//         chrome.runtime.onConnect. Logs each message / port the SW
-//         actually receives so we can verify popup ↔ SW
-//         communication. Browsec's popup-side toggle clicks update
-//         state via runtime port; if the port message never reaches
-//         the SW, the proxy stays in whatever state it was at boot.
-//         No behaviour change — pure observability.
-//   V37 — chrome.storage.onChanged cross-context bridge. In Electron
-//         41 storage onChanged events fire only in the writing
-//         context; popup writes to chrome.storage.local don't reach
-//         the SW's listener, so Browsec's userPac state never re-
-//         dispatches in the SW context, setActualPac never runs, and
-//         the proxy stays on the previous country / smart-only state.
-//         Bridges via a /storage-poll long-poll: popup-side preload
-//         posts onChanged payloads to main, main queues per extId,
-//         SW shim drains and dispatches to its bridged onChanged
-//         listeners. Wraps chrome.storage so onChanged is OUR event
-//         while local/sync/session pass through to the real storage.
-//   V47 — 'sw-no-preload' beacon: reports a worker that started without
-//         the SW preload realm (in an unsandboxed renderer process).
-//   V48 — runtime.onMessage / onConnect / *External listeners see senders
-//         from side panels without `tab`, as in Chrome (main pushes the
-//         panel webContents ids over 'non-tab-views').
-//   V49 — the side panel id list arrives with the hello reply (usable for
-//         the first event); external messages are logged with their
-//         response time.
-//   V50 — and with the error text of failed responses.
+// Source of the shim prepended to MV3 service-worker files at install time
+// (manager.ts injects it). It fills what neither Electron nor
+// electron-chrome-extensions gives a worker: chrome.userScripts, proxy,
+// storage.onChanged across contexts, runtime.onStartup, an auto-stub for
+// any other missing namespace, and chrome.scripting only when the worker
+// has no native one. Prepended on disk because registerPreloadScript
+// ('service-worker') doesn't reliably run for extension workers.
+// Bump SW_SHIM_MAGIC on any change: installed workers are rewritten only
+// when it differs.
 
 import {
   LEGACY_CS_STORAGE_PORT,
@@ -111,7 +15,7 @@ import {
   LEGACY_SW_SHIM_V1_MAGIC,
 } from './legacy-names'
 
-export const SW_SHIM_MAGIC = '// __VIMPERIUM_SW_SHIM_V50__'
+export const SW_SHIM_MAGIC = '// __VIMPERIUM_SW_SHIM_V51__'
 export const SW_SHIM_FOOTER = '// __VIMPERIUM_SW_SHIM_END__'
 // Module service workers get the shim as a sibling module imported first
 // (see injectSwShim) instead of prepended inline.
@@ -1937,9 +1841,15 @@ const SW_SHIM_TEMPLATE = `${SW_SHIM_MAGIC}
     // chrome.management.getSelf) so the Proxy preserves their real
     // shape via Reflect.get.
 
-    // chrome.scripting: register into VIMPERIUM_OVERRIDES same as
-    // chrome.userScripts above. Chromium's intrinsic chrome.scripting
-    // has the same non-writable-method problem.
+    // Electron's own chrome.scripting (extensions with the "scripting"
+    // permission) does everything: files, func results, ISOLATED/MAIN
+    // worlds, frames, CSS, registered scripts. Shadowing it with the
+    // fire-and-forget fallback below broke Bitwarden's autofill (no
+    // ExecutionWorld, no file injection). The fallback is only for a
+    // worker without it.
+    var nativeScripting = c.scripting
+    var hasNativeScripting = !!(nativeScripting && typeof nativeScripting.executeScript === 'function' && nativeScripting.ExecutionWorld)
+    if (!hasNativeScripting) {
     var scripting = {}
     VIMPERIUM_OVERRIDES['scripting'] = scripting
     try {
@@ -2024,6 +1934,9 @@ const SW_SHIM_TEMPLATE = `${SW_SHIM_MAGIC}
       if (typeof cb === 'function') Promise.resolve().then(function () { cb(); });
       return Promise.resolve();
     };
+    scripting.ExecutionWorld = { ISOLATED: 'ISOLATED', MAIN: 'MAIN' };
+    scripting.StyleOrigin = { AUTHOR: 'AUTHOR', USER: 'USER' };
+    }
 
     // chrome.tabs.create fallback. Normally chrome.tabs comes from
     // electron-chrome-extensions's session preload, but when the SW

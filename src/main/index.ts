@@ -68,6 +68,9 @@ import { backfillOriginalManifests, loadEnabledExtensionsInto, readBgSourceWindo
 import { startSwCdpInspector, setSwCdpAuthHandler, CDP_PORT, type SwCdpAuthResponse } from './extensions/sw-cdp-inspector'
 import { startSwRpcServer, getSwRpcServerInfo, type SwRpcRoutes } from './extensions/sw-rpc-server'
 import { LEGACY_IPC_HOST, LEGACY_IPC_SCHEME, LEGACY_PRELOAD_PATCH_MARKER } from './extensions/legacy-names'
+import { patchPreloadChromeSetting } from './extensions/preload-privacy-patch'
+import { createExtensionPopupWindow } from './extensions/popup-windows'
+import { extensionSettingsDeactivated, onPrivacySettingChanged } from './extensions/chrome-settings'
 import { SW_IPC_SCHEME, SW_SHIM_HOST } from './extensions/sw-shim'
 import {
   wireServiceWorkerBridge,
@@ -2627,16 +2630,13 @@ function patchLibraryPreloadForMV3SetIcon(): void {
     log.warn('extensions: cannot read preload for MV3-setIcon patch', { path: preloadPath, err: String(err) })
     return
   }
-  if (source.startsWith('// __VIMPERIUM_PRELOAD_PATCH_V5__')) {
-    log.info('extensions: preload-patch already applied (V3), skip')
-    return
-  }
+  if (source.startsWith('// __VIMPERIUM_PRELOAD_PATCH_V6__')) return
   // Strip stale markers from earlier revisions so we can re-mark V3. A
   // file marked V1/V2 already has the setIcon patches applied on disk;
   // the idempotent applyPatch below detects that and only adds the new
   // content-script storage patch. Newbro's markers (any version) go the
   // same way, so the file isn't marked twice.
-  source = source.replace(/^\/\/ __VIMPERIUM_PRELOAD_PATCH_V[1234]__\n/, '').replace(LEGACY_PRELOAD_PATCH_MARKER, '')
+  source = source.replace(/^\/\/ __VIMPERIUM_PRELOAD_PATCH_V[1-5]__\n/, '').replace(LEGACY_PRELOAD_PATCH_MARKER, '')
 
   // Each patch is idempotent: if the find-string is present, replace it;
   // if it's gone but the replacement's `sentinel` is already present
@@ -2763,20 +2763,23 @@ function patchLibraryPreloadForMV3SetIcon(): void {
   const r2 = applyPatch(r1.out, oldSetIcon, newSetIcon, 'const entries = Object.entries(details.imageData)')
   const r3 = applyPatch(r2.out, oldInvoke, newInvoke, 'await Promise.resolve(options.serialize')
 
-  if (!r1.ok || !r2.ok || !r3.ok) {
+  const r4 = patchPreloadChromeSetting(r3.out)
+
+  if (!r1.ok || !r2.ok || !r3.ok || r4 === null) {
     log.warn('extensions: preload patch did not match — library version drifted', {
       path: preloadPath,
       helperMatched: r1.ok,
       setIconMatched: r2.ok,
       invokeMatched: r3.ok,
+      chromeSettingMatched: r4 !== null,
     })
     return
   }
 
-  const patched = '// __VIMPERIUM_PRELOAD_PATCH_V5__\n' + r3.out
+  const patched = '// __VIMPERIUM_PRELOAD_PATCH_V6__\n' + r4
   try {
     writeFileSync(preloadPath, patched)
-    log.info('extensions: patched library preload (MV3 setIcon imageData)')
+    log.info('extensions: patched library preload (MV3 setIcon imageData, chrome.privacy)')
   } catch (err) {
     log.warn('extensions: cannot write patched preload', { path: preloadPath, err: String(err) })
   }
@@ -2988,14 +2991,21 @@ export function setupPartitionSession(partition: string): void {
   // background-script and popup contexts only works for extensions
   // loaded AFTER that preload is registered.
   try {
+    const openInWorkspace = (url: string): void => {
+      const target = workspaceWindowForPartition(partition)
+      if (!target) return
+      try { closeExtensionPopup(target.id) }
+      catch (err) { log.warn('extensions: closeExtensionPopup before open-tab', { err: String(err) }) }
+      target.show()
+      target.focus()
+      target.webContents.send('open-url-as-tab', url)
+    }
     getOrCreateExtensions(ses, {
       createTab: async (details) => {
         // The window the extension asked for (Claude opens its tabs next
-        // to its group), else the focused one.
+        // to its group), else the focused one; never a popup window.
         const requested = typeof details.windowId === 'number' ? BrowserWindow.fromId(details.windowId) : null
-        const win = (requested && !requested.isDestroyed() ? requested : null)
-          ?? BrowserWindow.getFocusedWindow()
-          ?? BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
+        const win = workspaceWindowForPartition(partition, requested)
         if (!win || win.isDestroyed()) throw new Error('no live window for chrome.tabs.create')
         const url = typeof details.url === 'string' ? details.url : 'about:blank'
         const wc = await createTabForExtension(win, partition, url, details.active !== false)
@@ -3017,6 +3027,18 @@ export function setupPartitionSession(partition: string): void {
       removeTab: (wc) => {
         try { destroyTabByWebContents(wc) }
         catch (err) { log.warn('extensions: ECE removeTab callback threw', { partition, err: String(err) }) }
+      },
+      workspaceWindow: () => workspaceWindowForPartition(partition),
+      createPopupWindow: (details, url) => createExtensionPopupWindow(ses, details, url, openInWorkspace),
+      openBrowserPage: (page, from) => {
+        const target = from && !from.isDestroyed() ? from : workspaceWindowForPartition(partition)
+        if (!target) return
+        try { closeExtensionPopup(target.id) }
+        catch (err) { log.warn('extensions: closeExtensionPopup before Settings', { err: String(err) }) }
+        if (target.isMinimized()) target.restore()
+        target.show()
+        target.focus()
+        target.webContents.send('shortcut', `open-settings:${page.section}${page.extensionId ? `:${page.extensionId}` : ''}`)
       },
     })
     // Push live browser-action state to every workspace window backed by
@@ -3040,6 +3062,22 @@ export function setupPartitionSession(partition: string): void {
   loadEnabledExtensionsInto(ses).catch((err) => {
     log.warn('extensions: loadEnabledExtensionsInto failed', { partition, err: String(err) })
   })
+}
+
+/** The profile's workspace window to put an extension's tab in: `preferred`
+ *  when it is one, else the focused or last used one. Never an extension's
+ *  popup window, nor another profile's window. */
+function workspaceWindowForPartition(partition: string, preferred?: BrowserWindow | null): BrowserWindow | null {
+  const candidates: BrowserWindow[] = []
+  for (const [wsId, w] of workspaceWindows) {
+    if (!w.isDestroyed() && partitionForWorkspace(wsId) === partition) candidates.push(w)
+  }
+  if (preferred && candidates.includes(preferred)) return preferred
+  const focused = BrowserWindow.getFocusedWindow()
+  if (focused && candidates.includes(focused)) return focused
+  const last = lastActiveWorkspaceId ? workspaceWindows.get(lastActiveWorkspaceId) : undefined
+  if (last && candidates.includes(last)) return last
+  return candidates[0] ?? null
 }
 
 /** Partitions configured so far — exported so the extension manager can
@@ -3954,6 +3992,14 @@ app.whenReady().then(async () => {
     if (proxyOwnerExtId && extId === proxyOwnerExtId) {
       log.info('extensions: proxy owner deactivated — reverting to system', { extId })
       applyProxyConfigToAllSessions({ mode: 'system' })
+    }
+    // The hook fires before uninstallExtension drops the entry.
+    queueMicrotask(() => extensionSettingsDeactivated(extId, !getExtensionEntry(extId)))
+  })
+  // Settings shows which extension controls a browser setting.
+  onPrivacySettingChanged(() => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w.isDestroyed()) w.webContents.send('extensions:privacy-changed')
     }
   })
 

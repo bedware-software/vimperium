@@ -65,6 +65,7 @@ import { registerIdentityIpc } from './extensions/identity'
 import { registerDebuggerIpc } from './extensions/debugger'
 import { registerTabGroupsIpc } from './extensions/tab-groups'
 import { dispatchActionClicked } from './chrome-extensions-bridge'
+import { privacyController } from './extensions/chrome-settings'
 import {
   listExtensions,
   installExtensionById,
@@ -1065,6 +1066,9 @@ export function registerIpcHandlers(): void {
       const context = pagePasswordContext(event)
       const prefs = loadSettings().passwordManager
       if (!context || !prefs.enabled || !prefs.offerToSave) return null
+      // An extension that took the setting over (Bitwarden as default
+      // password manager) turns Vimperium's offer off, as in Chrome.
+      if (privacyController('passwordSavingEnabled')?.value === false) return null
       const username = String(input?.username || '').trim().slice(0, 16_384)
       const password = String(input?.password || '').slice(0, 16_384)
       if (!username || !password) return null
@@ -1091,6 +1095,12 @@ export function registerIpcHandlers(): void {
       return { origin: pending.origin, username: pending.username, kind: pending.kind }
     },
   )
+
+  // The extension controlling Offer to save passwords, if any.
+  ipcMain.handle('passwords:save-controller', () => {
+    const controller = privacyController('passwordSavingEnabled')
+    return controller ? { extensionId: controller.extensionId, name: controller.name, value: controller.value } : null
+  })
 
   ipcMain.handle('passwords:get-pending', (event) => {
     const pending = currentPendingPassword(event)

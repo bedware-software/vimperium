@@ -93,6 +93,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   passwordsClear: (partition: string): Promise<unknown[]> => ipcRenderer.invoke('passwords:clear', partition),
   passwordsImportCsv: (partition: string): Promise<unknown> => ipcRenderer.invoke('passwords:import-csv', partition),
   passwordsExportCsv: (partition: string): Promise<unknown> => ipcRenderer.invoke('passwords:export-csv', partition),
+  passwordSaveController: (): Promise<unknown> => ipcRenderer.invoke('passwords:save-controller'),
+  onPrivacySettingsChanged: (callback: () => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('extensions:privacy-changed', handler)
+    return () => { ipcRenderer.removeListener('extensions:privacy-changed', handler) }
+  },
   edgePasswordsDetect: (): Promise<unknown> => ipcRenderer.invoke('passwords:edge-detect'),
   edgePasswordsOpenExport: (profileId: string): Promise<void> => ipcRenderer.invoke('passwords:edge-open-export', profileId),
   passwordsImportEdge: (partition: string): Promise<unknown> => ipcRenderer.invoke('passwords:import-edge', partition),

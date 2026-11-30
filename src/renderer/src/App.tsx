@@ -23,6 +23,7 @@ import { closeSplit, focusOtherPane, isSplitShown, otherPaneTab, startSplit, use
 import { openSearchPage, togglePage, type SearchFilter } from './lib/page-nav'
 import { focusAddressFilter, useAddressFilterStore } from './lib/address-filter'
 import { SettingsDialog, type SettingsTabRequest } from './components/SettingsDialog'
+import { SETTINGS_SECTIONS } from './lib/settings-index'
 import { CommandPalette } from './components/CommandPalette'
 import type { Reading, ReadingGroup } from './components/Bookshelf'
 import { lastWebTab } from './components/BookshelfPage'
@@ -320,6 +321,9 @@ declare global {
         entries: PasswordEntryInfo[]
       } | null>
       passwordsExportCsv: (partition: string) => Promise<{ exported: number; failed: number; filePath: string } | null>
+      /** The extension that took over Offer to save passwords (chrome.privacy), if any. */
+      passwordSaveController: () => Promise<{ extensionId: string; name: string; value: boolean | string } | null>
+      onPrivacySettingsChanged: (callback: () => void) => () => void
       edgePasswordsDetect: () => Promise<EdgePasswordSourceInfo>
       edgePasswordsOpenExport: (profileId: string) => Promise<void>
       passwordsImportEdge: (partition: string) => Promise<{
@@ -989,6 +993,16 @@ export default function App() {
       // tab-1..tab-9 quick-jump: parse the digit and index into the visible
       // tabs (unlike cycleTab, group headers don't count), so the Nth is the
       // Nth tab the Sidebar shows, top down.
+      // A chrome:// page an extension opened (chrome-extensions-bridge.ts):
+      // open-settings:<section>[:<extension id>].
+      if (action.startsWith('open-settings:')) {
+        const [, section, extensionId] = action.split(':')
+        if (SETTINGS_SECTIONS.some((entry) => entry.id === section)) {
+          setSettingsTabRequest({ tab: section as SettingsTabRequest['tab'], extensionId: extensionId || undefined, v: Date.now() })
+          setSettingsOpen(true)
+        }
+        return
+      }
       if (action.startsWith('tab-')) {
         const n = parseInt(action.slice('tab-'.length), 10)
         if (Number.isInteger(n) && n >= 1 && n <= 9) {

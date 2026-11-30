@@ -1,19 +1,7 @@
-// One ElectronChromeExtensions instance per partitioned session.
-//
-// The library provides Chrome extension API surface that Electron's stock
-// extension support doesn't: chrome.tabs (full), chrome.action, chrome.windows,
-// chrome.permissions, chrome.management, chrome.contextMenus, chrome.cookies,
-// chrome.notifications, chrome.runtime.* messaging, plus the session-preload
-// bookkeeping that wires extension contexts to all of the above. We keep our
-// chrome.userScripts polyfill (sw-shim.ts) because the library doesn't
-// implement it.
-//
-// Lifecycle: created lazily the first time a partition is touched in
-// setupPartitionSession; tabs are registered/unregistered/selected as the
-// renderer drives them through tab-views.ts. The library installs its own
-// session preload via registerPreloadScript, which co-exists with our
-// stealth preload.
-//
+// One ElectronChromeExtensions instance per partitioned session, plus the
+// Chrome API behaviour the library leaves out or gets wrong (patchLibraryHandlers):
+// chrome:// pages, popup windows, chrome.privacy, optional permissions that
+// last. Tabs are registered with it by tab-views.ts; callbacks live in index.ts.
 // License: GPL-3.0 by default. Switch to 'Patron-License-2020-11-19'
 // (paid via the maintainer's GitHub Sponsors) if Vimperium ships closed-source.
 
@@ -22,6 +10,17 @@ import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { log } from './log'
 import { chromeGroupIdForTab } from './extensions/tab-groups'
 import { chromeCommandsFor } from './extensions/commands'
+import {
+  clearPrivacySetting,
+  getPrivacySetting,
+  isPrivacySetting,
+  onPrivacySettingChanged,
+  optionalGrant,
+  recordOptionalGrant,
+  revokeOptionalGrant,
+  setPrivacySetting,
+} from './extensions/chrome-settings'
+import { loadSettings } from './settings-store'
 
 const instances = new Map<Session, ElectronChromeExtensions>()
 
@@ -51,20 +50,51 @@ export function isLibrarySelectTabSuppressed(): boolean {
   return suppressLibraryCallback
 }
 
+/** A Settings pane Vimperium shows for a chrome:// page (renderer
+ *  lib/settings-index.ts sections). */
+export interface BrowserPage {
+  section: string
+  extensionId?: string
+}
+
+/** Windows extensions opened with chrome.windows.create({type:'popup'}):
+ *  their own BrowserWindow, one tab each, never a workspace. */
+const popupWindows = new WeakSet<BaseWindow>()
+
+export function isExtensionPopupWindow(win: BaseWindow | null | undefined): boolean {
+  return !!win && popupWindows.has(win)
+}
+
+/** The chrome.windows.create fields a popup window uses. */
+export interface PopupWindowDetails {
+  url?: string | string[]
+  type?: string
+  width?: number
+  height?: number
+  left?: number
+  top?: number
+  focused?: boolean
+}
+
+export interface ExtensionsCallbacks {
+  /** chrome.tabs.create — open a tab with the given URL in the user's
+   *  active workspace and return its webContents + window. */
+  createTab(details: { url?: string; active?: boolean; windowId?: number }): Promise<[WebContents, BaseWindow]>
+  /** chrome.tabs.update with active:true — switch focus to this tab. */
+  selectTab(tab: WebContents, win: BaseWindow): void
+  /** chrome.tabs.remove — close the tab. */
+  removeTab(tab: WebContents, win: BaseWindow): void
+  /** The workspace window tabs go to (never an extension popup window). */
+  workspaceWindow(): BrowserWindow | null
+  /** A window of its own for windows.create({type:'popup'}), showing `url`. */
+  createPopupWindow(details: PopupWindowDetails, url: string): BrowserWindow
+  /** Show the Settings pane standing in for a chrome:// page. */
+  openBrowserPage(page: BrowserPage, win: BrowserWindow | null): void
+}
+
 /** Initialise the extension API surface for a session. Idempotent —
  *  calling twice for the same session returns the existing instance. */
-export function getOrCreateExtensions(
-  ses: Session,
-  callbacks: {
-    /** chrome.tabs.create — open a tab with the given URL in the user's
-     *  active workspace and return its webContents + window. */
-    createTab(details: { url?: string; active?: boolean; windowId?: number }): Promise<[WebContents, BaseWindow]>
-    /** chrome.tabs.update with active:true — switch focus to this tab. */
-    selectTab(tab: WebContents, win: BaseWindow): void
-    /** chrome.tabs.remove — close the tab. */
-    removeTab(tab: WebContents, win: BaseWindow): void
-  },
-): ElectronChromeExtensions {
+export function getOrCreateExtensions(ses: Session, callbacks: ExtensionsCallbacks): ElectronChromeExtensions {
   const existing = instances.get(ses)
   if (existing) return existing
   const ext = new ElectronChromeExtensions({
@@ -73,16 +103,23 @@ export function getOrCreateExtensions(
     createTab: callbacks.createTab,
     selectTab: callbacks.selectTab,
     removeTab: callbacks.removeTab,
-    createWindow: async () => {
-      // Vimperium's "windows" don't map cleanly onto Chrome's windows.create
-      // (we have a single workspace window per profile, not arbitrary
-      // popouts). Return the most-recently-focused workspace window so
-      // the call doesn't reject; downstream chrome.tabs.create lands a
-      // tab inside it as if windows.create({tabs:[…]}) had been called.
-      const focused = BrowserWindow.getFocusedWindow()
-      const fallback = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
-      const target = focused && !focused.isDestroyed() ? focused : fallback
+    createWindow: async (createData) => {
+      const details = createData as PopupWindowDetails
+      const urls = (Array.isArray(details.url) ? details.url : details.url ? [details.url] : []).filter(
+        (u): u is string => typeof u === 'string',
+      )
+      if (details.type === 'popup' || details.type === 'panel') {
+        const win = callbacks.createPopupWindow(details, urls[0] ?? 'about:blank')
+        popupWindows.add(win)
+        suppressLibrarySelectTab(() => ext.addTab(win.webContents, win))
+        return win
+      }
+      // A normal window: Vimperium has one per workspace, so the URLs become
+      // tabs in it.
+      const target = callbacks.workspaceWindow()
       if (!target) throw new Error('no live window for chrome.windows.create')
+      const store = internalsOf(ext).ctx?.store
+      for (const url of urls) await store?.createTab?.({ url, windowId: target.id, active: details.focused !== false })
       return target
     },
     removeWindow: (win) => {
@@ -105,28 +142,71 @@ export function getOrCreateExtensions(
     },
   })
   instances.set(ses, ext)
-  patchLibraryHandlers(ext)
+  patchLibraryHandlers(ses, ext, callbacks)
   log.info('extensions: ElectronChromeExtensions ready', { partition: '(by-session)' })
-  // Listen for popups created via chrome.action.openPopup or via the
-  // library's <browser-action-list>. We don't use either path
-  // (Vimperium has its own toolbar icons that drive popups via IPC), but
-  // the listener gives us a place to add diagnostics if the library
-  // ever decides to open a popup on its own.
-  ext.on('browser-action-popup-created', (popup) => {
-    log.info('extensions: library popup created', {
-      extensionId: (popup as { extensionId?: string }).extensionId,
-    })
-  })
   return ext
 }
 
-type HandlerEvent = { extension?: Electron.Extension }
+type HandlerEvent = { extension?: Electron.Extension; sender?: WebContents }
+type Handler = { callback: (event: HandlerEvent, ...args: unknown[]) => unknown }
+type TabDetails = { id?: number }
 
-/** Chrome's new-tab page, which Chrome lets extensions open and the
- *  library refuses along with every other chrome:// URL ("Invalid URL").
- *  Claude's agent opens its working tabs this way. */
-function isNewTabUrl(url: unknown): boolean {
-  return typeof url === 'string' && /^chrome:\/\/(newtab|new-tab-page)\/?$/i.test(url.trim())
+/** The library's private parts this file reaches into; it has no public API
+ *  for any of them. */
+type LibraryInternals = {
+  ctx?: {
+    router?: {
+      handlers?: Map<string, Handler>
+      listeners?: Map<string, Array<{ extensionId: string }>>
+      sendEvent?: (extensionId: string, eventName: string, ...args: unknown[]) => void
+    }
+    store?: {
+      createTab?: (details: { url?: string; windowId?: number; active?: boolean }) => Promise<WebContents>
+      getTabById?: (id: number) => WebContents | undefined
+      getActiveTabOfCurrentWindow?: () => WebContents | undefined
+      getLastFocusedWindow?: () => BaseWindow | null
+    }
+  }
+  api?: {
+    tabs?: { getTabDetails?: (tab: WebContents) => TabDetails | undefined; onUpdated?: (tabId: number) => void }
+    windows?: { createWindowDetails?: (win: BaseWindow) => { type?: string } }
+    permissions?: { permissionMap?: Map<string, { permissions: string[] }> }
+  }
+}
+
+function internalsOf(ext: ElectronChromeExtensions | undefined): LibraryInternals {
+  return (ext ?? {}) as unknown as LibraryInternals
+}
+
+/** Where a chrome:// URL leads in Vimperium. Chrome lets extensions open
+ *  these; the library refuses every one ("Invalid URL"). */
+type ChromeUrlTarget = { kind: 'newtab' } | { kind: 'url'; url: string } | { kind: 'page'; page: BrowserPage }
+
+function chromeUrlTarget(raw: unknown): ChromeUrlTarget | null {
+  if (typeof raw !== 'string') return null
+  const m = /^(?:chrome|edge):\/\/([a-z-]+)\/?([^?#]*)(?:\?([^#]*))?/i.exec(raw.trim())
+  if (!m) return null
+  const host = m[1].toLowerCase()
+  const path = m[2].toLowerCase().replace(/\/+$/, '')
+  if (host === 'newtab' || host === 'new-tab-page') return { kind: 'newtab' }
+  if (host === 'downloads') return { kind: 'url', url: 'vimperium://downloads' }
+  if (host === 'extensions') {
+    const id = new URLSearchParams(m[3] ?? '').get('id') ?? undefined
+    return { kind: 'page', page: { section: 'extensions', extensionId: id } }
+  }
+  if (host === 'password-manager') return { kind: 'page', page: { section: 'passwords' } }
+  if (host === 'settings') {
+    const first = path.split('/')[0]
+    const section =
+      ['passwords', 'autofill', 'addresses', 'payments', 'passkeys'].includes(first) ? 'passwords'
+        : ['search', 'searchengines'].includes(first) ? 'search'
+          : ['appearance', 'fonts'].includes(first) ? 'appearance'
+            : ['privacy', 'content', 'cookies', 'security', 'sitedata'].includes(first) ? 'permissions'
+              : ['system', 'proxy'].includes(first) ? 'network'
+                : 'general'
+    return { kind: 'page', page: { section } }
+  }
+  return null
 }
 
 /** A notification icon the library can load: it only takes a path inside
@@ -148,15 +228,23 @@ function loadableIconUrl(extension: Electron.Extension | undefined, iconUrl: unk
   return sizes.length > 0 ? `/${String(icons?.[String(sizes[0])]).replace(/^\/+/, '')}` : iconUrl
 }
 
-/** Wrap a few library API handlers to accept what Chrome accepts (see
- *  isNewTabUrl / loadableIconUrl). The router dispatches page and worker
- *  calls through the same handler map, so this covers both. */
-function patchLibraryHandlers(ext: ElectronChromeExtensions): void {
-  const handlers = (ext as unknown as {
-    ctx?: { router?: { handlers?: Map<string, { callback: (event: HandlerEvent, ...args: unknown[]) => unknown }> } }
-  }).ctx?.router?.handlers
+/** Vimperium's own value of a chrome.privacy setting nobody controls. */
+function browserPrivacyValue(setting: string): boolean | string | undefined {
+  if (setting === 'passwordSavingEnabled') {
+    const pm = loadSettings().passwordManager
+    return pm.enabled !== false && pm.offerToSave !== false
+  }
+  return undefined
+}
+
+/** Accept what Chrome accepts where the library doesn't, and fill in what it
+ *  stubs. The router dispatches page and worker calls through the same
+ *  handler map, so this covers both. */
+function patchLibraryHandlers(ses: Session, ext: ElectronChromeExtensions, callbacks: ExtensionsCallbacks): void {
+  const internals = internalsOf(ext)
+  const handlers = internals.ctx?.router?.handlers
   if (!handlers) {
-    log.warn('extensions: library handler map not found — chrome://newtab and notification icons stay unpatched')
+    log.warn('extensions: library handler map not found — chrome:// pages, privacy and notification icons stay unpatched')
     return
   }
   const wrap = (name: string, fix: (event: HandlerEvent, args: unknown[]) => unknown[]): void => {
@@ -165,23 +253,73 @@ function patchLibraryHandlers(ext: ElectronChromeExtensions): void {
     const original = handler.callback
     handler.callback = (event, ...args) => original(event, ...fix(event, args))
   }
-  const withoutNewTab = (props: unknown, blank: string | undefined): unknown => {
-    if (!props || typeof props !== 'object') return props
-    const p = props as { url?: unknown }
-    return isNewTabUrl(p.url) ? { ...p, url: blank } : props
+  const replace = (name: string, make: (original: Handler['callback']) => Handler['callback']): void => {
+    const handler = handlers.get(name)
+    if (handler) handler.callback = make(handler.callback)
   }
-  // No url → Vimperium's own new tab.
-  wrap('tabs.create', (_e, [details, ...rest]) => [withoutNewTab(details, undefined), ...rest])
-  wrap('tabs.update', (_e, args) => args.map((a) => withoutNewTab(a, 'about:blank')))
-  wrap('windows.create', (_e, [details, ...rest]) => {
+  const workspaceOf = (event: HandlerEvent): BrowserWindow | null => {
+    const sender = event.sender ? BrowserWindow.fromWebContents(event.sender) : null
+    return sender && !isExtensionPopupWindow(sender) ? sender : callbacks.workspaceWindow()
+  }
+  const activeTabDetails = (): TabDetails | undefined => {
+    const tab = internals.ctx?.store?.getActiveTabOfCurrentWindow?.()
+    return tab ? internals.api?.tabs?.getTabDetails?.(tab) : undefined
+  }
+
+  // tabs.create: a chrome:// settings page opens Settings and answers with
+  // the active tab; the new tab page is Vimperium's own (no url).
+  replace('tabs.create', (original) => (event, details, ...rest) => {
+    const props = (details && typeof details === 'object' ? details : {}) as { url?: unknown }
+    const target = chromeUrlTarget(props.url)
+    if (target?.kind === 'page') {
+      callbacks.openBrowserPage(target.page, workspaceOf(event))
+      return activeTabDetails()
+    }
+    if (target) return original(event, { ...props, url: target.kind === 'url' ? target.url : undefined }, ...rest)
+    return original(event, details, ...rest)
+  })
+  // tabs.update([tabId], props): a settings page opens Settings and leaves
+  // the tab where it is.
+  replace('tabs.update', (original) => (event, ...args) => {
+    const mapped = args.map((a) => {
+      if (!a || typeof a !== 'object') return a
+      const props = a as { url?: unknown }
+      const target = chromeUrlTarget(props.url)
+      if (!target) return a
+      if (target.kind === 'page') {
+        callbacks.openBrowserPage(target.page, workspaceOf(event))
+        const { url: _url, ...others } = props
+        return others
+      }
+      return { ...props, url: target.kind === 'url' ? target.url : 'about:blank' }
+    })
+    return original(event, ...mapped)
+  })
+  wrap('windows.create', (event, [details, ...rest]) => {
     if (!details || typeof details !== 'object') return [details, ...rest]
     const d = details as { url?: unknown }
-    if (Array.isArray(d.url)) {
-      const urls = d.url.filter((u) => !isNewTabUrl(u))
-      return [{ ...d, url: urls.length > 0 ? urls : undefined }, ...rest]
+    const urls: unknown[] = Array.isArray(d.url) ? d.url : d.url === undefined ? [] : [d.url]
+    const kept: unknown[] = []
+    for (const u of urls) {
+      const target = chromeUrlTarget(u)
+      if (!target) kept.push(u)
+      else if (target.kind === 'url') kept.push(target.url)
+      else if (target.kind === 'page') callbacks.openBrowserPage(target.page, workspaceOf(event))
     }
-    return [withoutNewTab(d, undefined), ...rest]
+    return [{ ...d, url: kept.length === 0 ? undefined : Array.isArray(d.url) ? kept : kept[0] }, ...rest]
   })
+
+  // windows.* report a popup window as one, as Chrome does.
+  const windowsApi = internals.api?.windows
+  const createWindowDetails = windowsApi?.createWindowDetails?.bind(windowsApi)
+  if (windowsApi && createWindowDetails) {
+    windowsApi.createWindowDetails = (win) => {
+      const details = createWindowDetails(win)
+      if (isExtensionPopupWindow(win)) details.type = 'popup'
+      return details
+    }
+  }
+
   // notifications.create(options) or (id, options).
   wrap('notifications.create', (event, args) =>
     args.map((a) =>
@@ -192,11 +330,80 @@ function patchLibraryHandlers(ext: ElectronChromeExtensions): void {
   )
   // The library reports every command unbound; answer with the bindings
   // Vimperium actually applies (Settings → Extensions).
-  const getAll = handlers.get('commands.getAll')
-  if (getAll) {
-    getAll.callback = (event) => (event.extension ? chromeCommandsFor(event.extension.id) : [])
+  replace('commands.getAll', () => (event) => (event.extension ? chromeCommandsFor(event.extension.id) : []))
+
+  // chrome.privacy: the preload's ChromeSetting (patched, extensions/
+  // preload-privacy-patch.ts) calls these with the setting's name.
+  const router = internals.ctx?.router as { handle?: (name: string, cb: Handler['callback']) => void } | undefined
+  const privacyArgs = (event: HandlerEvent, name: unknown): string => {
+    if (!event.extension) throw new Error('chrome.privacy needs an extension context')
+    if (!isPrivacySetting(name)) throw new Error(`Unknown privacy setting ${String(name)}`)
+    return name
   }
+  router?.handle?.('privacy.get', (event, name) => {
+    const setting = privacyArgs(event, name)
+    return getPrivacySetting(event.extension!.id, setting, browserPrivacyValue(setting))
+  })
+  router?.handle?.('privacy.set', (event, name, details) => {
+    const setting = privacyArgs(event, name)
+    setPrivacySetting(event.extension!.id, setting, (details as { value?: unknown } | undefined)?.value)
+  })
+  router?.handle?.('privacy.clear', (event, name) => {
+    clearPrivacySetting(event.extension!.id, privacyArgs(event, name))
+  })
+
+  // Optional permissions an extension was granted outlast a restart (the
+  // library keeps them in memory only), and permissions.remove takes them
+  // back (the library's does nothing).
+  const request = handlers.get('permissions.request')?.callback
+  if (request) {
+    replace('permissions.request', () => async (event, req) => {
+      const granted = await request(event, req)
+      if (granted === true && event.extension && req && typeof req === 'object') {
+        recordOptionalGrant(event.extension.id, req as { permissions?: string[]; origins?: string[] })
+      }
+      return granted
+    })
+    const regrant = (extension: Electron.Extension): void => {
+      const grant = optionalGrant(extension.id)
+      if (grant.permissions.length === 0 && grant.origins.length === 0) return
+      Promise.resolve(request({ extension }, grant)).catch((err) =>
+        log.warn('extensions: re-granting optional permissions failed', { id: extension.id, err: String(err) }),
+      )
+    }
+    // After the library's own extension-loaded listener, which resets the
+    // extension's permissions to its manifest's.
+    ses.extensions.on('extension-loaded', (_e, extension) => regrant(extension))
+    for (const extension of ses.extensions.getAllExtensions()) regrant(extension)
+  }
+  replace('permissions.remove', () => (event, req) => {
+    if (!event.extension || !req || typeof req !== 'object') return false
+    const removal = req as { permissions?: string[]; origins?: string[] }
+    const grant = optionalGrant(event.extension.id)
+    const permissions = (removal.permissions ?? []).filter((p) => grant.permissions.includes(p))
+    const entry = internals.api?.permissions?.permissionMap?.get(event.extension.id)
+    if (entry) entry.permissions = entry.permissions.filter((p) => !permissions.includes(p))
+    revokeOptionalGrant(event.extension.id, { permissions, origins: removal.origins })
+    return true
+  })
 }
+
+// Tell every extension listening that a privacy setting changed, each with
+// its own levelOfControl.
+onPrivacySettingChanged((setting) => {
+  const eventName = `privacy.${setting}.onChange`
+  for (const ext of instances.values()) {
+    const router = internalsOf(ext).ctx?.router
+    const listening = new Set((router?.listeners?.get(eventName) ?? []).map((l) => l.extensionId))
+    for (const extensionId of listening) {
+      try {
+        router?.sendEvent?.(extensionId, eventName, getPrivacySetting(extensionId, setting, browserPrivacyValue(setting)))
+      } catch (err) {
+        log.warn('extensions: privacy onChange dispatch threw', { extensionId, setting, err: String(err) })
+      }
+    }
+  }
+})
 
 export function getExtensionsFor(ses: Session): ElectronChromeExtensions | undefined {
   return instances.get(ses) ?? ElectronChromeExtensions.fromSession(ses)

@@ -549,6 +549,9 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   const [authServerAllowlist, setAuthServerAllowlist] = useState('')
   const [passwordManagerEnabled, setPasswordManagerEnabled] = useState(true)
   const [passwordOfferToSave, setPasswordOfferToSave] = useState(true)
+  // An extension that took Offer to save over through chrome.privacy
+  // (Bitwarden as default password manager): the switch shows its value.
+  const [saveController, setSaveController] = useState<{ extensionId: string; name: string; value: boolean | string } | null>(null)
   const [passwordAutofill, setPasswordAutofill] = useState<'automatic' | 'on-focus' | 'off'>('automatic')
   const [keybindings, setKeybindings] = useState<Record<string, string[]>>(() => cloneDefaultKeybindings())
   const [permissionDefaults, setPermissionDefaults] = useState<Record<PermissionKind, PermissionPolicy>>(
@@ -804,6 +807,26 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     })
     return cleanup
   }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const api = window.electronAPI
+    const refresh = (): void => {
+      void api.passwordSaveController?.().then(setSaveController, () => setSaveController(null))
+    }
+    refresh()
+    const offPrivacy = api.onPrivacySettingsChanged?.(refresh)
+    const offExtensions = api.onExtensionsChanged?.(refresh)
+    return () => {
+      offPrivacy?.()
+      offExtensions?.()
+    }
+  }, [open])
+
+  const showExtension = useCallback((id: string) => {
+    setActiveTab('extensions')
+    setExpandedExtensions((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
+  }, [])
 
   // A request for one extension's keyboard shortcuts (its menu's entry in
   // the toolbar): its details open, in sight.
@@ -1988,13 +2011,32 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                     </span>
                     <Switch label="Use Vimperium password manager" data-vim-item="pw:enabled" checked={passwordManagerEnabled} onChange={setPasswordManagerEnabled} />
                   </label>
-                  <label className={`flex items-center justify-between gap-4 py-3 ${passwordManagerEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
-                    <span>
-                      <span className="block text-sm text-foreground">Offer to save passwords</span>
-                      <span className="block text-[11px] text-muted-foreground mt-0.5">Ask after a website sign-in or password change.</span>
-                    </span>
-                    <Switch label="Offer to save passwords" data-vim-item="pw:offer" checked={passwordOfferToSave} disabled={!passwordManagerEnabled} onChange={setPasswordOfferToSave} />
-                  </label>
+                  <div className={`py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>
+                    <label className={`flex items-center justify-between gap-4 ${passwordManagerEnabled && !saveController ? 'cursor-pointer' : ''}`}>
+                      <span>
+                        <span className="block text-sm text-foreground">Offer to save passwords</span>
+                        <span className="block text-[11px] text-muted-foreground mt-0.5">Ask after a website sign-in or password change.</span>
+                      </span>
+                      <Switch
+                        label="Offer to save passwords"
+                        data-vim-item="pw:offer"
+                        checked={saveController ? saveController.value === true : passwordOfferToSave}
+                        disabled={!passwordManagerEnabled || !!saveController}
+                        onChange={setPasswordOfferToSave}
+                      />
+                    </label>
+                    {saveController && (
+                      <div className="flex items-center justify-between gap-4 mt-2">
+                        <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                          <Puzzle className="w-3.5 h-3.5 shrink-0" />
+                          {saveController.name} is controlling this setting
+                        </span>
+                        <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => showExtension(saveController.extensionId)}>
+                          Manage
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                   <div className={`flex items-center justify-between gap-4 py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>
                     <span>
                       <span className="block text-sm text-foreground">Autofill behavior</span>
