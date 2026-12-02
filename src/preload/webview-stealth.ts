@@ -12,6 +12,7 @@
 import { webFrame, ipcRenderer } from 'electron'
 import { KeySequencer, isCtrlToken, keyTokenFromEvent, runTimes, timesFor, type VimKeymap } from '../shared/vim-keys'
 import { installWebAuthnBridge } from './webauthn-bridge'
+import { installSpeechBridge } from './speech-bridge'
 import { installGoPage } from './go-page'
 import {
   MAIN_WORLD_LOG_PREFIX,
@@ -604,6 +605,7 @@ const STEALTH_SCRIPT = `
 if (STEALTH_ENABLED) {
   installPseudoFullscreen()
   installWebAuthnBridge()
+  installSpeechBridge()
   try {
     // webFrame.executeJavaScript runs the code string in the frame's MAIN world
     // (world 0), even if the preload itself is in an isolated world. This is

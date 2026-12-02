@@ -23,6 +23,7 @@ import { setupAutoUpdater } from './updater'
 import { initCloudSync, flushPushSync } from './cloud-sync'
 import { handleServerAuth, registerHttpAuthIpc } from './http-auth'
 import { registerWebAuthnIpc } from './webauthn'
+import { registerSpeechIpc } from './speech-bridge'
 import {
   loadState,
   loadOpenWindows,
@@ -1571,7 +1572,18 @@ async function decidePermission(
 
   const origin = gatedOrigin(details?.requestingUrl) ?? gatedOrigin(safeGetUrl(wc))
   if (!origin) return true // non-web origin (extension / internal) → allow
+  return decideKinds(wc, partition, origin, kinds, true)
+}
 
+/** The site's saved decision or default for each kind, prompting on 'ask'.
+ *  checkOs: the media is captured by this app, so the OS must allow it too. */
+async function decideKinds(
+  wc: Electron.WebContents,
+  partition: string,
+  origin: string,
+  kinds: PermissionKind[],
+  checkOs: boolean,
+): Promise<boolean> {
   const defaults = loadSettings().permissionDefaults
   let needPrompt = false
   let blocked = false
@@ -1580,11 +1592,12 @@ async function decidePermission(
     if (decision === 'block') blocked = true
     else if (decision === 'ask') needPrompt = true
   }
-  log.info('permissions: request', { permission, origin, kinds, blocked, needPrompt })
+  log.info('permissions: request', { origin, kinds, blocked, needPrompt })
   if (blocked) return false // any blocked kind denies the whole request
 
   const granted = needPrompt ? await promptForPermission(wc, partition, origin, kinds) : true
   if (!granted) return false
+  if (!checkOs) return true
   // Granted at the app level — for media, the OS must agree too. This is also
   // why we must NOT use setPermissionCheckHandler (see installPermissionHandlers):
   // askForMediaAccess only runs on this request path.
@@ -4086,6 +4099,8 @@ app.whenReady().then(async () => {
   registerIpcHandlers()
   registerHttpAuthIpc()
   registerWebAuthnIpc(getPartitionForSession)
+  // Brat captures the audio, so only the site's own decision applies, not the OS's.
+  registerSpeechIpc((wc, origin) => decideKinds(wc, getPartitionForSession(wc.session), origin, ['microphone'], false))
   installTabPreloadListeners()
   setupAutoUpdater()
   // Pull synced data (tabs/workspaces, settings, …) before the first windows
