@@ -1209,6 +1209,9 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
           setIsLoading(false)
           if (evt.url) updateSecurity(evt.url, activeTabId)
           break
+        case 'render-process-gone':
+          setIsLoading(false)
+          break
         case 'did-navigate':
         case 'did-navigate-in-page':
           if (evt.url && !evt.url.startsWith('data:')) updateSecurity(evt.url, activeTabId)

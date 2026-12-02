@@ -56,15 +56,6 @@ const store = new Store<{ entries: Record<string, StoredPasswordEntry> }>({
 const MAX_IMPORT_ROWS = 10_000
 const MAX_FIELD_LENGTH = 16_384
 
-// Newer Electron releases expose non-blocking safeStorage methods. Electron
-// 41's type surface does not declare them yet, so feature-detect and retain a
-// synchronous fallback for the currently pinned runtime.
-const asyncSafeStorage = safeStorage as typeof safeStorage & {
-  isAsyncEncryptionAvailable?: () => Promise<boolean>
-  encryptStringAsync?: (value: string) => Promise<Buffer>
-  decryptStringAsync?: (value: Buffer) => Promise<{ result: string; shouldReEncrypt: boolean }>
-}
-
 export function normalizePartition(partition: string): string {
   const value = String(partition || '').trim()
   if (!/^persist:profile-[A-Za-z0-9-]+$/.test(value)) {
@@ -98,10 +89,7 @@ async function encryptionAvailable(): Promise<boolean> {
   if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text') {
     return false
   }
-  if (typeof asyncSafeStorage.isAsyncEncryptionAvailable === 'function') {
-    return asyncSafeStorage.isAsyncEncryptionAvailable()
-  }
-  return safeStorage.isEncryptionAvailable()
+  return safeStorage.isAsyncEncryptionAvailable()
 }
 
 export async function encryptSecret(value: string): Promise<string> {
@@ -111,9 +99,7 @@ export async function encryptSecret(value: string): Promise<string> {
         ?? 'The operating system password vault is unavailable, so Vimperium cannot save passwords safely.',
     )
   }
-  const encrypted = typeof asyncSafeStorage.encryptStringAsync === 'function'
-    ? await asyncSafeStorage.encryptStringAsync(value)
-    : safeStorage.encryptString(value)
+  const encrypted = await safeStorage.encryptStringAsync(value)
   return encrypted.toString('base64')
 }
 
@@ -121,12 +107,8 @@ export async function decryptSecret(value: string): Promise<string> {
   if (!(await encryptionAvailable())) {
     throw new Error(vaultKeyMissingReason() ?? 'The operating system password vault is unavailable.')
   }
-  const encrypted = Buffer.from(value, 'base64')
-  if (typeof asyncSafeStorage.decryptStringAsync === 'function') {
-    const result = await asyncSafeStorage.decryptStringAsync(encrypted)
-    return result.result
-  }
-  return safeStorage.decryptString(encrypted)
+  const { result } = await safeStorage.decryptStringAsync(Buffer.from(value, 'base64'))
+  return result
 }
 
 function findDuplicate(

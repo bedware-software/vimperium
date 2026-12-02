@@ -79,6 +79,18 @@ export function handleServerAuth(
   authInfo: ServerAuthInfo,
   callback: (username?: string, password?: string) => void,
 ): void {
+  answerServerAuth(win, url, authInfo, callback).catch((err) => {
+    log.warn('http-auth: failed, cancelling', String(err))
+    callback()
+  })
+}
+
+async function answerServerAuth(
+  win: BrowserWindow,
+  url: string,
+  authInfo: ServerAuthInfo,
+  callback: (username?: string, password?: string) => void,
+): Promise<void> {
   if (win.isDestroyed() || win.webContents.isDestroyed()) {
     callback()
     return
@@ -93,7 +105,11 @@ export function handleServerAuth(
   try {
     gcTriedSaved()
     if (!triedSaved.has(key)) {
-      const saved = getCredential(host)
+      const saved = await getCredential(host)
+      if (win.isDestroyed() || win.webContents.isDestroyed()) {
+        callback()
+        return
+      }
       if (saved) {
         triedSaved.set(key, Date.now())
         log.info('http-auth: answering with saved credential', { host, scheme: authInfo.scheme })
@@ -174,7 +190,7 @@ export function registerHttpAuthIpc(): void {
       const username = resp.username
       const password = resp.password ?? ''
       if (resp.remember) {
-        saveCredential({ host: entry.host, username, password, scheme: entry.scheme, realm: entry.realm })
+        void saveCredential({ host: entry.host, username, password, scheme: entry.scheme, realm: entry.realm })
       }
       for (const cb of entry.callbacks) cb(username, password)
     },

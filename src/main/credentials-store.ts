@@ -54,7 +54,7 @@ function normalizeHost(host: string): string {
 /** Look up a saved credential for `host` and decrypt its password. Returns
  *  undefined if none is stored or the ciphertext can't be decrypted (e.g. the
  *  OS keychain/DPAPI master changed after a profile move). Never throws. */
-export function getCredential(host: string): { username: string; password: string } | undefined {
+export async function getCredential(host: string): Promise<{ username: string; password: string } | undefined> {
   try {
     const rec = store.get('credentials')[normalizeHost(host)]
     if (!rec) return undefined
@@ -65,8 +65,8 @@ export function getCredential(host: string): { username: string; password: strin
       log.warn('credentials: not answering with the saved sign-in', { host, reason: keyMissing })
       return undefined
     }
-    if (!safeStorage.isEncryptionAvailable()) return undefined
-    const password = safeStorage.decryptString(Buffer.from(rec.passwordEnc, 'base64'))
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) return undefined
+    const { result: password } = await safeStorage.decryptStringAsync(Buffer.from(rec.passwordEnc, 'base64'))
     return { username: rec.username, password }
   } catch (err) {
     log.warn('credentials: failed to read/decrypt', String(err))
@@ -83,13 +83,13 @@ export function getSavedUsername(host: string): string | undefined {
 /** Persist (or replace) a saved sign-in. The password is encrypted with
  *  safeStorage; if that's unavailable we skip persisting and return false so the
  *  caller can tell the user "remember" didn't stick. Never throws. */
-export function saveCredential(input: {
+export async function saveCredential(input: {
   host: string
   username: string
   password: string
   scheme?: string
   realm?: string
-}): boolean {
+}): Promise<boolean> {
   try {
     const host = normalizeHost(input.host)
     if (!host || !input.username) return false
@@ -100,11 +100,11 @@ export function saveCredential(input: {
       log.warn('credentials: not saving the sign-in', { host, reason: keyMissing })
       return false
     }
-    if (!safeStorage.isEncryptionAvailable()) {
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) {
       log.warn('credentials: OS encryption unavailable, not saving password', { host })
       return false
     }
-    const passwordEnc = safeStorage.encryptString(input.password ?? '').toString('base64')
+    const passwordEnc = (await safeStorage.encryptStringAsync(input.password ?? '')).toString('base64')
     const all = store.get('credentials')
     all[host] = {
       host,

@@ -60,6 +60,8 @@ export type TabEvent =
       isMainFrame: boolean
     }
   | { type: 'dom-ready'; tabId: string; url: string }
+  // The page's renderer died; its view is left white, so the renderer draws a crash page in its place.
+  | { type: 'render-process-gone'; tabId: string; url: string; reason: string; exitCode: number }
   // Fires after the page's onload event (later than did-stop-loading and
   // after Electron's own auto-focus of the WebContentsView). Use this — not
   // did-stop-loading — when overriding focus on load completion.
@@ -612,18 +614,19 @@ function wireEvents(rec: TabRecord): void {
   const wc: WebContents = rec.view.webContents
   const emit = (evt: TabEvent): void => sendToWindowRenderer(rec.windowId, 'tab-event', evt)
 
-  // Diagnostic: log tab renderer crashes / hangs. Sites with heavy WebGL or
-  // WASM (Figma in particular) have been observed to silently die under
-  // memory pressure — without this listener the only signal would be the
-  // tab's WebContentsView vanishing from the window.
+  // killed + exitCode 3 is Chromium's bad-IPC kill: the reason is only in the
+  // Crashpad dump (bad_message_reason, mojo-message-error), not here.
   wc.on('render-process-gone', (_e, details) => {
+    const url = (() => { try { return wc.getURL() } catch { return '' } })()
     log.error('tab render-process-gone', {
       tabId: rec.tabId,
       windowId: rec.windowId,
-      url: (() => { try { return wc.getURL() } catch { return '' } })(),
+      url,
       reason: details.reason,
       exitCode: details.exitCode,
     })
+    if (details.reason === 'clean-exit' || wc.isDestroyed()) return
+    emit({ type: 'render-process-gone', tabId: rec.tabId, url, reason: details.reason, exitCode: details.exitCode })
   })
 
   // Diagnostic: track every "the page wants to close itself" signal. The
@@ -2961,8 +2964,7 @@ export function installTabPreloadListeners(): void {
       items.push({
         label: 'Copy Link Address',
         click: () => {
-          try { clipboard.writeText(linkUrl) }
-          catch (err) { log.warn('context-menu: copy link clipboard write failed', String(err)) }
+          clipboard.writeText(linkUrl).catch((err) => log.warn('context-menu: copy link clipboard write failed', String(err)))
         },
       })
       items.push({ type: 'separator' })
@@ -2972,8 +2974,7 @@ export function installTabPreloadListeners(): void {
       items.push({
         label: 'Copy Image Address',
         click: () => {
-          try { clipboard.writeText(imgUrl) }
-          catch (err) { log.warn('context-menu: copy image clipboard write failed', String(err)) }
+          clipboard.writeText(imgUrl).catch((err) => log.warn('context-menu: copy image clipboard write failed', String(err)))
         },
       })
       items.push({ type: 'separator' })
@@ -2985,9 +2986,7 @@ export function installTabPreloadListeners(): void {
       label: 'Copy',
       enabled: !!selection,
       click: () => {
-        try { clipboard.writeText(selection) } catch (err) {
-          log.warn('context-menu: clipboard write failed', String(err))
-        }
+        clipboard.writeText(selection).catch((err) => log.warn('context-menu: clipboard write failed', String(err)))
       },
     })
 
@@ -2995,8 +2994,7 @@ export function installTabPreloadListeners(): void {
       items.push({
         label: 'Copy and search',
         click: () => {
-          try { clipboard.writeText(selection) }
-          catch (err) { log.warn('context-menu: copy-and-search clipboard write failed', String(err)) }
+          clipboard.writeText(selection).catch((err) => log.warn('context-menu: copy-and-search clipboard write failed', String(err)))
           // Renderer owns the search-engine template; send the raw query.
           win.webContents.send('tab-context-search', selection)
         },

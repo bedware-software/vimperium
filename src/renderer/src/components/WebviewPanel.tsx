@@ -38,8 +38,11 @@ import { Button, Kbd, LinkButton, IconPlate } from '@bedware/ui'
 interface LoadError {
   tabId: string
   url: string
+  /** A net error, or the renderer's exit code when `crashed`. */
   code: number
+  /** A net error's description, or the renderer's exit reason when `crashed`. */
   description: string
+  crashed?: boolean
 }
 
 interface CertError {
@@ -69,6 +72,7 @@ type TabEvent =
   | { type: 'did-fail-load'; tabId: string; url: string; errorCode: number; errorDescription: string; isMainFrame: boolean }
   | { type: 'dom-ready'; tabId: string; url: string }
   | { type: 'did-finish-load'; tabId: string; url: string }
+  | { type: 'render-process-gone'; tabId: string; url: string; reason: string; exitCode: number }
 
 function buildScrollbarCss(): string {
   const theme = getComputedStyle(document.documentElement)
@@ -160,6 +164,22 @@ function describeLoadError(
         message: <>{site} took too long to respond.</>,
       }
   }
+}
+
+function describeCrash(
+  reason: string,
+  exitCode: number,
+  host: string
+): { Icon: LucideIcon; title: string; message: ReactNode } {
+  const site = <span className="font-medium text-foreground">{host || 'this page'}</span>
+  if (reason === 'oom') {
+    return { Icon: CircleAlert, title: 'This page ran out of memory', message: <>{site} used more memory than it could get and was closed.</> }
+  }
+  // Chromium kills a renderer that sends a bad IPC with exit code 3 (RESULT_CODE_KILLED_BAD_MESSAGE).
+  if (reason === 'killed' && exitCode === 3) {
+    return { Icon: CircleAlert, title: 'This page was stopped', message: <>{site} asked for something this version of Vimperium doesn&apos;t support, so its page was closed.</> }
+  }
+  return { Icon: CircleAlert, title: 'This page crashed', message: <>Something went wrong while showing {site}.</> }
 }
 
 interface Props {
@@ -524,6 +544,17 @@ export function WebviewPanel({ splitPickerKeymap, splitPickerFocusTick, vimKeyma
           applyScrollbarStyle(evt.tabId)
           break
         }
+        case 'render-process-gone': {
+          log.warn('page crashed', { url: evt.url, reason: evt.reason, exitCode: evt.exitCode })
+          setCertErrors((prev) => {
+            if (!prev.has(evt.tabId)) return prev
+            const m = new Map(prev); m.delete(evt.tabId); return m
+          })
+          setErrors((prev) =>
+            new Map(prev).set(evt.tabId, { tabId: evt.tabId, url: evt.url, code: evt.exitCode, description: evt.reason, crashed: true })
+          )
+          break
+        }
         case 'did-finish-load': {
           // "Focus URL on new tab" used to be deferred here, because main
           // handed OS focus to the page on activation and an early focus
@@ -642,7 +673,9 @@ export function WebviewPanel({ splitPickerKeymap, splitPickerFocusTick, vimKeyma
     try { return new URL(activeError.url).hostname } catch { return activeError.url }
   })()
 
-  const errorInfo = activeError ? describeLoadError(activeError.code, failedHost) : null
+  const errorInfo = !activeError ? null
+    : activeError.crashed ? describeCrash(activeError.description, activeError.code, failedHost)
+    : describeLoadError(activeError.code, failedHost)
 
   const handleRetry = (): void => {
     if (!activeError) return

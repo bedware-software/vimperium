@@ -2051,15 +2051,13 @@ export async function ensureExtensionInSession(
 }
 
 export async function setExtensionPinned(extensionId: string, pinned: boolean): Promise<void> {
-  const raw = store.get('extensions') as Record<string, Partial<PersistedEntry> & { id: string }>
-  const all = { ...raw }
-  const existing = all[extensionId]
+  const all = store.get('extensions')
+  const existing = (all as Record<string, Partial<PersistedEntry> & { id: string }>)[extensionId]
   if (!existing) return
   const entry = normalizeEntry(existing)
   if (entry.pinned === pinned) return
   entry.pinned = pinned
-  all[extensionId] = entry
-  store.set('extensions', all)
+  store.set('extensions', { ...all, [extensionId]: entry })
   recordDecision(extensionId, { pinned })
   broadcastExtensionsChanged()
 }

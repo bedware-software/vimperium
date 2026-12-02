@@ -1147,7 +1147,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('passwords:copy', async (event, partition: string, id: string) => {
     if (!isAppUiSender(event)) throw new Error('Not allowed.')
     if (!(await ensureVaultAccess())) return false
-    clipboard.writeText(await revealPassword(partition, id))
+    await clipboard.writeText(await revealPassword(partition, id))
     return true
   })
   ipcMain.handle(
@@ -1501,12 +1501,11 @@ function alive(p) {
   // click time. Routing through main bypasses the secure-context /
   // focus requirements entirely.
   ipcMain.on('clipboard:write-text', (_e, text: string) => {
-    try { clipboard.writeText(text) }
-    catch (err) { log.warn('clipboard:write-text failed', String(err)) }
+    clipboard.writeText(text).catch((err) => log.warn('clipboard:write-text failed', String(err)))
   })
   // Vim mode's p / P open the address on the clipboard.
-  ipcMain.handle('clipboard:read-text', () => {
-    try { return clipboard.readText() }
+  ipcMain.handle('clipboard:read-text', async () => {
+    try { return await clipboard.readText() }
     catch (err) {
       log.warn('clipboard:read-text failed', String(err))
       return ''

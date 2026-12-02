@@ -13,7 +13,13 @@ export interface WorkspaceBounds {
   maximized?: boolean
 }
 
-const store = new Store({
+const store = new Store<{
+  state: unknown
+  openWorkspaceIds: string[]
+  openWindows: OpenWindowEntry[]
+  workspaceBounds: Record<string, WorkspaceBounds>
+  lastUsedWorkspaceByProfile: Record<string, string>
+}>({
   name: 'vimperium-state',
   defaults: {
     state: null,
