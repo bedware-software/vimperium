@@ -54,6 +54,8 @@ function mainWorldSpeech(
     out.item = (i: number) => out[i] ?? null
     return out
   }
+  // As in Chrome, every result after the first starts with a space: pages concatenate the transcripts.
+  const spaced = (text: string, index: number): string => (index > 0 ? ' ' + text : text)
   const result = (text: string, isFinal: boolean): any => {
     const r = list([{ transcript: text, confidence: isFinal ? 0.9 : 0 }])
     r.isFinal = isFinal
@@ -109,7 +111,11 @@ function mainWorldSpeech(
         throw new DOMException("Failed to execute 'start' on 'SpeechRecognition': recognition has already started.", 'InvalidStateError')
       }
       const id = 's-' + Math.random().toString(36).slice(2) + Date.now().toString(36)
-      const st = { id, finals: [] as string[], committed: '', partial: '', shown: '', stopping: false, audio: false, speech: false, errored: false }
+      const st = {
+        id, finals: [] as string[], committed: '', partial: '', shown: '',
+        pending: false, timer: 0 as unknown as ReturnType<typeof setTimeout>,
+        stopping: false, audio: false, speech: false, errored: false,
+      }
       state.set(this, st)
       live.set(id, this)
       const lang = String(this.lang || document.documentElement.lang || navigator.language || '')
@@ -154,6 +160,7 @@ function mainWorldSpeech(
     __end(): void {
       const st = state.get(this)
       if (!st) return
+      clearTimeout(st.timer)
       state.delete(this)
       live.delete(st.id)
       if (st.speech) { this.__fire(new Event('speechend')); this.__fire(new Event('soundend')) }
@@ -161,27 +168,48 @@ function mainWorldSpeech(
       this.__fire(new Event('end'))
     }
 
-    // Each finished utterance (up to an end-of-turn pause) is one final result; a non-continuous recognition
-    // ends after the first, as Chrome's does.
-    __emit(isFinal: boolean): void {
+    // Each utterance (up to an end-of-turn pause) is one final result, made of committed words only: Brat commits
+    // the words still partial at a pause just after it, so finalizing them at the pause put them in two results.
+    // A non-continuous recognition ends after the first, as Chrome's does.
+    __finalize(all: boolean): void {
       const st = state.get(this)
       if (!st) return
+      clearTimeout(st.timer)
+      st.pending = false
       if (!this.continuous && st.finals.length > 0) return
-      const text = join(st.committed, st.partial)
-      if (isFinal) {
-        if (!text) return
-        st.finals.push(text)
-        st.committed = ''
-        st.partial = ''
-      } else if (!text || !this.interimResults || text === st.shown) {
-        return
-      }
-      st.shown = isFinal ? '' : text
+      const text = all ? join(st.committed, st.partial) : st.committed
+      if (!text) return
+      st.finals.push(text)
+      st.committed = ''
+      if (all) st.partial = ''
+      st.shown = ''
       const finals = this.continuous ? st.finals : st.finals.slice(-1)
-      const items = finals.map((t: string) => result(t, true))
-      if (!isFinal) items.push(result(text, false))
-      this.__fire(new SpeechRecognitionEvent('result', { resultIndex: isFinal ? items.length - 1 : finals.length, results: list(items) }))
-      if (isFinal && !this.continuous) this.stop()
+      this.__fire(new SpeechRecognitionEvent('result', {
+        resultIndex: finals.length - 1,
+        results: list(finals.map((t: string, i: number) => result(spaced(t, i), true))),
+      }))
+      if (!this.continuous) this.stop()
+      else this.__interim()
+    }
+
+    __interim(): void {
+      const st = state.get(this)
+      if (!st || !this.interimResults || (!this.continuous && st.finals.length > 0)) return
+      const text = join(st.committed, st.partial)
+      if (!text || text === st.shown) return
+      st.shown = text
+      const finals = this.continuous ? st.finals : []
+      const items = finals.map((t: string, i: number) => result(spaced(t, i), true))
+      items.push(result(spaced(text, finals.length), false))
+      this.__fire(new SpeechRecognitionEvent('result', { resultIndex: finals.length, results: list(items) }))
+    }
+
+    // After a pause, the utterance closes once the commits that follow it have stopped coming.
+    __settle(): void {
+      const st = state.get(this)
+      if (!st) return
+      clearTimeout(st.timer)
+      st.timer = setTimeout(() => this.__finalize(false), 250)
     }
 
     __onBrat(evt: any): void {
@@ -206,15 +234,18 @@ function mainWorldSpeech(
           break
         case 'partial':
           st.partial = join(evt.open, evt.tail)
-          this.__emit(false)
+          this.__interim()
           break
         case 'commit':
           st.committed = join(st.committed, evt.text)
           st.partial = ''
-          this.__emit(false)
+          if (st.pending) this.__settle()
+          this.__interim()
           break
         case 'eou':
-          if (typeof evt.p === 'number' && evt.p >= 0.5) this.__emit(true)
+          if (typeof evt.p !== 'number' || evt.p < 0.5 || (!st.committed && !st.partial)) break
+          st.pending = true
+          if (!st.partial) this.__settle()
           break
         case 'final':
           // The whole dictation after Brat's final pass and glossary: better than the commits, but only usable
@@ -223,14 +254,14 @@ function mainWorldSpeech(
             st.committed = evt.text
             st.partial = ''
           }
-          this.__emit(true)
+          this.__finalize(true)
           break
         case 'error':
           st.errored = true
           this.__fire(new SpeechRecognitionErrorEvent('error', { error: String(evt.error || 'network'), message: String(evt.message || '') }))
           break
         case 'end':
-          this.__emit(true)
+          this.__finalize(true)
           if (!st.errored && st.finals.length === 0) {
             this.__fire(new SpeechRecognitionErrorEvent('error', { error: 'no-speech', message: '' }))
           }
