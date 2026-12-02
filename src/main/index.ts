@@ -4095,7 +4095,7 @@ app.whenReady().then(async () => {
   registerIpcHandlers()
   registerHttpAuthIpc()
   registerWebAuthnIpc(getPartitionForSession)
-  // Brat captures the audio, so only the site's own decision applies, not the OS's.
+  // Starshoy captures the audio, so only the site's own decision applies, not the OS's.
   registerSpeechIpc((wc, origin) => decideKinds(wc, getPartitionForSession(wc.session), origin, ['microphone'], false))
   installTabPreloadListeners()
   setupAutoUpdater()

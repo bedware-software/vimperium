@@ -1,5 +1,5 @@
 // Page side of SpeechRecognition (main side: src/main/speech-bridge.ts): the page's SpeechRecognition and
-// webkitSpeechRecognition are replaced with one that the Brat app recognizes for. Electron has no engine of its own.
+// webkitSpeechRecognition are replaced with one that the Starshoy app recognizes for. Electron has no engine of its own.
 
 import { contextBridge, ipcRenderer } from 'electron'
 
@@ -44,7 +44,7 @@ function mainWorldSpeech(
 ): void {
   const w = window as any
   const live = new Map<string, any>()
-  listen((evt) => { live.get(evt?.session)?.__onBrat(evt) })
+  listen((evt) => { live.get(evt?.session)?.__onStarshoy(evt) })
 
   const join = (...parts: unknown[]): string =>
     parts.map((p) => (typeof p === 'string' ? p.trim() : '')).filter(Boolean).join(' ')
@@ -168,7 +168,7 @@ function mainWorldSpeech(
       this.__fire(new Event('end'))
     }
 
-    // Each utterance (up to an end-of-turn pause) is one final result, made of committed words only: Brat commits
+    // Each utterance (up to an end-of-turn pause) is one final result, made of committed words only: Starshoy commits
     // the words still partial at a pause just after it, so finalizing them at the pause put them in two results.
     // A non-continuous recognition ends after the first, as Chrome's does.
     __finalize(all: boolean): void {
@@ -212,7 +212,7 @@ function mainWorldSpeech(
       st.timer = setTimeout(() => this.__finalize(false), 250)
     }
 
-    __onBrat(evt: any): void {
+    __onStarshoy(evt: any): void {
       const st = state.get(this)
       if (!st) return
       switch (evt.event) {
@@ -248,7 +248,7 @@ function mainWorldSpeech(
           if (!st.partial) this.__settle()
           break
         case 'final':
-          // The whole dictation after Brat's final pass and glossary: better than the commits, but only usable
+          // The whole dictation after Starshoy's final pass and glossary: better than the commits, but only usable
           // while no utterance has been handed out yet.
           if (st.finals.length === 0 && typeof evt.text === 'string' && evt.text.trim()) {
             st.committed = evt.text

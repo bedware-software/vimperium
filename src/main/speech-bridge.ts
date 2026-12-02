@@ -1,8 +1,9 @@
-// Main side of pages' SpeechRecognition (page side: src/preload/speech-bridge.ts), recognized by the Brat app
-// over its local socket. The protocol is Brat's: brat/docs/socket.md. Vimperium never touches the microphone;
-// Brat captures it and holds the OS permission.
+// Main side of pages' SpeechRecognition (page side: src/preload/speech-bridge.ts), recognized by the Starshoy app (Старшой)
+// over its local socket. The protocol is Starshoy's: starshoy/docs/socket.md. Vimperium never touches the microphone;
+// Starshoy captures it and holds the OS permission.
 
 import { ipcMain, type WebContents, type WebFrameMain } from 'electron'
+import { existsSync } from 'fs'
 import { createConnection, type Socket } from 'net'
 import { homedir } from 'os'
 import { join } from 'path'
@@ -10,14 +11,20 @@ import { log } from './log'
 
 const PROTOCOL = 1
 const REQUEST_TIMEOUT_MS = 10_000
-// Brat's first start from an app waits for the user to allow the app in Brat's own dialog.
+// Starshoy's first start from an app waits for the user to allow the app in Starshoy's own dialog.
 const START_TIMEOUT_MS = 5 * 60_000
 
 function socketPath(): string | null {
-  const override = process.env.VIMPERIUM_BRAT_SOCKET?.trim()
+  const override = process.env.VIMPERIUM_STARSHOY_SOCKET?.trim()
   if (override) return override
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Brat', 'brat.sock')
-  if (process.platform === 'win32') return '\\\\.\\pipe\\brat'
+  if (process.platform === 'darwin') {
+    const support = join(homedir(), 'Library', 'Application Support')
+    const current = join(support, 'Starshoy', 'starshoy.sock')
+    // Until 2026-12-02 the app was called Brat; an older build still listens at Brat/brat.sock.
+    const legacy = join(support, 'Brat', 'brat.sock')
+    return existsSync(current) || !existsSync(legacy) ? current : legacy
+  }
+  if (process.platform === 'win32') return '\\\\.\\pipe\\starshoy'
   return null
 }
 
@@ -52,30 +59,30 @@ function deliver(evt: SpeechEvent): void {
 }
 
 function dropConnection(why: string): void {
-  if (socket) log.info('speech: Brat connection closed', { why })
+  if (socket) log.info('speech: Starshoy connection closed', { why })
   socket?.destroy()
   socket = null
   connecting = null
   hello = null
   for (const [id, p] of pending) {
     clearTimeout(p.timer)
-    p.resolve({ ok: false, error: 'service-not-allowed', message: 'Brat closed the connection.' })
+    p.resolve({ ok: false, error: 'service-not-allowed', message: 'Starshoy closed the connection.' })
     pending.delete(id)
   }
   for (const id of [...sessions.keys()]) {
-    deliver({ event: 'error', session: id, error: 'network', message: 'Lost the connection to Brat.' })
+    deliver({ event: 'error', session: id, error: 'network', message: 'Lost the connection to Starshoy.' })
     deliver({ event: 'end', session: id })
   }
 }
 
 function send(op: string, fields: Record<string, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Reply> {
   const sock = socket
-  if (!sock) return Promise.resolve({ ok: false, error: 'service-not-allowed', message: 'Brat isn\'t running.' })
+  if (!sock) return Promise.resolve({ ok: false, error: 'service-not-allowed', message: 'Starshoy isn\'t running.' })
   const id = nextId++
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       pending.delete(id)
-      resolve({ ok: false, error: 'network', message: 'Brat didn\'t answer.' })
+      resolve({ ok: false, error: 'network', message: 'Starshoy didn\'t answer.' })
     }, timeoutMs)
     pending.set(id, { resolve, timer })
     sock.write(JSON.stringify({ id, op, ...fields }) + '\n')
@@ -84,7 +91,7 @@ function send(op: string, fields: Record<string, unknown>, timeoutMs = REQUEST_T
 
 function onLine(line: string): void {
   let msg: Record<string, unknown>
-  try { msg = JSON.parse(line) } catch { log.warn('speech: bad line from Brat', line.slice(0, 200)); return }
+  try { msg = JSON.parse(line) } catch { log.warn('speech: bad line from Starshoy', line.slice(0, 200)); return }
   if (typeof msg.id === 'number') {
     const p = pending.get(msg.id)
     if (!p) return
@@ -96,12 +103,12 @@ function onLine(line: string): void {
   }
 }
 
-/** Connects (once) and says hello; rejects when Brat isn't there. */
+/** Connects (once) and says hello; rejects when Starshoy isn't there. */
 function connect(): Promise<Hello> {
   if (hello && socket) return Promise.resolve(hello)
   if (connecting) return connecting
   const path = socketPath()
-  if (!path) return Promise.reject(new Error('Brat isn\'t available on this system.'))
+  if (!path) return Promise.reject(new Error('Starshoy isn\'t available on this system.'))
   connecting = new Promise<Hello>((resolve, reject) => {
     const sock = createConnection(path)
     let buffer = ''
@@ -117,7 +124,7 @@ function connect(): Promise<Hello> {
     })
     sock.once('error', (err) => {
       if (socket !== sock) {
-        log.info('speech: Brat not reachable', { path, err: String(err) })
+        log.info('speech: Starshoy not reachable', { path, err: String(err) })
         connecting = null
         reject(err)
         return
@@ -137,7 +144,7 @@ function connect(): Promise<Hello> {
           langs: Array.isArray(r.langs) ? r.langs.filter((l): l is string => typeof l === 'string') : [],
           auto: r.auto === true,
         }
-        log.info('speech: connected to Brat', { app: r.app, protocol: r.protocol, langs: hello.langs, auto: hello.auto })
+        log.info('speech: connected to Starshoy', { app: r.app, protocol: r.protocol, langs: hello.langs, auto: hello.auto })
         resolve(hello)
       })
     })
@@ -147,8 +154,8 @@ function connect(): Promise<Hello> {
 
 const baseLang = (tag: string): string => tag.trim().toLowerCase().split(/[-_]/)[0] ?? ''
 
-/** Brat's language list for a BCP 47 tag ("ru-RU" → "ru"); "" lets Brat choose. */
-function bratLangs(tag: string): string {
+/** Starshoy's language list for a BCP 47 tag ("ru-RU" → "ru"); "" lets Starshoy choose. */
+function starshoyLangs(tag: string): string {
   return tag.split(',').map(baseLang).filter(Boolean).join(',')
 }
 
@@ -166,7 +173,7 @@ function ownSession(sender: WebContents, id: unknown): string | null {
 
 const watched = new WeakSet<WebContents>()
 
-/** A page's sessions end with its document: a navigation or a closed tab aborts them in Brat. */
+/** A page's sessions end with its document: a navigation or a closed tab aborts them in Starshoy. */
 function watch(wc: WebContents): void {
   if (watched.has(wc)) return
   watched.add(wc)
@@ -199,13 +206,13 @@ export function registerSpeechIpc(allowMicrophone: (wc: WebContents, origin: str
       return { ok: false, error: 'not-allowed', message: 'Microphone access is blocked for this site.' }
     }
     try { await connect() } catch {
-      return { ok: false, error: 'service-not-allowed', message: 'Speech recognition needs the Brat app running.' }
+      return { ok: false, error: 'service-not-allowed', message: 'Speech recognition needs the Starshoy app running.' }
     }
     watch(event.sender)
     sessions.set(id, { wc: event.sender, frame })
     const reply = await send('start', {
       session: id,
-      langs: bratLangs(typeof req.lang === 'string' ? req.lang : ''),
+      langs: starshoyLangs(typeof req.lang === 'string' ? req.lang : ''),
       interim: req.interim === true,
       origin,
       title: typeof req.title === 'string' ? req.title.slice(0, 200) : '',
