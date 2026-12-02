@@ -15,7 +15,7 @@ import {
   LEGACY_SW_SHIM_V1_MAGIC,
 } from './legacy-names'
 
-export const SW_SHIM_MAGIC = '// __VIMPERIUM_SW_SHIM_V51__'
+export const SW_SHIM_MAGIC = '// __VIMPERIUM_SW_SHIM_V52__'
 export const SW_SHIM_FOOTER = '// __VIMPERIUM_SW_SHIM_END__'
 // Module service workers get the shim as a sibling module imported first
 // (see injectSwShim) instead of prepended inline.
@@ -981,17 +981,23 @@ const SW_SHIM_TEMPLATE = `${SW_SHIM_MAGIC}
     // port messages don't reach the SW, popup-side toggle clicks have
     // no effect and the proxy stays in whatever state the SW restored
     // at cold start. Wrapping the LISTENER registrations lets us log
-    // each message the SW actually receives without intercepting the
-    // payload itself (we only log a short summary to keep the log
-    // readable).
+    // each message the SW actually receives.
+    // Shape only, never the payload: password managers send passwords and
+    // form fields through here (Bitwarden's autofill put one in vimperium.log).
     function summarizeMsg(m) {
       try {
         if (m == null) return String(m);
-        if (typeof m !== 'object') return typeof m + ':' + String(m).slice(0, 60);
-        var s = JSON.stringify(m);
-        if (s.length > 200) s = s.slice(0, 200) + '…';
-        return s;
-      } catch (e) { return '(unstringifiable: ' + String(e) + ')'; }
+        if (typeof m !== 'object') return { kind: typeof m, size: String(m).length };
+        var type;
+        var names = ['command', 'type', 'name', 'action', 'method'];
+        for (var i = 0; i < names.length && !type; i++) {
+          var t = m[names[i]];
+          if (typeof t === 'string' && /^[A-Za-z0-9_.:/-]{1,64}$/.test(t)) type = t;
+        }
+        var size = 0;
+        try { size = JSON.stringify(m).length; } catch (e) {}
+        return { type: type, keys: Object.keys(m).slice(0, 12), size: size };
+      } catch (e) { return { kind: 'unreadable' }; }
     }
     // Track every onMessage / onConnect listener registered through our
     // wrapper so the /runtime-msg-poll and /runtime-port-sw-poll bridges
@@ -1114,8 +1120,8 @@ const SW_SHIM_TEMPLATE = `${SW_SHIM_MAGIC}
                           msg: info.msg,
                           ms: Date.now() - started,
                           keys: response && typeof response === 'object' ? Object.keys(response) : typeof response,
-                          error: response && typeof response === 'object' && response.error
-                            ? String(response.error).slice(0, 300)
+                          errorLen: response && typeof response === 'object' && response.error
+                            ? String(response.error).length
                             : undefined,
                         },
                       });

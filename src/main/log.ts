@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { join } from 'path'
 import { appendFileSync, writeFileSync } from 'fs'
+import { formatLogArgs, redactString, redactValue } from './log-redact'
 
 const PREFIX = '[vimperium:main]'
 const LOG_FILE = join(app.getPath('userData'), 'vimperium.log')
@@ -8,14 +9,6 @@ const MAX_LINES = 2000
 
 function ts(): string {
   return new Date().toISOString().replace('T', ' ').slice(0, 23)
-}
-
-function formatArgs(args: unknown[]): string {
-  return args
-    .map((a) =>
-      typeof a === 'string' ? a : typeof a === 'undefined' ? 'undefined' : JSON.stringify(a),
-    )
-    .join(' ')
 }
 
 // Console output is best-effort; the log file is the real log. The app can
@@ -35,7 +28,7 @@ for (const stream of [process.stdout, process.stderr]) {
 function toConsole(write: (...args: unknown[]) => void, args: unknown[]): void {
   if (!consoleUsable) return
   try {
-    write(...args)
+    write(...args.map((a) => redactValue(a)))
   } catch {
     consoleUsable = false
   }
@@ -79,26 +72,26 @@ export function getLogFilePath(): string {
 export const log = {
   info: (...args: unknown[]) => {
     toConsole(console.log, [ts(), PREFIX, ...args])
-    writeToFile('INFO', PREFIX, formatArgs(args))
+    writeToFile('INFO', PREFIX, formatLogArgs(args))
   },
   warn: (...args: unknown[]) => {
     toConsole(console.warn, [ts(), PREFIX, ...args])
-    writeToFile('WARN', PREFIX, formatArgs(args))
+    writeToFile('WARN', PREFIX, formatLogArgs(args))
   },
   error: (...args: unknown[]) => {
     toConsole(console.error, [ts(), PREFIX, ...args])
-    writeToFile('ERROR', PREFIX, formatArgs(args))
+    writeToFile('ERROR', PREFIX, formatLogArgs(args))
   },
   ipc: (name: string, ...args: unknown[]) => {
     toConsole(console.log, [ts(), PREFIX, `[ipc] ${name}`, ...args])
-    writeToFile('INFO', PREFIX, `[ipc] ${name} ${formatArgs(args)}`)
+    writeToFile('INFO', PREFIX, `[ipc] ${name} ${formatLogArgs(args)}`)
   },
   window: (name: string, ...args: unknown[]) => {
     toConsole(console.log, [ts(), PREFIX, `[window] ${name}`, ...args])
-    writeToFile('INFO', PREFIX, `[window] ${name} ${formatArgs(args)}`)
+    writeToFile('INFO', PREFIX, `[window] ${name} ${formatLogArgs(args)}`)
   },
   /** Write a renderer log line to the file (received via IPC) */
   renderer: (level: string, msg: string) => {
-    writeToFile(level, '[vimperium:renderer]', msg)
+    writeToFile(level, '[vimperium:renderer]', redactString(String(msg)))
   },
 }

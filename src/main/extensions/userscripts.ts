@@ -117,7 +117,6 @@ export function registerUserScripts(
             return {
               keys: Object.keys(raw || {}),
               codeLen: typeof raw.code === 'string' ? (raw.code as string).length : null,
-              codePrefix: typeof raw.code === 'string' ? (raw.code as string).slice(0, 120) : null,
               file: typeof raw.file === 'string' ? (raw.file as string) : null,
             }
           })

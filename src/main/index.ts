@@ -2961,17 +2961,8 @@ export function setupPartitionSession(partition: string): void {
   } catch (err) {
     log.warn('extensions: registerPreloadScript(service-worker) failed', { partition, err: String(err) })
   }
-  // Mirror chrome-extension service-worker console messages into the
-  // main log. We KEEP:
-  //   - everything at level 2+ (warnings, errors)
-  //   - level 0/1 messages from the extension's own background.js
-  //     (sourceUrl set) — those are extension-author logs we care about
-  // We DROP:
-  //   - level 0/1 messages with no sourceUrl (`url === ''`) — that's
-  //     electron-chrome-extensions' own internal debug logging
-  //     (tabs.query / tabs.onActivated / browserAction.setIcon spam,
-  //     fires hundreds of times per startup)
-  //   - the 30-second `extension.isAllowedFileSchemeAccess` flood
+  // Notes that an extension SW logged (level, source, length), so a crash has a trail.
+  // Level 0/1 with no sourceUrl is electron-chrome-extensions' own spam (hundreds per startup).
   try {
     const sw = (ses as unknown as { serviceWorkers?: { on?: Function } }).serviceWorkers
     if (sw && typeof sw.on === 'function') {
@@ -2988,8 +2979,9 @@ export function setupPartitionSession(partition: string): void {
           // Library-internal debug spam: no source URL + info/log level.
           if (level < 2 && !url) return
           if (level < 2 && shouldDropExtConsoleMessage(msg)) return
-          const truncated = msg.length > 400 ? msg.slice(0, 400) + ` …(${msg.length - 400} more)` : msg
-          log.info('ext sw console', { partition, level, url, msg: truncated })
+          // Never the text: extensions log their own payloads (Bitwarden autofill, Browsec proxy
+          // credentials). To read it, open the SW's DevTools.
+          log.info('ext sw console', { partition, level, url, len: msg.length })
         },
       )
     }
@@ -3962,7 +3954,7 @@ app.whenReady().then(async () => {
         return [{ frameId: 0, documentId: '', result: undefined }]
       }
       const world = injection.world === 'MAIN' ? 'MAIN' : 'USER_SCRIPT'
-      log.info('rpc/userScripts.execute', { extId, tabId, world, jsLen: code.length, jsHead: code.slice(0, 200) })
+      log.info('rpc/userScripts.execute', { extId, tabId, world, jsLen: code.length })
       try {
         if (world === 'MAIN') {
           // executeJavaScript runs the script in the page's main world.
