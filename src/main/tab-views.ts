@@ -116,6 +116,8 @@ interface TabRecord {
   windowId: number
   partition: string
   view: WebContentsView
+  /** Fixed at creation (extension pages are); its window.open popups must match it. */
+  sandboxed: boolean
   activated: boolean
   /** The last bounds assigned by the renderer. Cached so we can
    *  restore them when re-activating after hide (width=0 trick). */
@@ -924,7 +926,8 @@ function wireEvents(rec: TabRecord): void {
             preload: WEBVIEW_STEALTH_PRELOAD,
             contextIsolation: true,
             nodeIntegration: false,
-            sandbox: false,
+            // Its opener's: from Electron 45 a popup with another sandbox gets its own process and loses window.opener.
+            sandbox: rec.sandboxed,
           },
         },
       }
@@ -969,7 +972,7 @@ function wireEvents(rec: TabRecord): void {
               preload: WEBVIEW_STEALTH_PRELOAD,
               contextIsolation: true,
               nodeIntegration: false,
-              sandbox: false,
+              sandbox: rec.sandboxed,
             },
           },
         }
@@ -1110,6 +1113,7 @@ export function createTab(opts: {
     windowId: opts.windowId,
     partition: opts.partition,
     view,
+    sandboxed: opts.url.startsWith('chrome-extension://'),
     activated: false,
     lastBounds: HIDDEN_BOUNDS,
     restingBackground: TAB_BG_TRANSPARENT,

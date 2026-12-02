@@ -3218,6 +3218,8 @@ export function createWorkspaceWindow(profileId: string, workspaceId: string, wo
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Its popups (DetachedWindow) must match: see setWindowOpenHandler below.
+      sandbox: true,
       // Tabs are hosted as WebContentsView children of the window's content
       // view (see src/main/tab-views.ts). The <webview> tag is disabled so
       // Chrome extensions loaded via session.loadExtension() actually attach
@@ -3367,10 +3369,12 @@ export function createWorkspaceWindow(profileId: string, workspaceId: string, wo
           frame: false,
           autoHideMenuBar: true,
           fullscreenable: false,
+          // Same as this window's: from Electron 45 a child with another sandbox gets its own process, and
+          // window.open() returns null to the renderer that has to draw into it.
           webPreferences: {
             contextIsolation: true,
             nodeIntegration: false,
-            sandbox: false,
+            sandbox: true,
           },
         },
       }
