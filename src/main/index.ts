@@ -78,8 +78,9 @@ import {
   registerSwInvokeHandler,
   registerSwNotifyHandler,
   sendToExtensionWorkers,
+  onWorkerReady,
 } from './extensions/sw-bridge'
-import { createStorageChangeBridge } from './extensions/storage-change-bridge'
+import { ANY_PARTITION, createWorkerQueue } from './extensions/worker-queue'
 import {
   registerUserScripts,
   unregisterUserScripts,
@@ -339,103 +340,40 @@ const pendingExternalUrls: string[] = []
  *  IPC handler below reads from here without re-walking the library. */
 const lastBrowserActionStateByPartition = new Map<string, BrowserActionState>()
 
-/** Per-extension flag tracking whether the SW shim has been told
- *  "this is cold start" yet for this main-process lifetime. Backs
- *  chrome.runtime.onStartup in the SW shim — see coldStartCheck
- *  in the startSwRpcServer call below for the semantic. Cleared
- *  implicitly when the main process exits (Set is in-memory). */
+/** `${partition}\n${extId}` already told "cold start" this run; backs the shim's runtime.onStartup. */
 const coldStartFiredFor = new Set<string>()
 
-// IPC push to a ready worker first; the queue holds the rest for the shim's /storage-poll.
-const storageChanges = createStorageChangeBridge(
-  (partition, extId, change) =>
-    sendToExtensionWorkers(partition, extId, 'storage-changed', { change }, 'first') > 0,
-)
+/** Same extension in another profile must not get these: see worker-queue.ts. */
+function pushToWorker(channel: string, wrap: (item: unknown) => unknown) {
+  return (partition: string, extId: string, item: unknown): boolean =>
+    sendToExtensionWorkers(partition === ANY_PARTITION ? null : partition, extId, channel, wrap(item), 'first') > 0
+}
 
-/** chrome.runtime.sendMessage bridge state.
- *
- *  Why this exists: user scripts injected via chrome.userScripts.register
- *  run in a fresh isolated world. Chromium's chrome.* binding only
- *  attaches to declared extension contexts (popup, options, content
- *  scripts declared in manifest, the SW itself). Our dynamically-injected
- *  userscript world gets none of it, so chrome.runtime.sendMessage from
- *  the user script (or Tampermonkey's content.js bootstrap) reaches a
- *  setup-stub no-op and never makes it to the SW.
- *
- *  Bridge flow:
- *    1. Userscript-world stub POSTs message → main via
- *       loopback /runtime-msg-send.
- *    2. Main parks the request, queues the message per extId.
- *    3. SW long-polls /runtime-msg-poll, drains queue, dispatches
- *       to its chrome.runtime.onMessage listeners.
- *    4. SW POSTs the listener's response (or {} if none responded) to
- *       /runtime-msg-respond keyed by msgId.
- *    5. Main correlates msgId to the parked request and resolves with
- *       the response body. The userscript fetch resolves with the
- *       SW's response. */
+interface StorageChange {
+  areaName: string
+  changes: Record<string, unknown>
+}
+const storageChanges = createWorkerQueue<StorageChange>(pushToWorker('storage-changed', (change) => ({ change })))
+
+/** chrome.runtime.sendMessage from userscripts. chrome.userScripts worlds get no chrome.* binding,
+ *  so the injected stub sends here, the worker gets it as 'runtime-msg' (or its /runtime-msg-poll)
+ *  and answers via runtime-msg-respond, which resolves the parked request by msgId. */
 interface PendingRuntimeMessage {
   msgId: string
   extId: string
   payload: unknown
 }
 const pendingRuntimeMsgRequests = new Map<string, (response: unknown) => void>()
-const queuedRuntimeMessages = new Map<string, PendingRuntimeMessage[]>()
-const waitingRuntimeMsgPolls = new Map<string, Array<(payload: unknown) => void>>()
+const runtimeMessages = createWorkerQueue<PendingRuntimeMessage>(
+  pushToWorker('runtime-msg', (message) => ({ message })),
+  // runtimeMsgSend gives up after 10 s; a later delivery would run an action nobody waits for.
+  { maxAgeMs: 10_000 },
+)
 
-function enqueueRuntimeMessage(extId: string, payload: unknown): string {
+function enqueueRuntimeMessage(partition: string, extId: string, payload: unknown): string {
   const msgId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  // IPC-first: push to the SW over the bridge (payload shape matches
-  // what /runtime-msg-poll returns). Queue only when no worker is
-  // push-ready.
-  if (sendToExtensionWorkers(null, extId, 'runtime-msg', { message: { msgId, extId, payload } }, 'first') > 0) {
-    return msgId
-  }
-  const arr = queuedRuntimeMessages.get(extId) ?? []
-  arr.push({ msgId, extId, payload })
-  queuedRuntimeMessages.set(extId, arr)
-  // Wake the first waiting poll for this extId.
-  const wakes = waitingRuntimeMsgPolls.get(extId)
-  if (wakes && wakes.length > 0) {
-    const wake = wakes.shift()!
-    if (wakes.length === 0) waitingRuntimeMsgPolls.delete(extId)
-    drainRuntimeMessagesTo(extId, wake)
-  }
+  runtimeMessages.enqueue(partition, extId, { msgId, extId, payload })
   return msgId
-}
-
-function drainRuntimeMessagesTo(extId: string, wake: (payload: unknown) => void): void {
-  const arr = queuedRuntimeMessages.get(extId) ?? []
-  if (arr.length === 0) { wake({}); return }
-  const next = arr.shift()!
-  if (arr.length === 0) queuedRuntimeMessages.delete(extId)
-  else queuedRuntimeMessages.set(extId, arr)
-  wake({ message: next })
-}
-
-function waitForRuntimeMessage(extId: string, timeoutMs: number): Promise<unknown> {
-  return new Promise((resolve) => {
-    let settled = false
-    const wake = (payload: unknown): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      const arr = waitingRuntimeMsgPolls.get(extId)
-      if (arr) {
-        const idx = arr.indexOf(wake)
-        if (idx !== -1) arr.splice(idx, 1)
-        if (arr.length === 0) waitingRuntimeMsgPolls.delete(extId)
-      }
-      resolve(payload)
-    }
-    const timer = setTimeout(() => wake({}), timeoutMs)
-    if ((queuedRuntimeMessages.get(extId) ?? []).length > 0) {
-      drainRuntimeMessagesTo(extId, wake)
-      return
-    }
-    const list = waitingRuntimeMsgPolls.get(extId) ?? []
-    list.push(wake)
-    waitingRuntimeMsgPolls.set(extId, list)
-  })
 }
 
 /** Tiny string hash for world-id derivation. Same shape as the one in
@@ -469,33 +407,19 @@ function hashStringForWorld(s: string): number {
  *    { type: 'msg', message }    — SW posted to this port
  *    { type: 'disconnect' }      — SW closed the port */
 interface PortBridgeState {
+  partition: string
   extId: string
   portId: string
   name: string
-  toSw: Array<{ type: 'connect' | 'msg' | 'disconnect'; portId: string; name?: string; message?: unknown }>
   toContent: Array<{ type: 'msg' | 'disconnect'; message?: unknown }>
   contentWaiters: Array<(payload: unknown) => void>
 }
+type SwPortEvent = { type: 'connect' | 'msg' | 'disconnect'; portId: string; name?: string; message?: unknown }
 const portsByPortId = new Map<string, PortBridgeState>()
-const portSwWaiters = new Map<string, Array<(payload: unknown) => void>>()
-// Pending SW events that arrived before the SW started polling. Drained
-// when /runtime-port-sw-poll wakes up.
-const pendingSwPortEvents = new Map<string, PortBridgeState['toSw']>()
+const portEvents = createWorkerQueue<SwPortEvent>(pushToWorker('port-event', (event) => ({ event })))
 
-function pushSwEvent(extId: string, event: PortBridgeState['toSw'][number]): void {
-  // IPC-first: same payload shape the /runtime-port-sw-poll route
-  // returns; queue fallback below covers not-yet-ready workers.
-  if (sendToExtensionWorkers(null, extId, 'port-event', { event }, 'first') > 0) return
-  const wakes = portSwWaiters.get(extId)
-  if (wakes && wakes.length > 0) {
-    const wake = wakes.shift()!
-    if (wakes.length === 0) portSwWaiters.delete(extId)
-    wake({ event })
-    return
-  }
-  const queue = pendingSwPortEvents.get(extId) ?? []
-  queue.push(event)
-  pendingSwPortEvents.set(extId, queue)
+function pushSwEvent(port: PortBridgeState, event: SwPortEvent): void {
+  portEvents.enqueue(port.partition, port.extId, event)
 }
 
 function pushContentEvent(port: PortBridgeState, event: PortBridgeState['toContent'][number]): void {
@@ -507,26 +431,19 @@ function pushContentEvent(port: PortBridgeState, event: PortBridgeState['toConte
   port.toContent.push(event)
 }
 
-function openPort(extId: string, name: string): string {
+function openPort(partition: string, extId: string, name: string): string {
   const portId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  const port: PortBridgeState = {
-    extId,
-    portId,
-    name,
-    toSw: [],
-    toContent: [],
-    contentWaiters: [],
-  }
+  const port: PortBridgeState = { partition, extId, portId, name, toContent: [], contentWaiters: [] }
   portsByPortId.set(portId, port)
-  pushSwEvent(extId, { type: 'connect', portId, name })
-  log.info('rpc/port-open', { extId, portId, name })
+  pushSwEvent(port, { type: 'connect', portId, name })
+  log.info('rpc/port-open', { partition, extId, portId, name })
   return portId
 }
 
 function portContentSend(portId: string, message: unknown): void {
   const port = portsByPortId.get(portId)
   if (!port) return
-  pushSwEvent(port.extId, { type: 'msg', portId, message })
+  pushSwEvent(port, { type: 'msg', portId, message })
 }
 
 function portSwSend(portId: string, message: unknown): void {
@@ -556,32 +473,9 @@ function portContentPoll(portId: string, timeoutMs: number): Promise<unknown> {
   })
 }
 
-function portSwPoll(extId: string, timeoutMs: number): Promise<unknown> {
-  const pending = pendingSwPortEvents.get(extId)
-  if (pending && pending.length > 0) {
-    const event = pending.shift()!
-    if (pending.length === 0) pendingSwPortEvents.delete(extId)
-    return Promise.resolve({ event })
-  }
-  return new Promise((resolve) => {
-    let settled = false
-    const wake = (payload: unknown): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      const arr = portSwWaiters.get(extId)
-      if (arr) {
-        const idx = arr.indexOf(wake)
-        if (idx !== -1) arr.splice(idx, 1)
-        if (arr.length === 0) portSwWaiters.delete(extId)
-      }
-      resolve(payload)
-    }
-    const timer = setTimeout(() => wake({}), timeoutMs)
-    const arr = portSwWaiters.get(extId) ?? []
-    arr.push(wake)
-    portSwWaiters.set(extId, arr)
-  })
+async function portSwPoll(partition: string, extId: string, timeoutMs: number): Promise<unknown> {
+  const event = await portEvents.waitFor(partition, extId, timeoutMs)
+  return event ? { event } : {}
 }
 
 function portDisconnect(portId: string, side: 'content' | 'sw'): void {
@@ -590,7 +484,7 @@ function portDisconnect(portId: string, side: 'content' | 'sw'): void {
   portsByPortId.delete(portId)
   if (side === 'content') {
     // Content disconnected → notify SW.
-    pushSwEvent(port.extId, { type: 'disconnect', portId })
+    pushSwEvent(port, { type: 'disconnect', portId })
   } else {
     // SW disconnected → notify content.
     pushContentEvent(port, { type: 'disconnect' })
@@ -629,38 +523,42 @@ const queuedChallenges = new Map<string, QueuedChallenge>()
  *  may have brief overlap, so each extId tracks an array of wake'rs. */
 const waitingAuthPolls = new Map<string, Array<(payload: unknown) => void>>()
 
-/** Push a new challenge into the queue and fan it out to every extension
- *  currently long-polling /auth-poll for this partition. Each waiter
- *  receives a copy; first responder wins. */
-/** Extensions whose SW subscribed to IPC-pushed auth challenges (via
- *  the bridge's 'auth-subscribe'). Survives SW restarts — a restarted
- *  SW re-subscribes, and pushes to a stopped worker just reach 0. */
+/** Workers that take auth challenges over IPC, as `${partition}\n${extId}`. A restarted worker
+ *  subscribes again; a push to a stopped one reaches nobody. */
 const swAuthIpcSubscribers = new Set<string>()
+const workerKey = (partition: string, extId: string): string => `${partition}\n${extId}`
+
+/** A challenge from one profile goes to that profile's workers only: another profile's VPN
+ *  extension would answer with its own account. ANY_PARTITION when main can't tell. */
+function deliverChallengeOverIpc(challenge: QueuedChallenge, partition: string, extId: string): boolean {
+  if (challenge.partition !== ANY_PARTITION && challenge.partition !== partition) return false
+  const key = workerKey(partition, extId)
+  if (challenge.deliveredTo.has(key)) return false
+  const payload = { id: challenge.id, details: challenge.details }
+  if (sendToExtensionWorkers(partition, extId, 'auth-challenge', payload, 'all') === 0) return false
+  challenge.deliveredTo.add(key)
+  return true
+}
 
 function enqueueAuthChallenge(challenge: QueuedChallenge): void {
   queuedChallenges.set(challenge.id, challenge)
-  // IPC-first fan-out to subscribed SWs; deliveredTo keeps the HTTP
-  // poll path from double-delivering to the same extension.
   let deliveredToAny = false
-  for (const extId of swAuthIpcSubscribers) {
-    if (challenge.deliveredTo.has(extId)) continue
-    if (sendToExtensionWorkers(null, extId, 'auth-challenge', { id: challenge.id, details: challenge.details }, 'all') > 0) {
-      challenge.deliveredTo.add(extId)
-      deliveredToAny = true
-    }
+  for (const key of swAuthIpcSubscribers) {
+    const [partition, extId] = key.split('\n')
+    if (deliverChallengeOverIpc(challenge, partition, extId)) deliveredToAny = true
   }
   fanOutChallenge(challenge)
-  // Blackhole guard: a proxy is set but the extension that owns it has
-  // no live SW to answer the 407 (MV3 idle-stopped it). Without waking
-  // it, the challenge times out and the request fails — the classic
-  // "VPN on but nothing loads". Force-start the owner's SW; it re-runs
-  // the shim, re-subscribes to auth over IPC, and the still-queued
-  // challenge gets delivered on the retry. Only for proxy challenges
-  // (isProxy) with a known owner and no delivery yet.
+  // Blackhole guard: the proxy's owner has no live worker to answer the 407 (MV3 idle-stopped it),
+  // so the request would fail with "VPN on but nothing loads". Wake it; its auth-subscribe then
+  // picks up the still-queued challenge.
   const details = challenge.details as { isProxy?: unknown }
-  if (details?.isProxy === true && proxyOwnerExtId && !deliveredToAny) {
+  if (details?.isProxy === true && proxyOwnerExtId && !deliveredToAny && challenge.partition !== ANY_PARTITION) {
     wakeExtensionWorker(challenge.partition, proxyOwnerExtId)
   }
+}
+
+function forgetChallenge(challengeId: string): void {
+  queuedChallenges.delete(challengeId)
 }
 
 /** Force-start an extension's MV3 service worker so it can handle an
@@ -743,9 +641,14 @@ function waitForAuthChallenge(extId: string, timeoutMs: number): Promise<Respons
 function resolveAuthChallenge(
   challengeId: string,
   response: { authCredentials?: { username?: string; password?: string }; cancel?: boolean },
+  responderPartition: string = ANY_PARTITION,
 ): void {
   const entry = pendingAuthChallenges.get(challengeId)
   if (!entry) return
+  if (entry.partition !== ANY_PARTITION && responderPartition !== ANY_PARTITION && entry.partition !== responderPartition) {
+    log.warn('extensions: auth answer from another profile ignored', { challengeId, responderPartition })
+    return
+  }
   pendingAuthChallenges.delete(challengeId)
   queuedChallenges.delete(challengeId)
   clearTimeout(entry.timer)
@@ -872,6 +775,7 @@ function installLoginHandlerOnce(): void {
         else callback()
       },
       timer: setTimeout(() => {
+        forgetChallenge(challengeId)
         if (pendingAuthChallenges.delete(challengeId)) {
           log.warn('extensions: auth challenge timed out — no listener responded', { partition, url: requestDetails.url })
           callback()
@@ -1829,7 +1733,7 @@ function configureSession(ses: Electron.Session, partition: string): void {
             // SW long-polls here for a pending webRequest.onAuthRequired
             // challenge. Resolve with the next available challenge for
             // this partition, or wait up to 30s for one to arrive.
-            return waitForAuthChallenge(partition, 30000)
+            return waitForAuthChallenge(u.searchParams.get('extId') || ANY_PARTITION, 30000)
           }
           if (action === 'auth-respond' || action === 'auth-respond/') {
             // SW POSTs credentials/cancel back here. Match by
@@ -1895,11 +1799,13 @@ function dispatchSwShimAction(
         if (action === 'open-tab') {
           const url = getParam('url')
           if (typeof url === 'string' && url.length > 0) {
+            // A window of the worker's own profile, not just the focused one.
             const focused = BrowserWindow.getFocusedWindow()
             const target =
-              focused && !focused.isDestroyed()
+              pickWindowForPartition(getPartitionForSession(ses)) ??
+              (focused && !focused.isDestroyed()
                 ? focused
-                : BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()) ?? null
+                : BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()) ?? null)
             if (target) {
               try { closeExtensionPopup(target.id) }
               catch (err) { log.warn('extensions: closeExtensionPopup before open-tab', { err: String(err) }) }
@@ -2048,14 +1954,13 @@ function dispatchSwShimAction(
             }
           }
         } else if (action === 'badge-set' || action === 'badge-color') {
-          // Forward to every workspace renderer so it can update its
-          // toolbar icon overlay. Renderer-side rendering ships in a
-          // follow-up commit; for now we just log + broadcast.
+          // Windows of the worker's profile only: the other profile's copy has its own badge.
           const extId = getParam('extId') ?? ''
           const text = getParam('text') ?? ''
           const color = getParam('color') ?? ''
+          const partition = getPartitionForSession(ses)
           for (const w of BrowserWindow.getAllWindows()) {
-            if (!w.isDestroyed()) {
+            if (!w.isDestroyed() && (partitionForBrowserWindow(w) ?? partition) === partition) {
               w.webContents.send('extensions:badge', { extId, text, color, action })
             }
           }
@@ -2092,9 +1997,16 @@ function installSwBridgeRoutes(routes: SwRpcRoutes): void {
     v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
   const asStr = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
 
+  onWorkerReady((ctx) => {
+    const sent =
+      storageChanges.flush(ctx.partition, ctx.extensionId) +
+      runtimeMessages.flush(ctx.partition, ctx.extensionId) +
+      portEvents.flush(ctx.partition, ctx.extensionId)
+    if (sent > 0) log.info('sw-bridge: flushed queued events', { partition: ctx.partition, extensionId: ctx.extensionId, sent })
+  })
   registerSwInvokeHandler('active-tab-info', (ctx) => routes.activeTabInfo(ctx.partition))
   registerSwInvokeHandler('cold-start-check', (ctx, payload) =>
-    routes.coldStartCheck(asStr(asObj(payload).extId, ctx.extensionId)),
+    routes.coldStartCheck(ctx.partition, asStr(asObj(payload).extId, ctx.extensionId)),
   )
   registerSwInvokeHandler('userscripts-execute', async (ctx, payload) => {
     const p = asObj(payload)
@@ -2104,12 +2016,16 @@ function installSwBridgeRoutes(routes: SwRpcRoutes): void {
     )
     return { results }
   })
-  registerSwInvokeHandler('auth-respond', (_ctx, payload) => {
+  registerSwInvokeHandler('auth-respond', (ctx, payload) => {
     const p = asObj(payload)
-    routes.authRespond(asStr(p.challengeId), p.response)
+    routes.authRespond(asStr(p.challengeId), p.response, ctx.partition)
   })
   registerSwInvokeHandler('auth-subscribe', (ctx) => {
-    swAuthIpcSubscribers.add(ctx.extensionId)
+    swAuthIpcSubscribers.add(workerKey(ctx.partition, ctx.extensionId))
+    // A challenge that woke this worker is still queued; hand it over now.
+    for (const challenge of queuedChallenges.values()) {
+      deliverChallengeOverIpc(challenge, ctx.partition, ctx.extensionId)
+    }
     log.info('sw-bridge: auth subscriber', {
       partition: ctx.partition,
       extensionId: ctx.extensionId,
@@ -2149,7 +2065,7 @@ function installSwBridgeRoutes(routes: SwRpcRoutes): void {
   )
   registerSwInvokeHandler('runtime-msg-send', (ctx, payload) => {
     const p = asObj(payload)
-    return routes.runtimeMsgSend(asStr(p.extId, ctx.extensionId), p.payload)
+    return routes.runtimeMsgSend(ctx.partition, asStr(p.extId, ctx.extensionId), p.payload)
   })
   registerSwInvokeHandler('runtime-msg-respond', (_ctx, payload) => {
     const p = asObj(payload)
@@ -2157,7 +2073,7 @@ function installSwBridgeRoutes(routes: SwRpcRoutes): void {
   })
   registerSwInvokeHandler('port-open', (ctx, payload) => {
     const p = asObj(payload)
-    return routes.portOpen(asStr(p.extId, ctx.extensionId), asStr(p.name))
+    return routes.portOpen(ctx.partition, asStr(p.extId, ctx.extensionId), asStr(p.name))
   })
   registerSwInvokeHandler('port-content-send', (_ctx, payload) => {
     const p = asObj(payload)
@@ -2796,7 +2712,9 @@ function executeScriptOnHashedTabIds(partition: string, hashedTabIds: number[], 
  *  for single-profile usage. Multi-profile users will see cookies routed
  *  through the focused profile, which matches the rough Chrome mental
  *  model ("active profile gets the action"). */
-function pickCookiesSession(): Electron.Session | null {
+function pickCookiesSession(partition: string = ANY_PARTITION): Electron.Session | null {
+  // The worker's own profile; only a caller that can't name it falls back to the focused one.
+  if (partition !== ANY_PARTITION && configuredPartitions.has(partition)) return session.fromPartition(partition)
   const focused = BrowserWindow.getFocusedWindow()
   if (focused && !focused.isDestroyed()) {
     const partition = partitionForBrowserWindow(focused)
@@ -3745,28 +3663,25 @@ app.whenReady().then(async () => {
         return {}
       }
     },
-    authRespond: (challengeId, response) => {
+    authRespond: (challengeId, response, partition) => {
       const r = (response ?? {}) as { authCredentials?: { username?: string; password?: string }; cancel?: boolean }
-      resolveAuthChallenge(challengeId, r)
+      resolveAuthChallenge(challengeId, r, partition)
     },
-    activeTabInfo: (_partition) => {
-      // Active tab = focused workspace window's active tab. The
-      // partition tag is informational only; we don't have a
-      // multi-window-per-partition model that requires it.
+    activeTabInfo: (partition) => {
+      // The caller's own profile: another profile's active URL is not its business.
+      const own = partition !== ANY_PARTITION ? pickWindowForPartition(partition) : null
       const focused = BrowserWindow.getFocusedWindow()
-      const win = focused && !focused.isDestroyed()
-        ? focused
-        : BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
+      const win = own
+        ?? (focused && !focused.isDestroyed() ? focused : BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()))
       if (!win) return null
       return getActiveTabInfoForWindow(win.id)
     },
-    partitionFromHeader: (_req) => {
-      // SW shim doesn't send partition; return a sentinel so the
-      // server's "no partition" rejection path doesn't fire. All the
-      // routes are partition-agnostic in the global-queue design.
-      return '*'
+    partitionFromHeader: (req) => {
+      // The SW shim on disk is shared by all profiles and sends ANY_PARTITION; userscripts send theirs.
+      const h = req.headers['x-vimperium-partition']
+      return typeof h === 'string' && configuredPartitions.has(h) ? h : ANY_PARTITION
     },
-    coldStartCheck: (extId) => {
+    coldStartCheck: (partition, extId) => {
       // First call per extId per main-process lifetime returns true,
       // every subsequent call returns false. Backs the SW shim's
       // chrome.runtime.onStartup implementation: real Chrome fires
@@ -3775,26 +3690,31 @@ app.whenReady().then(async () => {
       // logic hangs off onStartup, so missing this means the
       // extension stays idle until the user clicks Turn on every
       // single launch.
-      if (extId && coldStartFiredFor.has(extId)) return false
-      if (extId) coldStartFiredFor.add(extId)
-      log.info('extensions: cold-start check', { extId, isCold: true })
+      // Per profile: each profile's Browsec restores its own proxy on startup.
+      const key = workerKey(partition, extId)
+      if (extId && coldStartFiredFor.has(key)) return false
+      if (extId) coldStartFiredFor.add(key)
+      log.info('extensions: cold-start check', { partition, extId, isCold: true })
       return true
     },
-    storagePoll: (partition, extId, timeoutMs) => storageChanges.waitFor(partition, extId, timeoutMs),
-    cookiesGet: async (_partition, details) => {
-      const ses = pickCookiesSession()
+    storagePoll: async (partition, extId, timeoutMs) => {
+      const change = await storageChanges.waitFor(partition, extId, timeoutMs)
+      return change ? { change } : {}
+    },
+    cookiesGet: async (partition, details) => {
+      const ses = pickCookiesSession(partition)
       if (!ses) return null
       const cookies = await ses.cookies.get(details ?? {})
       return cookies[0] ? toCookieDetails(cookies[0]) : null
     },
-    cookiesGetAll: async (_partition, details) => {
-      const ses = pickCookiesSession()
+    cookiesGetAll: async (partition, details) => {
+      const ses = pickCookiesSession(partition)
       if (!ses) return []
       const cookies = await ses.cookies.get((details ?? {}) as Electron.CookiesGetFilter)
       return cookies.map(toCookieDetails)
     },
-    cookiesSet: async (_partition, details) => {
-      const ses = pickCookiesSession()
+    cookiesSet: async (partition, details) => {
+      const ses = pickCookiesSession(partition)
       if (!ses) return null
       try {
         await ses.cookies.set(details as unknown as Electron.CookiesSetDetails)
@@ -3805,8 +3725,8 @@ app.whenReady().then(async () => {
         return null
       }
     },
-    cookiesRemove: async (_partition, details) => {
-      const ses = pickCookiesSession()
+    cookiesRemove: async (partition, details) => {
+      const ses = pickCookiesSession(partition)
       if (!ses) return null
       try {
         await ses.cookies.remove(String(details.url ?? ''), String(details.name ?? ''))
@@ -3816,9 +3736,9 @@ app.whenReady().then(async () => {
         return null
       }
     },
-    runtimeMsgSend: async (extId, payload) => {
-      const msgId = enqueueRuntimeMessage(extId, payload)
-      log.info('rpc/runtime-msg-send queued', { extId, msgId })
+    runtimeMsgSend: async (partition, extId, payload) => {
+      const msgId = enqueueRuntimeMessage(partition, extId, payload)
+      log.info('rpc/runtime-msg-send queued', { partition, extId, msgId })
       return new Promise<unknown>((resolve) => {
         const timer = setTimeout(() => {
           if (pendingRuntimeMsgRequests.delete(msgId)) {
@@ -3832,8 +3752,9 @@ app.whenReady().then(async () => {
         })
       })
     },
-    runtimeMsgPoll: async (extId, timeoutMs) => {
-      return await waitForRuntimeMessage(extId, timeoutMs)
+    runtimeMsgPoll: async (partition, extId, timeoutMs) => {
+      const message = await runtimeMessages.waitFor(partition, extId, timeoutMs)
+      return message ? { message } : {}
     },
     runtimeMsgRespond: (msgId, response) => {
       const cb = pendingRuntimeMsgRequests.get(msgId)
@@ -3841,11 +3762,11 @@ app.whenReady().then(async () => {
       pendingRuntimeMsgRequests.delete(msgId)
       cb(response)
     },
-    portOpen: (extId, name) => openPort(extId, name),
+    portOpen: (partition, extId, name) => openPort(partition, extId, name),
     portContentSend: (portId, message) => portContentSend(portId, message),
     portContentPoll: (portId, timeoutMs) => portContentPoll(portId, timeoutMs),
     portSwSend: (portId, message) => portSwSend(portId, message),
-    portSwPoll: (extId, timeoutMs) => portSwPoll(extId, timeoutMs),
+    portSwPoll: (partition, extId, timeoutMs) => portSwPoll(partition, extId, timeoutMs),
     portDisconnect: (portId, side) => portDisconnect(portId, side),
     userScriptsExecute: async (extId, injection) => {
       // Resolve target tab(s) → list of webContents to inject into.
@@ -3971,14 +3892,10 @@ app.whenReady().then(async () => {
   // webRequest.onAuthRequired or session.on('login') for SW fetches.
   setSwCdpAuthHandler((details, respond) => {
     const challengeId = `cdp-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    // CDP fetches don't carry a partition affinity, but the SW
-    // necessarily lives in some configured partition. Use the only
-    // configured partition when there's exactly one (single-profile
-    // case) and a generic '*' otherwise — informational only, the
-    // queue is global and challengeId routes the response.
+    // CDP doesn't say which profile the worker is in: ANY_PARTITION unless there is only one.
     const partition = configuredPartitions.size === 1
       ? Array.from(configuredPartitions)[0]
-      : '*'
+      : ANY_PARTITION
     const detailsLite = {
       url: details.url,
       method: 'GET',
@@ -4002,6 +3919,7 @@ app.whenReady().then(async () => {
         respond(cdpResp)
       },
       timer: setTimeout(() => {
+        forgetChallenge(challengeId)
         if (pendingAuthChallenges.delete(challengeId)) {
           log.warn('extensions: CDP auth challenge timed out', { partition, url: details.url })
           respond({ cancel: true })

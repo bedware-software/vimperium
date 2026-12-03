@@ -54,7 +54,7 @@ export interface SwRpcRoutes {
    *  /auth-poll, and the first one to /auth-respond wins. */
   authPoll: (extId: string, timeoutMs: number) => Promise<unknown>
   /** Forwards the SW's BlockingResponse for an in-flight auth challenge. */
-  authRespond: (challengeId: string, response: unknown) => void
+  authRespond: (challengeId: string, response: unknown, partition: string) => void
   /** Returns the active tab's tabs.Tab-shaped info for a partition. */
   activeTabInfo: (partition: string) => unknown
   /** Map a request → partition. Provided by the caller because we
@@ -68,10 +68,10 @@ export interface SwRpcRoutes {
    *  extension never resumes on app launch. Subsequent calls return
    *  false (Chromium can restart a SW many times within a single
    *  app session; only cold app start counts as "startup"). */
-  coldStartCheck: (extId: string) => boolean
+  coldStartCheck: (partition: string, extId: string) => boolean
   /** Next chrome.storage.onChanged event an extension page of this
    *  partition forwarded for its worker (Electron fires it in the writing
-   *  context only), or {} on timeout. See storage-change-bridge.ts. */
+   *  context only), or {} on timeout. See worker-queue.ts. */
   storagePoll: (partition: string, extId: string, timeoutMs: number) => Promise<unknown>
   /** chrome.cookies.get/getAll/set/remove forwarders for SW context.
    *  The electron-chrome-extensions library implements these for frame
@@ -89,10 +89,10 @@ export interface SwRpcRoutes {
    *  contexts (e.g. user scripts injected via chrome.userScripts.register
    *  into a fresh isolated world that doesn't get Chromium's chrome.*
    *  binding) and the extension's SW. */
-  runtimeMsgSend: (extId: string, payload: unknown) => Promise<unknown>
+  runtimeMsgSend: (partition: string, extId: string, payload: unknown) => Promise<unknown>
   /** SW long-polls for incoming runtime messages destined for its
    *  chrome.runtime.onMessage listeners. */
-  runtimeMsgPoll: (extId: string, timeoutMs: number) => Promise<unknown>
+  runtimeMsgPoll: (partition: string, extId: string, timeoutMs: number) => Promise<unknown>
   /** SW POSTs the listener's response back. */
   runtimeMsgRespond: (msgId: string, response: unknown) => void
   /** chrome.runtime.connect bridge — port-based bidirectional messaging.
@@ -100,11 +100,11 @@ export interface SwRpcRoutes {
    *  reaches for chrome.runtime.connect to talk to its SW, and our
    *  userscript-world setup stub had a no-op port). Ports are identified
    *  by a server-generated portId that flows across every route. */
-  portOpen: (extId: string, name: string) => string
+  portOpen: (partition: string, extId: string, name: string) => string
   portContentSend: (portId: string, message: unknown) => void
   portContentPoll: (portId: string, timeoutMs: number) => Promise<unknown>
   portSwSend: (portId: string, message: unknown) => void
-  portSwPoll: (extId: string, timeoutMs: number) => Promise<unknown>
+  portSwPoll: (partition: string, extId: string, timeoutMs: number) => Promise<unknown>
   portDisconnect: (portId: string, side: 'content' | 'sw') => void
   /** chrome.userScripts.execute({target, js, world, ...}) backend.
    *  Bypasses host-page CSP by going through Electron's embedder-level
@@ -288,7 +288,7 @@ async function handleRequest(
     try {
       const parsed = JSON.parse(body) as { challengeId?: string; response?: unknown }
       if (parsed && typeof parsed.challengeId === 'string') {
-        routes.authRespond(parsed.challengeId, parsed.response)
+        routes.authRespond(parsed.challengeId, parsed.response, partition)
       }
       respondJson(200, { ok: true })
     } catch (err) {
@@ -306,7 +306,7 @@ async function handleRequest(
 
   if (path === '/cold-start-check' && req.method === 'GET') {
     const extId = new URL(url, 'http://x').searchParams.get('extId') ?? ''
-    const isCold = routes.coldStartCheck(extId)
+    const isCold = routes.coldStartCheck(partition, extId)
     respondJson(200, { isCold })
     return
   }
@@ -329,7 +329,7 @@ async function handleRequest(
       const parsed = body ? JSON.parse(body) as { extId?: string; payload?: unknown } : {}
       const extId = typeof parsed.extId === 'string' ? parsed.extId : ''
       if (!extId) { respondJson(400, { error: 'no-extId' }); return }
-      const result = await routes.runtimeMsgSend(extId, parsed.payload)
+      const result = await routes.runtimeMsgSend(partition, extId, parsed.payload)
       respondJson(200, { result })
     } catch (err) {
       log.warn('sw-rpc-server: runtime-msg-send threw', { err: String(err) })
@@ -341,7 +341,7 @@ async function handleRequest(
   if (path === '/runtime-msg-poll' && req.method === 'GET') {
     const extId = new URL(url, 'http://x').searchParams.get('extId') ?? ''
     try {
-      const payload = await routes.runtimeMsgPoll(extId, 25000)
+      const payload = await routes.runtimeMsgPoll(partition, extId, 25000)
       respondJson(200, payload ?? {})
     } catch (err) {
       log.warn('sw-rpc-server: runtime-msg-poll threw', { extId, err: String(err) })
@@ -357,7 +357,7 @@ async function handleRequest(
       if (typeof parsed.extId !== 'string' || parsed.extId.length === 0) {
         respondJson(400, { error: 'no-extId' }); return
       }
-      const portId = routes.portOpen(parsed.extId, typeof parsed.name === 'string' ? parsed.name : '')
+      const portId = routes.portOpen(partition, parsed.extId, typeof parsed.name === 'string' ? parsed.name : '')
       respondJson(200, { portId })
     } catch (err) {
       log.warn('sw-rpc-server: port-connect threw', { err: String(err) })
@@ -409,7 +409,7 @@ async function handleRequest(
   if (path === '/runtime-port-sw-poll' && req.method === 'GET') {
     const extId = new URL(url, 'http://x').searchParams.get('extId') ?? ''
     try {
-      const payload = await routes.portSwPoll(extId, 25000)
+      const payload = await routes.portSwPoll(partition, extId, 25000)
       respondJson(200, payload ?? {})
     } catch (err) {
       log.warn('sw-rpc-server: port-sw-poll threw', { extId, err: String(err) })
