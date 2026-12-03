@@ -280,7 +280,7 @@ function mainWorldApis(
   type Callback = ((value?: unknown) => void) | undefined
   const g = globalThis as unknown as {
     location?: { protocol?: string }
-    chrome?: Record<string, unknown> & { runtime?: { getManifest?: () => { permissions?: unknown } } }
+    chrome?: Record<string, unknown> & { runtime?: { getManifest?: () => unknown } }
   }
   try {
     if (!g.location || g.location.protocol !== 'chrome-extension:') return
@@ -298,9 +298,11 @@ function mainWorldApis(
   const chrome = g.chrome
   if (!chrome || typeof chrome !== 'object') return
   let permissions: unknown[] = []
+  let optionalPermissions: unknown[] = []
   try {
-    const p = chrome.runtime?.getManifest?.()?.permissions
-    if (Array.isArray(p)) permissions = p
+    const m = chrome.runtime?.getManifest?.() as { permissions?: unknown; optional_permissions?: unknown } | undefined
+    if (Array.isArray(m?.permissions)) permissions = m.permissions
+    if (Array.isArray(m?.optional_permissions)) optionalPermissions = m.optional_permissions
   } catch {
     /* no manifest access — treat as no permissions */
   }
@@ -334,7 +336,7 @@ function mainWorldApis(
   // callback learns of failure through chrome.runtime.lastError, set only
   // for the duration of the call (what Claude's debugger code checks).
   const runtime = chrome.runtime as Record<string, unknown> | undefined
-  const callWithLastError = (done: (value?: unknown) => void, err: unknown): void => {
+  const withLastError = (err: unknown, run: () => void): void => {
     let set = false
     try {
       Object.defineProperty(runtime, 'lastError', {
@@ -347,13 +349,15 @@ function mainWorldApis(
       /* lastError pinned — the callback just sees undefined */
     }
     try {
-      done(undefined)
+      run()
     } finally {
       if (set) {
         try { delete (runtime as Record<string, unknown>).lastError } catch { /* ignore */ }
       }
     }
   }
+  const callWithLastError = (done: (value?: unknown) => void, err: unknown): void =>
+    withLastError(err, () => done(undefined))
   const settle = (p: Promise<unknown>, done: Callback): Promise<unknown> | undefined => {
     if (typeof done !== 'function') return p
     p.then((v) => done(v), (err) => callWithLastError(done, err))
@@ -443,6 +447,67 @@ function mainWorldApis(
       onEvent: onEvent.event,
       onDetach: onDetach.event,
     })
+  }
+
+  // chrome.runtime.connectNative / sendNativeMessage (main/extensions/native-messaging.ts).
+  // Workers have none; pages get the library's, which this leaves alone. Defined for an optional
+  // permission too: main refuses until it is granted, as Chrome does.
+  const wantsNative = permissions.includes('nativeMessaging') || optionalPermissions.includes('nativeMessaging')
+  if (runtime && wantsNative && typeof runtime.connectNative !== 'function') {
+    type NativeEvent = { portId?: unknown; type?: unknown; message?: unknown; error?: unknown }
+    const nativePorts = new Map<string, (ev: NativeEvent) => void>()
+    subscribe('native-port', (payload) => {
+      const ev = (payload ?? {}) as NativeEvent
+      const route = typeof ev.portId === 'string' ? nativePorts.get(ev.portId) : undefined
+      if (route) route(ev)
+    })
+    const logFailure = (what: string) => (err: unknown): void => {
+      console.error(`[vimperium] runtime.${what} failed:`, err)
+    }
+    try {
+      runtime.connectNative = (application: unknown) => {
+        const portId = crypto.randomUUID()
+        const onMessage = makeEmitter()
+        const onDisconnect = makeEmitter()
+        let open = true
+        const port = {
+          name: String(application),
+          onMessage: onMessage.event,
+          onDisconnect: onDisconnect.event,
+          postMessage: (message: unknown) => {
+            if (!open) throw new Error('Attempting to use a disconnected port object')
+            const json = JSON.stringify(message)
+            callMain('native', 'post', { portId, json }).catch(logFailure('connectNative postMessage'))
+          },
+          disconnect: () => {
+            if (!open) return
+            open = false
+            nativePorts.delete(portId)
+            callMain('native', 'disconnect', { portId }).catch(logFailure('connectNative disconnect'))
+          },
+        }
+        const route = (ev: NativeEvent): void => {
+          if (ev.type === 'message') {
+            if (open) onMessage.fire(ev.message, port)
+            return
+          }
+          if (ev.type !== 'disconnect' || !open) return
+          open = false
+          nativePorts.delete(portId)
+          if (typeof ev.error === 'string' && ev.error) withLastError(ev.error, () => onDisconnect.fire(port))
+          else onDisconnect.fire(port)
+        }
+        nativePorts.set(portId, route)
+        callMain('native', 'connect', { portId, application: String(application) }).catch((err: unknown) =>
+          route({ portId, type: 'disconnect', error: err instanceof Error ? err.message : String(err) }),
+        )
+        return port
+      }
+      runtime.sendNativeMessage = (application: unknown, message: unknown, done?: Callback) =>
+        settle(callMain('native', 'send', { application: String(application), json: JSON.stringify(message) }), done)
+    } catch {
+      /* runtime frozen — nothing we can add */
+    }
   }
 
   // Tab groups are Vimperium's sidebar groups (main/extensions/tab-groups.ts).

@@ -63,6 +63,7 @@ import { registerSidePanelIpc, sidePanelOpensOnActionClick, toggleSidePanelForAc
 import { registerExtensionFrameIpc } from './extensions/api-ipc'
 import { registerIdentityIpc } from './extensions/identity'
 import { registerDebuggerIpc } from './extensions/debugger'
+import { registerNativeMessaging } from './extensions/native-messaging'
 import { registerTabGroupsIpc } from './extensions/tab-groups'
 import { dispatchActionClicked } from './chrome-extensions-bridge'
 import { privacyController } from './extensions/chrome-settings'
@@ -1524,6 +1525,7 @@ function alive(p) {
   registerSidePanelIpc()
   registerIdentityIpc()
   registerDebuggerIpc()
+  registerNativeMessaging()
   registerTabGroupsIpc()
   registerHistoryIpc()
   registerOmniboxSuggestIpc()

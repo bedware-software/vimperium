@@ -31,9 +31,11 @@ import { log } from '../log'
 
 /** Structural type for Electron.ServiceWorkerMain — kept structural so
  *  we don't fight the fork's bundled electron type snapshots. */
-interface SwMain {
+export interface SwMain {
   scope: string
   versionId: number
+  /** Keeps the worker from stopping while idle until end(); Electron 35+. */
+  startTask?(): { end(): void }
   ipc: {
     handle(channel: string, fn: (event: unknown, ...args: unknown[]) => unknown): void
     on(channel: string, fn: (event: unknown, ...args: unknown[]) => void): void
@@ -78,6 +80,12 @@ export function registerSwNotifyHandler(channel: string, handler: SwNotifyHandle
 // flips true on the preload's 'hello' — before that the worker has no
 // ipcRenderer listener for pushed events, so senders must treat the
 // worker as unreachable and use their queue fallback.
+const stoppedListeners: Array<(partition: string, versionId: number) => void> = []
+/** Runs once when a wired worker starts stopping. */
+export function onWorkerStopped(fn: (partition: string, versionId: number) => void): void {
+  stoppedListeners.push(fn)
+}
+
 const liveWorkers = new Map<Session, Map<number, { worker: SwMain; extensionId: string; ready: boolean }>>()
 const wiredSessions = new WeakSet<Session>()
 const sessionPartitions = new Map<Session, string>()
@@ -155,6 +163,13 @@ export function wireServiceWorkerBridge(ses: Session, partition: string): void {
     if (runningStatus === 'stopping' || runningStatus === 'stopped') {
       if (workers.delete(versionId)) {
         log.info('sw-bridge: worker stopped', { partition, versionId, runningStatus })
+        for (const fn of stoppedListeners) {
+          try {
+            fn(partition, versionId)
+          } catch (err) {
+            log.warn('sw-bridge: stopped listener threw', { versionId, err: String(err) })
+          }
+        }
       }
       return
     }

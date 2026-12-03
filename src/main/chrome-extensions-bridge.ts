@@ -21,6 +21,11 @@ import {
   setPrivacySetting,
 } from './extensions/chrome-settings'
 import { loadSettings } from './settings-store'
+import {
+  connectNativeForLibraryPage,
+  disconnectLibraryPage,
+  sendNativeForLibraryPage,
+} from './extensions/native-messaging'
 import { getPartitionForSession } from './index'
 
 const instances = new Map<Session, ElectronChromeExtensions>()
@@ -149,7 +154,7 @@ export function getOrCreateExtensions(ses: Session, callbacks: ExtensionsCallbac
 }
 
 type HandlerEvent = { extension?: Electron.Extension; sender?: WebContents }
-type Handler = { callback: (event: HandlerEvent, ...args: unknown[]) => unknown }
+type Handler = { callback: (event: HandlerEvent, ...args: unknown[]) => unknown; permission?: string }
 type TabDetails = { id?: number }
 
 /** The library's private parts this file reaches into; it has no public API
@@ -397,6 +402,22 @@ function patchLibraryHandlers(ses: Session, ext: ElectronChromeExtensions, callb
     ses.extensions.on('extension-loaded', (_e, extension) => regrant(extension))
     for (const extension of ses.extensions.getAllExtensions()) regrant(extension)
   }
+  // Native messaging in pages. The library's router requires the permission in
+  // manifest.permissions (Bitwarden's is optional) and its host launcher stats the host path,
+  // which an MSIX app execution alias refuses. Our checks see optional grants.
+  for (const name of ['runtime.connectNative', 'runtime.disconnectNative', 'runtime.sendNativeMessage']) {
+    const handler = handlers.get(name)
+    if (handler) handler.permission = undefined
+  }
+  replace('runtime.connectNative', () => (event, connectionId, application) => {
+    if (!event.extension || !event.sender) throw new Error('runtime.connectNative needs an extension page')
+    connectNativeForLibraryPage(partition(), event.extension.id, event.sender, String(connectionId), String(application))
+  })
+  replace('runtime.disconnectNative', () => (_event, connectionId) => disconnectLibraryPage(String(connectionId)))
+  replace('runtime.sendNativeMessage', () => (event, application, message) => {
+    if (!event.extension) throw new Error('runtime.sendNativeMessage needs an extension')
+    return sendNativeForLibraryPage(partition(), event.extension.id, String(application), message)
+  })
   replace('permissions.remove', () => (event, req) => {
     if (!event.extension || !req || typeof req !== 'object') return false
     const removal = req as { permissions?: string[]; origins?: string[] }

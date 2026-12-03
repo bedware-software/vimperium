@@ -7,7 +7,7 @@
 // sees the same caller shape either way.
 
 import { ipcMain, type WebContents } from 'electron'
-import { registerSwInvokeHandler } from './sw-bridge'
+import { registerSwInvokeHandler, type SwMain } from './sw-bridge'
 import { getPartitionForSession } from '../index'
 
 export interface ExtensionApiCaller {
@@ -16,6 +16,8 @@ export interface ExtensionApiCaller {
   /** The calling page; absent for service workers. Events for page
    *  callers go to it as 'vimperium-ext-frame-event' (channel, payload). */
   frame?: WebContents
+  /** The calling service worker; absent for pages. */
+  sw?: { versionId: number; worker: SwMain }
 }
 
 type Handler = (caller: ExtensionApiCaller, payload: unknown) => unknown | Promise<unknown>
@@ -24,7 +26,10 @@ const frameHandlers = new Map<string, Handler>()
 
 export function registerExtensionApiHandler(channel: string, handler: Handler): void {
   registerSwInvokeHandler(channel, (ctx, payload) =>
-    handler({ partition: ctx.partition, extensionId: ctx.extensionId }, payload),
+    handler(
+      { partition: ctx.partition, extensionId: ctx.extensionId, sw: { versionId: ctx.versionId, worker: ctx.worker } },
+      payload,
+    ),
   )
   frameHandlers.set(channel, handler)
 }
