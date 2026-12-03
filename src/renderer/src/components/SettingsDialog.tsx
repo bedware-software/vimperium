@@ -2005,37 +2005,33 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
             <div className="space-y-7">
               <div>
                 <div className="divide-y divide-border border-y border-border">
-                  <label className="flex items-center justify-between gap-4 py-3 cursor-pointer">
-                    <span>
-                      <span className="block text-sm text-foreground">Use Vimperium password manager</span>
-                      <span className="block text-[11px] text-muted-foreground mt-0.5">Enable filling and save prompts in website forms.</span>
-                    </span>
-                    <Switch label="Use Vimperium password manager" data-vim-item="pw:enabled" checked={passwordManagerEnabled} onChange={setPasswordManagerEnabled} />
-                  </label>
-                  {saveController && (
-                    <div className="flex items-center justify-between gap-4 py-3">
-                      <span className="flex items-center gap-3">
-                        <span className="shrink-0 w-8 h-8 rounded-md bg-muted flex items-center justify-center overflow-hidden">
-                          {saveControllerIcon ? (
-                            <img src={saveControllerIcon} className="w-8 h-8" alt="" onError={(e) => { (e.currentTarget.style.display = 'none') }} />
-                          ) : (
-                            <Puzzle size={14} className="text-muted-foreground" />
-                          )}
-                        </span>
-                        <span>
-                          <span className="block text-sm text-foreground">{saveController.name} manages passwords in this profile</span>
-                          <span className="block text-[11px] text-muted-foreground mt-0.5">
-                            {saveController.value === false
-                              ? "Vimperium doesn't offer to save passwords while the extension is the default password manager."
-                              : 'The extension controls whether Vimperium offers to save passwords.'}
-                          </span>
-                        </span>
+                  <div className="py-3">
+                    <label className="flex items-center justify-between gap-4 cursor-pointer">
+                      <span>
+                        <span className="block text-sm text-foreground">Use Vimperium password manager</span>
+                        <span className="block text-[11px] text-muted-foreground mt-0.5">Enable filling and save prompts in website forms.</span>
                       </span>
-                      <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => showExtension(saveController.extensionId)}>
-                        Manage
-                      </Button>
-                    </div>
-                  )}
+                      <Switch label="Use Vimperium password manager" data-vim-item="pw:enabled" checked={passwordManagerEnabled} onChange={setPasswordManagerEnabled} />
+                    </label>
+                    {/* A note under this row, not a row: it overrides the setting, it isn't one. */}
+                    {saveController && (
+                      <div className="flex items-center justify-between gap-4 mt-2">
+                        <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                          {saveControllerIcon ? (
+                            <img src={saveControllerIcon} className="w-3.5 h-3.5 shrink-0" alt="" />
+                          ) : (
+                            <Puzzle className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          {saveController.value === false
+                            ? `Overridden by ${saveController.name}: it is the default password manager, so Vimperium doesn't offer to save passwords.`
+                            : `Partly managed by ${saveController.name}: it decides whether Vimperium offers to save passwords.`}
+                        </span>
+                        <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => showExtension(saveController.extensionId)}>
+                          Manage
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                   <div className={`py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>
                     <label className={`flex items-center justify-between gap-4 ${passwordManagerEnabled && !saveController ? 'cursor-pointer' : ''}`}>
                       <span>
