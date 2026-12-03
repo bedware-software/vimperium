@@ -68,8 +68,8 @@ import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { backfillOriginalManifests, loadEnabledExtensionsInto, readBgSourceWindow, rehydrateExtensionsOnStartup, getExtensionEntry, onExtensionDeactivated } from './extensions/manager'
 import { startSwCdpInspector, setSwCdpAuthHandler, CDP_PORT, type SwCdpAuthResponse } from './extensions/sw-cdp-inspector'
 import { startSwRpcServer, getSwRpcServerInfo, type SwRpcRoutes } from './extensions/sw-rpc-server'
-import { LEGACY_IPC_HOST, LEGACY_IPC_SCHEME, LEGACY_PRELOAD_PATCH_MARKER } from './extensions/legacy-names'
-import { patchPreloadChromeSetting } from './extensions/preload-privacy-patch'
+import { LEGACY_IPC_HOST, LEGACY_IPC_SCHEME } from './extensions/legacy-names'
+import { patchPreloadSource } from './extensions/lib-patches'
 import { createExtensionPopupWindow } from './extensions/popup-windows'
 import { extensionSettingsDeactivated, onPrivacySettingChanged } from './extensions/chrome-settings'
 import { SW_IPC_SCHEME, SW_SHIM_HOST } from './extensions/sw-shim'
@@ -2360,23 +2360,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   })
 }
 
-/** Patch electron-chrome-extensions's preload so chrome.action.setIcon
- *  with imageData (canvas-rendered icons) actually reaches the main
- *  process in MV3. Without this, every runtime icon update from a
- *  canvas-backed extension is dropped:
- *
- *    1. Library's preload strips imageData on MV3 with a console.warn —
- *       MV2 has a sync canvas → toDataURL helper but it uses
- *       `document.createElement('canvas')` which throws in a SW context.
- *    2. We replace the helper with an OffscreenCanvas + convertToBlob
- *       async path, valid in both frame and SW contexts.
- *    3. invokeExtension's serialize callback runs synchronously today.
- *       We promote it to await so the new async helper can land before
- *       the IPC fires.
- *
- *  All three edits must succeed — the patch refuses to write when any
- *  replacement misses (library version drifted) so we don't ship a
- *  half-patched file. Idempotent via the V2 marker. */
+/** Dev only in effect: a build's preload comes patched (scripts/patch-lib.mjs, lib-patches.ts). */
 function patchLibraryPreloadForMV3SetIcon(): void {
   log.info('extensions: setIcon-patch begin')
   // Try multiple strategies to resolve the preload path. Vite's externalize
@@ -2443,175 +2427,26 @@ function patchLibraryPreloadForMV3SetIcon(): void {
     log.warn('extensions: setIcon-patch could not locate preload', { candidates })
     return
   }
-  log.info('extensions: setIcon-patch resolved', { path: preloadPath })
   let source: string
   try {
     source = readFileSync(preloadPath, 'utf-8')
   } catch (err) {
-    log.warn('extensions: cannot read preload for MV3-setIcon patch', { path: preloadPath, err: String(err) })
+    log.warn('extensions: cannot read preload for patching', { path: preloadPath, err: String(err) })
     return
   }
-  if (source.startsWith('// __VIMPERIUM_PRELOAD_PATCH_V6__')) return
-  // Strip stale markers from earlier revisions so we can re-mark V3. A
-  // file marked V1/V2 already has the setIcon patches applied on disk;
-  // the idempotent applyPatch below detects that and only adds the new
-  // content-script storage patch. Newbro's markers (any version) go the
-  // same way, so the file isn't marked twice.
-  source = source.replace(/^\/\/ __VIMPERIUM_PRELOAD_PATCH_V[1-5]__\n/, '').replace(LEGACY_PRELOAD_PATCH_MARKER, '')
-
-  // Each patch is idempotent: if the find-string is present, replace it;
-  // if it's gone but the replacement's `sentinel` is already present
-  // (patch applied by an earlier version's write), treat it as done.
-  // Only fail if neither is present (library source drifted).
-  const applyPatch = (
-    input: string,
-    find: string,
-    replace: string,
-    sentinel: string,
-  ): { out: string; ok: boolean } => {
-    const idx = input.indexOf(find)
-    if (idx >= 0) return { out: input.slice(0, idx) + replace + input.slice(idx + find.length), ok: true }
-    if (input.includes(sentinel)) return { out: input, ok: true }
-    return { out: input, ok: false }
-  }
-
-  // 1) Replace imageData2base64 with a SW-aware async version. OffscreenCanvas
-  //    is available in MV3 service worker globals; document is not.
-  const oldHelper =
-`      function imageData2base64(imageData) {
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return null;
-        canvas.width = imageData.width;
-        canvas.height = imageData.height;
-        ctx.putImageData(imageData, 0, 0);
-        return canvas.toDataURL();
-      }`
-  const newHelper =
-`      async function imageData2base64(imageData) {
-        try {
-          if (typeof document !== "undefined" && document.createElement) {
-            const c = document.createElement("canvas");
-            const cx = c.getContext("2d");
-            if (!cx) return null;
-            c.width = imageData.width;
-            c.height = imageData.height;
-            cx.putImageData(imageData, 0, 0);
-            return c.toDataURL();
-          }
-          if (typeof OffscreenCanvas !== "undefined") {
-            const oc = new OffscreenCanvas(imageData.width, imageData.height);
-            const ox = oc.getContext("2d");
-            if (!ox) return null;
-            ox.putImageData(imageData, 0, 0);
-            const blob = await oc.convertToBlob({ type: "image/png" });
-            const buf = await blob.arrayBuffer();
-            const bytes = new Uint8Array(buf);
-            let bin = "";
-            for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-            return "data:image/png;base64," + btoa(bin);
-          }
-          return null;
-        } catch (e) { return null; }
-      }`
-
-  // 2) Replace the setIcon serialize block: drop the MV3 strip and await
-  //    the now-async helper for both the single-ImageData and the size-keyed
-  //    map cases. Using a for-loop instead of Array.reduce so we can await.
-  const oldSetIcon =
-`          setIcon: invokeExtension2("browserAction.setIcon", {
-            serialize: (details) => {
-              if (details.imageData) {
-                if (manifest.manifest_version === 3) {
-                  console.warn(
-                    "action.setIcon with imageData is not yet supported by electron-chrome-extensions"
-                  );
-                  details.imageData = void 0;
-                } else if (details.imageData instanceof ImageData) {
-                  details.imageData = imageData2base64(details.imageData);
-                } else {
-                  details.imageData = Object.entries(details.imageData).reduce(
-                    (obj, pair) => {
-                      obj[pair[0]] = imageData2base64(pair[1]);
-                      return obj;
-                    },
-                    {}
-                  );
-                }
-              }
-              return [details];
-            }
-          }),`
-  const newSetIcon =
-`          setIcon: invokeExtension2("browserAction.setIcon", {
-            serialize: async (details) => {
-              if (details.imageData) {
-                if (typeof ImageData !== "undefined" && details.imageData instanceof ImageData) {
-                  details.imageData = await imageData2base64(details.imageData);
-                } else if (typeof details.imageData === "object") {
-                  const out = {};
-                  const entries = Object.entries(details.imageData);
-                  for (const [k, v] of entries) {
-                    out[k] = await imageData2base64(v);
-                  }
-                  details.imageData = out;
-                }
-              }
-              return [details];
-            }
-          }),`
-
-  // 3) invokeExtension was synchronous through serialize. Make it await so
-  //    the async setIcon serialize lands before the IPC.
-  const oldInvoke =
-`      if (options.serialize) {
-        args = options.serialize(...args);
-      }`
-  const newInvoke =
-`      if (options.serialize) {
-        args = await Promise.resolve(options.serialize(...args));
-      }`
-
-  // NOTE: content-script chrome.storage is NOT fixed here. The library's
-  // preload doesn't inject into content-script isolated worlds (verified
-  // empirically — no isolated-world injection logs there), so a storage
-  // patch in this file can't reach content scripts. That fix lives in the
-  // per-extension polyfill prepended to content_scripts (manager.ts
-  // CS_STORAGE_POLYFILL_SOURCE) plus the SW-side port handler in
-  // sw-shim.ts; chrome-extension:// frames are handled in extension-shim.ts.
-
-  const r1 = applyPatch(source, oldHelper, newHelper, 'OffscreenCanvas')
-  const r2 = applyPatch(r1.out, oldSetIcon, newSetIcon, 'const entries = Object.entries(details.imageData)')
-  const r3 = applyPatch(r2.out, oldInvoke, newInvoke, 'await Promise.resolve(options.serialize')
-
-  const r4 = patchPreloadChromeSetting(r3.out)
-
-  if (!r1.ok || !r2.ok || !r3.ok || r4 === null) {
-    log.warn('extensions: preload patch did not match — library version drifted', {
-      path: preloadPath,
-      helperMatched: r1.ok,
-      setIconMatched: r2.ok,
-      invokeMatched: r3.ok,
-      chromeSettingMatched: r4 !== null,
-    })
+  const result = patchPreloadSource(source)
+  if ('drift' in result) {
+    log.warn('extensions: preload patch did not match — library version drifted', { path: preloadPath, missing: result.drift })
     return
   }
-
-  const patched = '// __VIMPERIUM_PRELOAD_PATCH_V6__\n' + r4
+  if (!result.changed) return
   try {
-    writeFileSync(preloadPath, patched)
+    writeFileSync(preloadPath, result.source)
     log.info('extensions: patched library preload (MV3 setIcon imageData, chrome.privacy)')
   } catch (err) {
     log.warn('extensions: cannot write patched preload', { path: preloadPath, err: String(err) })
   }
 }
-
-// patchLibraryPermissionsAPI was moved to ./extensions/patch-lib-deps.ts
-// because it must run BEFORE `electron-chrome-extensions` is required —
-// in app.whenReady the lib was already in Node's require cache, so the
-// disk patch only took effect on the next launch. Side-effect import at
-// the top of this file (`import './extensions/patch-lib-deps'`) runs at
-// module load, before any `import { ElectronChromeExtensions }`.
 
 /** Patterns matched against extension SW + popup console.log/info messages.
  *  Returns true when the message is known noise we'd rather not flood the
