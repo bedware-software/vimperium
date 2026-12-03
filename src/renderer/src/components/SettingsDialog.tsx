@@ -623,6 +623,20 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ phase: 'idle' })
   const [extensions, setExtensions] = useState<ExtensionInfo[]>([])
   const saveControllerIcon = saveController ? extensions.find((e) => e.id === saveController.extensionId)?.iconUrl ?? null : null
+  // Same shape as Runwa's "Overridden by remapper": warning badge, then what overrides.
+  const saveControllerBadge = saveController && (
+    <>
+      <Badge tone="warning">Overridden by extension</Badge>
+      <span className="flex items-center gap-1.5 text-foreground">
+        {saveControllerIcon ? (
+          <img src={saveControllerIcon} className="w-4 h-4 shrink-0" alt="" />
+        ) : (
+          <Puzzle className="w-4 h-4 shrink-0" />
+        )}
+        {saveController.name}
+      </span>
+    </>
+  )
   const [extInput, setExtInput] = useState('')
   // Rows showing their permissions & shortcuts.
   const [expandedExtensions, setExpandedExtensions] = useState<Set<string>>(new Set())
@@ -2013,19 +2027,14 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       </span>
                       <Switch label="Use Vimperium password manager" data-vim-item="pw:enabled" checked={passwordManagerEnabled} onChange={setPasswordManagerEnabled} />
                     </label>
-                    {/* A note under this row, not a row: it overrides the setting, it isn't one. */}
                     {saveController && (
-                      <div className="flex items-center justify-between gap-4 mt-2">
-                        <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                          {saveControllerIcon ? (
-                            <img src={saveControllerIcon} className="w-3.5 h-3.5 shrink-0" alt="" />
-                          ) : (
-                            <Puzzle className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                          {saveController.value === false
-                            ? `Overridden by ${saveController.name}: it is the default password manager, so Vimperium doesn't offer to save passwords.`
-                            : `Partly managed by ${saveController.name}: it decides whether Vimperium offers to save passwords.`}
-                        </span>
+                      <div
+                        className="flex flex-wrap items-center gap-2 mt-2 text-xs"
+                        title={saveController.value === false
+                          ? "It is the default password manager, so Vimperium doesn't offer to save passwords."
+                          : 'It decides whether Vimperium offers to save passwords.'}
+                      >
+                        {saveControllerBadge}
                         <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => showExtension(saveController.extensionId)}>
                           Manage
                         </Button>
@@ -2046,16 +2055,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                         onChange={setPasswordOfferToSave}
                       />
                     </label>
-                    {saveController && (
-                      <span className="flex items-center gap-2 mt-2 text-[11px] text-muted-foreground">
-                        {saveControllerIcon ? (
-                          <img src={saveControllerIcon} className="w-3.5 h-3.5 shrink-0" alt="" />
-                        ) : (
-                          <Puzzle className="w-3.5 h-3.5 shrink-0" />
-                        )}
-                        Set by {saveController.name}
-                      </span>
-                    )}
+                    {saveController && <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">{saveControllerBadge}</div>}
                   </div>
                   <div className={`flex items-center justify-between gap-4 py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>
                     <span>
