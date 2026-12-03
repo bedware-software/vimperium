@@ -1,4 +1,4 @@
-import { Badge, Button, ChoiceCards, Hint, HintBar, HotkeyButton, LinkButton, ListRow, Nav, NavItem, Panel, PanelRow, Segmented, Switch, Textarea, InputField as TextField, IconButton, Slider, PageHeader, SectionTitle } from '@bedware/ui'
+import { Badge, Button, ChoiceCards, Hint, HintBar, HotkeyButton, LinkButton, OverrideNote, ListRow, Nav, NavItem, Panel, PanelRow, Segmented, Switch, Textarea, InputField as TextField, IconButton, Slider, PageHeader, SectionTitle } from '@bedware/ui'
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { X, RotateCcw, Sun, Moon, Monitor, AlertTriangle, Trash2, Download, Bell, CheckCircle2, Loader2, Puzzle, ExternalLink, Plus, Globe, Pin, PinOff, SlidersHorizontal, Palette, Keyboard, Info, Compass, ShieldCheck, Cloud, FolderOpen, RefreshCw, Wifi, Building2, KeyRound, Search, FileUp, FileDown, Pencil, Copy, Check, Eye, EyeOff, ChevronDown, ChevronRight, UserRound, FingerprintPattern } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -624,18 +624,19 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   const [extensions, setExtensions] = useState<ExtensionInfo[]>([])
   const saveControllerIcon = saveController ? extensions.find((e) => e.id === saveController.extensionId)?.iconUrl ?? null : null
   // Same shape as Runwa's "Overridden by remapper": warning badge, then what overrides.
-  const saveControllerBadge = saveController && (
-    <>
-      <Badge tone="warning">Overridden by extension</Badge>
-      <span className="flex items-center gap-1.5 text-foreground">
-        {saveControllerIcon ? (
-          <img src={saveControllerIcon} className="w-4 h-4 shrink-0" alt="" />
-        ) : (
-          <Puzzle className="w-4 h-4 shrink-0" />
-        )}
-        {saveController.name}
-      </span>
-    </>
+  // The rows here are plain divs, not PanelRow, so the note bleeds to the row's bottom edge itself (-mb-3 against py-3).
+  const saveControllerNote = (action?: React.ReactNode) => saveController && (
+    <OverrideNote
+      by="extension"
+      className="mt-3 -mb-3"
+      icon={saveControllerIcon ? <img src={saveControllerIcon} alt="" /> : <Puzzle />}
+      action={action}
+      title={saveController.value === false
+        ? "It is the default password manager, so Vimperium doesn't offer to save passwords."
+        : 'It decides whether Vimperium offers to save passwords.'}
+    >
+      {saveController.name}
+    </OverrideNote>
   )
   const [extInput, setExtInput] = useState('')
   // Rows showing their permissions & shortcuts.
@@ -2027,18 +2028,10 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       </span>
                       <Switch label="Use Vimperium password manager" data-vim-item="pw:enabled" checked={passwordManagerEnabled} onChange={setPasswordManagerEnabled} />
                     </label>
-                    {saveController && (
-                      <div
-                        className="flex flex-wrap items-center gap-2 mt-2 text-xs"
-                        title={saveController.value === false
-                          ? "It is the default password manager, so Vimperium doesn't offer to save passwords."
-                          : 'It decides whether Vimperium offers to save passwords.'}
-                      >
-                        {saveControllerBadge}
-                        <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => showExtension(saveController.extensionId)}>
-                          Manage
-                        </Button>
-                      </div>
+                    {saveController && saveControllerNote(
+                      <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => showExtension(saveController.extensionId)}>
+                        Manage
+                      </Button>
                     )}
                   </div>
                   <div className={`py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>
@@ -2055,7 +2048,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                         onChange={setPasswordOfferToSave}
                       />
                     </label>
-                    {saveController && <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">{saveControllerBadge}</div>}
+                    {saveControllerNote()}
                   </div>
                   <div className={`flex items-center justify-between gap-4 py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>
                     <span>
