@@ -1,7 +1,7 @@
 {
   "name": "vimperium",
   "productName": "Vimperium",
-  "version": "1.1.348",
+  "version": "1.1.349",
   "author": "Dmitry Surin <dmitry.surin@gmail.com>",
   "description": "Workspace-based browser with profiles and tab groups",
   "repository": {
@@ -20,7 +20,7 @@
     "release": "node scripts/release.mjs",
     "screenshots": "electron-vite build && node scripts/screenshots.mjs",
     "prepare": "husky",
-    "test": "node --test test/"
+    "test": "node --test \"test/**/*.test.ts\""
   },
   "devDependencies": {
     "@electron-toolkit/utils": "^4.0.0",

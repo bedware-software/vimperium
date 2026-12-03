@@ -79,6 +79,7 @@ import {
   registerSwNotifyHandler,
   sendToExtensionWorkers,
 } from './extensions/sw-bridge'
+import { createStorageChangeBridge } from './extensions/storage-change-bridge'
 import {
   registerUserScripts,
   unregisterUserScripts,
@@ -345,69 +346,11 @@ const lastBrowserActionStateByPartition = new Map<string, BrowserActionState>()
  *  implicitly when the main process exits (Set is in-memory). */
 const coldStartFiredFor = new Set<string>()
 
-/** Per-extension queue of pending chrome.storage.onChanged events that
- *  arrived from non-SW contexts (popup posts via 'storage-bridge')
- *  and haven't yet been picked up by the SW shim's /storage-poll
- *  long-poll. See SwRpcRoutes.storagePoll for why this bridge is
- *  necessary in Electron 41. */
-type StorageChangePayload = {
-  areaName: string
-  changes: Record<string, unknown>
-}
-const queuedStorageChanges = new Map<string, StorageChangePayload[]>()
-const waitingStoragePolls = new Map<string, Array<(payload: unknown) => void>>()
-
-function deliverStorageChangeToWaiter(extId: string): void {
-  const queue = queuedStorageChanges.get(extId)
-  const waiters = waitingStoragePolls.get(extId)
-  if (!queue || queue.length === 0) return
-  if (!waiters || waiters.length === 0) return
-  const change = queue.shift()!
-  const wake = waiters.shift()!
-  if (queue.length === 0) queuedStorageChanges.delete(extId)
-  if (waiters.length === 0) waitingStoragePolls.delete(extId)
-  wake({ change })
-}
-
-function waitForStorageChange(extId: string, timeoutMs: number): Promise<unknown> {
-  return new Promise<unknown>((resolve) => {
-    let settled = false
-    const wake = (payload: unknown): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      const arr = waitingStoragePolls.get(extId)
-      if (arr) {
-        const idx = arr.indexOf(wake)
-        if (idx !== -1) arr.splice(idx, 1)
-        if (arr.length === 0) waitingStoragePolls.delete(extId)
-      }
-      resolve(payload)
-    }
-    const timer = setTimeout(() => wake({}), timeoutMs)
-    const arr = waitingStoragePolls.get(extId) ?? []
-    arr.push(wake)
-    waitingStoragePolls.set(extId, arr)
-    deliverStorageChangeToWaiter(extId)
-  })
-}
-
-function enqueueStorageChange(
-  extId: string,
-  areaName: string,
-  changes: Record<string, unknown>,
-): void {
-  // IPC-first: deliver straight to the extension's push-ready SW over
-  // the bridge (payload shape matches what /storage-poll returns).
-  // Fall back to the poll-drained queue when no worker is ready yet.
-  if (sendToExtensionWorkers(null, extId, 'storage-changed', { change: { areaName, changes } }, 'first') > 0) {
-    return
-  }
-  const arr = queuedStorageChanges.get(extId) ?? []
-  arr.push({ areaName, changes })
-  queuedStorageChanges.set(extId, arr)
-  deliverStorageChangeToWaiter(extId)
-}
+// IPC push to a ready worker first; the queue holds the rest for the shim's /storage-poll.
+const storageChanges = createStorageChangeBridge(
+  (partition, extId, change) =>
+    sendToExtensionWorkers(partition, extId, 'storage-changed', { change }, 'first') > 0,
+)
 
 /** chrome.runtime.sendMessage bridge state.
  *
@@ -2014,11 +1957,8 @@ function dispatchSwShimAction(
             info: parsed,
           })
         } else if (action === 'storage-bridge') {
-          // Popup (or any non-SW context) writes to chrome.storage.local;
-          // Electron 41 fires onChanged in the writing context only, so
-          // the SW never sees the change. The frame-side preload posts
-          // each onChanged payload here; we queue per extId and the SW
-          // shim drains via /storage-poll. See SwRpcRoutes.storagePoll.
+          // Electron fires storage.onChanged in the writing context only;
+          // the page posts each change here for its own profile's worker.
           if (parsed && typeof parsed === 'object') {
             const p = parsed as { extId?: unknown; areaName?: unknown; changes?: unknown }
             const extId = typeof p.extId === 'string' ? p.extId : ''
@@ -2026,13 +1966,9 @@ function dispatchSwShimAction(
             const changes = (p.changes && typeof p.changes === 'object') ? (p.changes as Record<string, unknown>) : {}
             const keys = Object.keys(changes)
             if (extId && keys.length > 0) {
-              log.info('extensions: storage-bridge fwd', {
-                partition: getPartitionForSession(ses),
-                extId,
-                areaName,
-                keys,
-              })
-              enqueueStorageChange(extId, areaName, changes)
+              const partition = getPartitionForSession(ses)
+              log.info('extensions: storage-bridge fwd', { partition, extId, areaName, keys })
+              storageChanges.enqueue(partition, extId, { areaName, changes })
             }
           }
         } else if (
@@ -2184,15 +2120,16 @@ function installSwBridgeRoutes(routes: SwRpcRoutes): void {
   // Frame-context (popup/options) messages from extension-shim.ts.
   // Replaces the frames' sentinel-host fetches — a frame's ipcRenderer
   // reaches the global ipcMain directly.
-  ipcMain.on('vimperium-ext-frame', (_event, payload: unknown) => {
+  ipcMain.on('vimperium-ext-frame', (event, payload: unknown) => {
     const p = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}
     if (p.kind === 'storage-bridge') {
       const extId = typeof p.extId === 'string' ? p.extId : ''
       const areaName = typeof p.areaName === 'string' ? p.areaName : 'local'
       const changes = p.changes && typeof p.changes === 'object' ? (p.changes as Record<string, unknown>) : {}
       if (extId && Object.keys(changes).length > 0) {
-        log.info('extensions: storage-bridge fwd (frame ipc)', { extId, areaName, keys: Object.keys(changes) })
-        enqueueStorageChange(extId, areaName, changes)
+        const partition = getPartitionForSession(event.sender.session)
+        log.info('extensions: storage-bridge fwd (frame ipc)', { partition, extId, areaName, keys: Object.keys(changes) })
+        storageChanges.enqueue(partition, extId, { areaName, changes })
       }
       return
     }
@@ -3843,9 +3780,7 @@ app.whenReady().then(async () => {
       log.info('extensions: cold-start check', { extId, isCold: true })
       return true
     },
-    storagePoll: async (extId, timeoutMs) => {
-      return await waitForStorageChange(extId, timeoutMs)
-    },
+    storagePoll: (partition, extId, timeoutMs) => storageChanges.waitFor(partition, extId, timeoutMs),
     cookiesGet: async (_partition, details) => {
       const ses = pickCookiesSession()
       if (!ses) return null

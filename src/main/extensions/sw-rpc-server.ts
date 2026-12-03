@@ -69,16 +69,10 @@ export interface SwRpcRoutes {
    *  false (Chromium can restart a SW many times within a single
    *  app session; only cold app start counts as "startup"). */
   coldStartCheck: (extId: string) => boolean
-  /** Long-polls for chrome.storage.onChanged events that originated in
-   *  non-SW contexts (popup, options page, content script). In Electron
-   *  41 chrome.storage.onChanged DOES fire in the writing context but
-   *  doesn't propagate cross-context to chrome-extension service
-   *  workers, so we bridge it manually: the popup preload posts each
-   *  onChanged payload to main via vimperium-ipc, main queues it per
-   *  extId, and the SW shim consumes it via this poll → re-fires
-   *  chrome.storage.onChanged in the SW realm. Resolves with the next
-   *  queued change or {} on timeout. */
-  storagePoll: (extId: string, timeoutMs: number) => Promise<unknown>
+  /** Next chrome.storage.onChanged event an extension page of this
+   *  partition forwarded for its worker (Electron fires it in the writing
+   *  context only), or {} on timeout. See storage-change-bridge.ts. */
+  storagePoll: (partition: string, extId: string, timeoutMs: number) => Promise<unknown>
   /** chrome.cookies.get/getAll/set/remove forwarders for SW context.
    *  The electron-chrome-extensions library implements these for frame
    *  contexts via its preload, but the preload doesn't fire in SW
@@ -320,7 +314,7 @@ async function handleRequest(
   if (path === '/storage-poll' && req.method === 'GET') {
     const extId = new URL(url, 'http://x').searchParams.get('extId') ?? ''
     try {
-      const payload = await routes.storagePoll(extId, 25000)
+      const payload = await routes.storagePoll(partition, extId, 25000)
       respondJson(200, payload ?? {})
     } catch (err) {
       log.warn('sw-rpc-server: storage-poll threw', { extId, err: String(err) })
