@@ -171,7 +171,9 @@ type LibraryInternals = {
   api?: {
     tabs?: { getTabDetails?: (tab: WebContents) => TabDetails | undefined; onUpdated?: (tabId: number) => void }
     windows?: { createWindowDetails?: (win: BaseWindow) => { type?: string } }
-    permissions?: { permissionMap?: Map<string, { permissions: string[] }> }
+    permissions?: {
+      permissionMap?: Map<string, { permissions: string[]; declaredPermissions?: string[]; declaredExplicitOrigins?: string[] }>
+    }
   }
 }
 
@@ -358,8 +360,24 @@ function patchLibraryHandlers(ses: Session, ext: ElectronChromeExtensions, callb
   // Optional permissions an extension was granted outlast a restart (the
   // library keeps them in memory only), and permissions.remove takes them
   // back (the library's does nothing).
-  const request = handlers.get('permissions.request')?.callback
-  if (request) {
+  const libRequest = handlers.get('permissions.request')?.callback
+  if (libRequest) {
+    // The library rejects a permission the manifest doesn't declare, and patchManifest strips
+    // 'privacy', 'proxy'… from optional_permissions (Bitwarden's "default password manager" asks
+    // for 'privacy'). patch-lib-deps removes that check only in dev: in a build the library sits
+    // in app.asar and can't be rewritten. So whatever is requested counts as declared.
+    const request: Handler['callback'] = (event, req) => {
+      const entry = event.extension && internals.api?.permissions?.permissionMap?.get(event.extension.id)
+      const asked = req && typeof req === 'object' ? (req as { permissions?: unknown; origins?: unknown }) : {}
+      if (entry) {
+        for (const [key, list] of [['declaredPermissions', asked.permissions], ['declaredExplicitOrigins', asked.origins]] as const) {
+          if (!Array.isArray(list)) continue
+          const declared = (entry[key] ??= [])
+          for (const p of list) if (typeof p === 'string' && !declared.includes(p)) declared.push(p)
+        }
+      }
+      return libRequest(event, req)
+    }
     replace('permissions.request', () => async (event, req) => {
       const granted = await request(event, req)
       if (granted === true && event.extension && req && typeof req === 'object') {
