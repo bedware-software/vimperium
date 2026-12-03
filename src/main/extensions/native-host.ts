@@ -211,7 +211,11 @@ export class HostConnection {
         log.warn('native-messaging: host sent invalid JSON', { application: this.application, len })
         return this.close(ERR_COMM)
       }
-      this.onMessage(message)
+      try {
+        this.onMessage(message)
+      } catch (err) {
+        log.warn('native-messaging: message listener threw', { application: this.application, err: String(err) })
+      }
     }
   }
 
@@ -231,7 +235,12 @@ export class HostConnection {
         child.once('exit', () => clearTimeout(timer))
       }
     }
-    this.onClose(error)
+    // Runs from the child's exit event: a throw here is an uncaught exception in main.
+    try {
+      this.onClose(error)
+    } catch (err) {
+      log.warn('native-messaging: close listener threw', { application: this.application, err: String(err) })
+    }
   }
 }
 

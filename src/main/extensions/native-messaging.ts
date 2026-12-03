@@ -29,11 +29,20 @@ function assertAllowed(partition: string, extensionId: string): void {
   throw new Error('The "nativeMessaging" permission is required.')
 }
 
-/** Pages on the library's own preload: its connection ids and crx-native-msg-* channels. */
+/** What the library hands as event.sender: a page's WebContents, or a ServiceWorkerMain, which
+ *  has ipc/send but no events (once/off threw "sender.off is not a function" on quit). */
+type LibrarySender = Pick<WebContents, 'ipc' | 'send' | 'isDestroyed'> & {
+  once?: WebContents['once']
+  off?: WebContents['off']
+  versionId?: number
+  startTask?: () => { end(): void }
+}
+
+/** Callers on the library's preload: its connection ids and crx-native-msg-* channels. */
 export function connectNativeForLibraryPage(
   partition: string,
   extensionId: string,
-  sender: WebContents,
+  sender: LibrarySender,
   connectionId: string,
   application: string,
 ): void {
@@ -47,6 +56,8 @@ export function connectNativeForLibraryPage(
     }
   }
   const onGone = (): void => disconnectLibraryPage(connectionId)
+  const isPage = typeof sender.once === 'function' && typeof sender.off === 'function'
+  const task = isPage ? undefined : sender.startTask?.()
   const conn = new HostConnection(
     application,
     extensionId,
@@ -55,15 +66,21 @@ export function connectNativeForLibraryPage(
     },
     () => {
       ports.delete(connectionId)
+      task?.end()
+      if (isPage) sender.off?.('destroyed', onGone)
       if (sender.isDestroyed()) return
       sender.ipc.off(channel, fromPage)
-      sender.off('destroyed', onGone)
       sender.send(`${channel}-disconnect`)
     },
   )
-  ports.set(connectionId, { conn, partition, extensionId, frame: sender })
+  ports.set(connectionId, {
+    conn,
+    partition,
+    extensionId,
+    versionId: isPage ? undefined : sender.versionId,
+  })
   sender.ipc.on(channel, fromPage)
-  sender.once('destroyed', onGone)
+  if (isPage) sender.once?.('destroyed', onGone)
 }
 
 export function disconnectLibraryPage(connectionId: string): void {

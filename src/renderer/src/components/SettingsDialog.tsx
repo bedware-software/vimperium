@@ -622,6 +622,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   const [appPaths, setAppPaths] = useState<{ userData: string; cache: string; logs: string; appName: string } | null>(null)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ phase: 'idle' })
   const [extensions, setExtensions] = useState<ExtensionInfo[]>([])
+  const saveControllerIcon = saveController ? extensions.find((e) => e.id === saveController.extensionId)?.iconUrl ?? null : null
   const [extInput, setExtInput] = useState('')
   // Rows showing their permissions & shortcuts.
   const [expandedExtensions, setExpandedExtensions] = useState<Set<string>>(new Set())
@@ -2011,6 +2012,30 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                     </span>
                     <Switch label="Use Vimperium password manager" data-vim-item="pw:enabled" checked={passwordManagerEnabled} onChange={setPasswordManagerEnabled} />
                   </label>
+                  {saveController && (
+                    <div className="flex items-center justify-between gap-4 py-3">
+                      <span className="flex items-center gap-3">
+                        <span className="shrink-0 w-8 h-8 rounded-md bg-muted flex items-center justify-center overflow-hidden">
+                          {saveControllerIcon ? (
+                            <img src={saveControllerIcon} className="w-8 h-8" alt="" onError={(e) => { (e.currentTarget.style.display = 'none') }} />
+                          ) : (
+                            <Puzzle size={14} className="text-muted-foreground" />
+                          )}
+                        </span>
+                        <span>
+                          <span className="block text-sm text-foreground">{saveController.name} manages passwords in this profile</span>
+                          <span className="block text-[11px] text-muted-foreground mt-0.5">
+                            {saveController.value === false
+                              ? "Vimperium doesn't offer to save passwords while the extension is the default password manager."
+                              : 'The extension controls whether Vimperium offers to save passwords.'}
+                          </span>
+                        </span>
+                      </span>
+                      <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => showExtension(saveController.extensionId)}>
+                        Manage
+                      </Button>
+                    </div>
+                  )}
                   <div className={`py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>
                     <label className={`flex items-center justify-between gap-4 ${passwordManagerEnabled && !saveController ? 'cursor-pointer' : ''}`}>
                       <span>
@@ -2026,15 +2051,14 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       />
                     </label>
                     {saveController && (
-                      <div className="flex items-center justify-between gap-4 mt-2">
-                        <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                      <span className="flex items-center gap-2 mt-2 text-[11px] text-muted-foreground">
+                        {saveControllerIcon ? (
+                          <img src={saveControllerIcon} className="w-3.5 h-3.5 shrink-0" alt="" />
+                        ) : (
                           <Puzzle className="w-3.5 h-3.5 shrink-0" />
-                          {saveController.name} is controlling this setting
-                        </span>
-                        <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => showExtension(saveController.extensionId)}>
-                          Manage
-                        </Button>
-                      </div>
+                        )}
+                        Set by {saveController.name}
+                      </span>
                     )}
                   </div>
                   <div className={`flex items-center justify-between gap-4 py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>

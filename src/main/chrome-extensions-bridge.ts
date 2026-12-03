@@ -410,8 +410,14 @@ function patchLibraryHandlers(ses: Session, ext: ElectronChromeExtensions, callb
     if (handler) handler.permission = undefined
   }
   replace('runtime.connectNative', () => (event, connectionId, application) => {
-    if (!event.extension || !event.sender) throw new Error('runtime.connectNative needs an extension page')
-    connectNativeForLibraryPage(partition(), event.extension.id, event.sender, String(connectionId), String(application))
+    if (!event.extension || !event.sender) throw new Error('runtime.connectNative needs an extension context')
+    connectNativeForLibraryPage(
+      partition(),
+      event.extension.id,
+      event.sender as unknown as Parameters<typeof connectNativeForLibraryPage>[2],
+      String(connectionId),
+      String(application),
+    )
   })
   replace('runtime.disconnectNative', () => (_event, connectionId) => disconnectLibraryPage(String(connectionId)))
   replace('runtime.sendNativeMessage', () => (event, application, message) => {
