@@ -1,6 +1,7 @@
 // Browser state extensions change through Chrome APIs the library only stubs:
 // chrome.privacy values and optional permissions granted at runtime. Both
-// persist here; chrome-extensions-bridge.ts serves the API calls, index.ts
+// persist here, per profile (partition) as in Chrome: profiles exist to keep
+// these apart. chrome-extensions-bridge.ts serves the API calls, index.ts
 // reverts an extension's settings when it goes away.
 
 import Store from 'electron-store'
@@ -30,29 +31,51 @@ export interface OptionalGrant {
   origins: string[]
 }
 
+type PrivacyByExtension = Record<string, Record<string, { value: SettingValue; setAt: number }>>
+type GrantsByExtension = Record<string, OptionalGrant>
+
 interface Persisted {
-  privacy: Record<string, Record<string, { value: SettingValue; setAt: number }>>
-  grants: Record<string, OptionalGrant>
+  /** Before profiles were kept apart: one set for all. A profile without its own entry starts from it. */
+  privacy: PrivacyByExtension
+  grants: GrantsByExtension
+  privacyByPartition: Record<string, PrivacyByExtension>
+  grantsByPartition: Record<string, GrantsByExtension>
 }
 
 const store = new Store<Persisted>({
   name: 'vimperium-extension-settings',
-  defaults: { privacy: {}, grants: {} },
+  defaults: { privacy: {}, grants: {}, privacyByPartition: {}, grantsByPartition: {} },
 })
 
-type PrivacyListener = (setting: string) => void
+function privacyOf(partition: string): PrivacyByExtension {
+  return store.get('privacyByPartition')[partition] ?? store.get('privacy')
+}
+
+function setPrivacyOf(partition: string, privacy: PrivacyByExtension): void {
+  store.set('privacyByPartition', { ...store.get('privacyByPartition'), [partition]: privacy })
+}
+
+function grantsOf(partition: string): GrantsByExtension {
+  return store.get('grantsByPartition')[partition] ?? store.get('grants')
+}
+
+function setGrantsOf(partition: string, grants: GrantsByExtension): void {
+  store.set('grantsByPartition', { ...store.get('grantsByPartition'), [partition]: grants })
+}
+
+type PrivacyListener = (setting: string, partition: string | null) => void
 const privacyListeners: PrivacyListener[] = []
 
 /** Called with the setting's name whenever its effective value or controller
- *  may have changed. */
+ *  may have changed in `partition` (null: in every profile). */
 export function onPrivacySettingChanged(listener: PrivacyListener): void {
   privacyListeners.push(listener)
 }
 
-function firePrivacyChanged(setting: string): void {
+function firePrivacyChanged(setting: string, partition: string | null): void {
   for (const listener of privacyListeners) {
     try {
-      listener(setting)
+      listener(setting, partition)
     } catch (err) {
       log.warn('extensions: privacy listener threw', { setting, err: String(err) })
     }
@@ -65,8 +88,11 @@ export function isPrivacySetting(name: unknown): name is string {
 
 /** The extension whose value is in force: as in Chrome, among enabled
  *  extensions that set it, the one installed last. */
-export function privacyController(setting: string): { extensionId: string; name: string; value: SettingValue } | null {
-  const privacy = store.get('privacy')
+export function privacyController(
+  partition: string,
+  setting: string,
+): { extensionId: string; name: string; value: SettingValue } | null {
+  const privacy = privacyOf(partition)
   const enabled = listExtensions().filter((e) => e.enabled)
   for (let i = enabled.length - 1; i >= 0; i--) {
     const entry = privacy[enabled[i].id]?.[setting]
@@ -78,11 +104,12 @@ export function privacyController(setting: string): { extensionId: string; name:
 /** chrome.privacy.<group>.<setting>.get for one extension. `browserValue` is
  *  Vimperium's own value when no extension controls it. */
 export function getPrivacySetting(
+  partition: string,
   extensionId: string,
   setting: string,
   browserValue?: SettingValue,
 ): { value: SettingValue; levelOfControl: LevelOfControl } {
-  const controller = privacyController(setting)
+  const controller = privacyController(partition, setting)
   if (controller) {
     return {
       value: controller.value,
@@ -93,61 +120,72 @@ export function getPrivacySetting(
 }
 
 /** Throws Chrome's errors for a value of the wrong type. */
-export function setPrivacySetting(extensionId: string, setting: string, value: unknown): void {
+export function setPrivacySetting(partition: string, extensionId: string, setting: string, value: unknown): void {
   if (typeof value !== typeof PRIVACY_DEFAULTS[setting]) {
     throw new Error(`Invalid value for privacy.${setting}: expected ${typeof PRIVACY_DEFAULTS[setting]}`)
   }
-  const privacy = { ...store.get('privacy') }
+  const privacy = { ...privacyOf(partition) }
   privacy[extensionId] = { ...privacy[extensionId], [setting]: { value: value as SettingValue, setAt: Date.now() } }
-  store.set('privacy', privacy)
-  firePrivacyChanged(setting)
+  setPrivacyOf(partition, privacy)
+  firePrivacyChanged(setting, partition)
 }
 
-export function clearPrivacySetting(extensionId: string, setting: string): void {
-  const privacy = { ...store.get('privacy') }
+export function clearPrivacySetting(partition: string, extensionId: string, setting: string): void {
+  const privacy = { ...privacyOf(partition) }
   if (!privacy[extensionId]?.[setting]) return
   const own = { ...privacy[extensionId] }
   delete own[setting]
   if (Object.keys(own).length > 0) privacy[extensionId] = own
   else delete privacy[extensionId]
-  store.set('privacy', privacy)
-  firePrivacyChanged(setting)
+  setPrivacyOf(partition, privacy)
+  firePrivacyChanged(setting, partition)
 }
 
 /** An extension was disabled or uninstalled: its settings stop counting
  *  (listExtensions no longer has it enabled); an uninstall also forgets them
  *  and its grants. */
 export function extensionSettingsDeactivated(extensionId: string, uninstalled: boolean): void {
-  const own = store.get('privacy')[extensionId]
-  if (uninstalled) {
-    const privacy = { ...store.get('privacy') }
-    delete privacy[extensionId]
-    store.set('privacy', privacy)
-    const grants = { ...store.get('grants') }
-    delete grants[extensionId]
-    store.set('grants', grants)
+  const byPartition = store.get('privacyByPartition')
+  const touched = new Set<string>()
+  for (const privacy of [store.get('privacy'), ...Object.values(byPartition)]) {
+    for (const setting of Object.keys(privacy[extensionId] ?? {})) touched.add(setting)
   }
-  for (const setting of Object.keys(own ?? {})) firePrivacyChanged(setting)
+  if (uninstalled) {
+    const drop = <T>(m: Record<string, T>): Record<string, T> => {
+      const next = { ...m }
+      delete next[extensionId]
+      return next
+    }
+    store.set('privacy', drop(store.get('privacy')))
+    store.set('grants', drop(store.get('grants')))
+    const privacyByPartition: Record<string, PrivacyByExtension> = {}
+    for (const [p, v] of Object.entries(byPartition)) privacyByPartition[p] = drop(v)
+    store.set('privacyByPartition', privacyByPartition)
+    const grantsByPartition: Record<string, GrantsByExtension> = {}
+    for (const [p, v] of Object.entries(store.get('grantsByPartition'))) grantsByPartition[p] = drop(v)
+    store.set('grantsByPartition', grantsByPartition)
+  }
+  for (const setting of touched) firePrivacyChanged(setting, null)
 }
 
-export function optionalGrant(extensionId: string): OptionalGrant {
-  return store.get('grants')[extensionId] ?? { permissions: [], origins: [] }
+export function optionalGrant(partition: string, extensionId: string): OptionalGrant {
+  return grantsOf(partition)[extensionId] ?? { permissions: [], origins: [] }
 }
 
-export function recordOptionalGrant(extensionId: string, request: Partial<OptionalGrant>): void {
-  const current = optionalGrant(extensionId)
+export function recordOptionalGrant(partition: string, extensionId: string, request: Partial<OptionalGrant>): void {
+  const current = optionalGrant(partition, extensionId)
   const next: OptionalGrant = {
     permissions: [...new Set([...current.permissions, ...(request.permissions ?? [])])],
     origins: [...new Set([...current.origins, ...(request.origins ?? [])])],
   }
-  store.set('grants', { ...store.get('grants'), [extensionId]: next })
+  setGrantsOf(partition, { ...grantsOf(partition), [extensionId]: next })
 }
 
-export function revokeOptionalGrant(extensionId: string, request: Partial<OptionalGrant>): void {
-  const current = optionalGrant(extensionId)
+export function revokeOptionalGrant(partition: string, extensionId: string, request: Partial<OptionalGrant>): void {
+  const current = optionalGrant(partition, extensionId)
   const next: OptionalGrant = {
     permissions: current.permissions.filter((p) => !request.permissions?.includes(p)),
     origins: current.origins.filter((o) => !request.origins?.includes(o)),
   }
-  store.set('grants', { ...store.get('grants'), [extensionId]: next })
+  setGrantsOf(partition, { ...grantsOf(partition), [extensionId]: next })
 }

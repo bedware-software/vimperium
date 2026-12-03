@@ -1160,11 +1160,13 @@ export function createTab(opts: {
     log.warn('tab-views: addTab to extensions failed', { tabId: opts.tabId, err: String(err) })
   }
 
-  // Resolve any pending chrome.tabs.create awaiting THIS URL. See
-  // createTabForExtension for the round-trip rationale.
+  // The oldest chrome.tabs.create waiting for this URL in this window (createTabForExtension).
   if (opts.url) {
-    const pending = pendingExtTabs.get(opts.url)
-    if (pending) pending(view.webContents)
+    const key = pendingExtTabKey(opts.windowId, opts.url)
+    const pending = pendingExtTabs.get(key)
+    const resolve = pending?.shift()
+    if (pending && pending.length === 0) pendingExtTabs.delete(key)
+    resolve?.(view.webContents)
   }
 
   // Let the owning window install its shortcut interceptor on this tab's
@@ -3127,11 +3129,11 @@ export function destroyTabByWebContents(wc: WebContents): void {
   sendToWindowRenderer(rec.windowId, 'extension-closed-tab', rec.tabId)
 }
 
-/** Pending chrome.tabs.create requests waiting for the renderer's
- *  round-trip. Keyed by URL — the next tab:create with matching URL
- *  resolves the promise. Brittle if two extensions request the same
- *  URL simultaneously, but that's vanishingly rare in practice. */
-const pendingExtTabs = new Map<string, (wc: WebContents) => void>()
+/** chrome.tabs.create requests waiting for the renderer to open the tab, by window and URL, oldest
+ *  first. Keyed by URL alone, a second request for the same URL (the extension in another profile,
+ *  or twice in one) replaced the first, and the first one's timeout then dropped the second. */
+const pendingExtTabs = new Map<string, Array<(wc: WebContents) => void>>()
+const pendingExtTabKey = (windowId: number, url: string): string => `${windowId}\n${url}`
 
 /** chrome.tabs.create bridge — open a new tab in the given window via
  *  the renderer's regular new-tab flow, then resolve with its
@@ -3143,16 +3145,20 @@ export async function createTabForExtension(
   url: string,
   active: boolean,
 ): Promise<WebContents> {
+  const key = pendingExtTabKey(win.id, url)
   return new Promise((resolve, reject) => {
+    const done = (wc: WebContents): void => {
+      clearTimeout(timer)
+      resolve(wc)
+    }
     const timer = setTimeout(() => {
-      pendingExtTabs.delete(url)
+      const list = pendingExtTabs.get(key)
+      const idx = list?.indexOf(done) ?? -1
+      if (list && idx !== -1) list.splice(idx, 1)
+      if (list && list.length === 0) pendingExtTabs.delete(key)
       reject(new Error('createTabForExtension: timeout'))
     }, 5000)
-    pendingExtTabs.set(url, (wc) => {
-      clearTimeout(timer)
-      pendingExtTabs.delete(url)
-      resolve(wc)
-    })
+    pendingExtTabs.set(key, [...(pendingExtTabs.get(key) ?? []), done])
     // active:false (agents opening working tabs) must not steal focus.
     sendToWindowRenderer(win.id, active ? 'open-url-as-tab' : 'open-url-as-tab-background', url)
   })
