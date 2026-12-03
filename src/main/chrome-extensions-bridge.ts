@@ -21,6 +21,7 @@ import {
   setPrivacySetting,
 } from './extensions/chrome-settings'
 import { loadSettings } from './settings-store'
+import { getPartitionForSession } from './index'
 
 const instances = new Map<Session, ElectronChromeExtensions>()
 
@@ -335,6 +336,8 @@ function patchLibraryHandlers(ses: Session, ext: ElectronChromeExtensions, callb
   // chrome.privacy: the preload's ChromeSetting (patched, extensions/
   // preload-privacy-patch.ts) calls these with the setting's name.
   const router = internals.ctx?.router as { handle?: (name: string, cb: Handler['callback']) => void } | undefined
+  // Resolved per call: configuredPartitions gets the partition after this runs.
+  const partition = (): string => getPartitionForSession(ses)
   const privacyArgs = (event: HandlerEvent, name: unknown): string => {
     if (!event.extension) throw new Error('chrome.privacy needs an extension context')
     if (!isPrivacySetting(name)) throw new Error(`Unknown privacy setting ${String(name)}`)
@@ -342,14 +345,14 @@ function patchLibraryHandlers(ses: Session, ext: ElectronChromeExtensions, callb
   }
   router?.handle?.('privacy.get', (event, name) => {
     const setting = privacyArgs(event, name)
-    return getPrivacySetting(event.extension!.id, setting, browserPrivacyValue(setting))
+    return getPrivacySetting(partition(), event.extension!.id, setting, browserPrivacyValue(setting))
   })
   router?.handle?.('privacy.set', (event, name, details) => {
     const setting = privacyArgs(event, name)
-    setPrivacySetting(event.extension!.id, setting, (details as { value?: unknown } | undefined)?.value)
+    setPrivacySetting(partition(), event.extension!.id, setting, (details as { value?: unknown } | undefined)?.value)
   })
   router?.handle?.('privacy.clear', (event, name) => {
-    clearPrivacySetting(event.extension!.id, privacyArgs(event, name))
+    clearPrivacySetting(partition(), event.extension!.id, privacyArgs(event, name))
   })
 
   // Optional permissions an extension was granted outlast a restart (the
@@ -360,12 +363,12 @@ function patchLibraryHandlers(ses: Session, ext: ElectronChromeExtensions, callb
     replace('permissions.request', () => async (event, req) => {
       const granted = await request(event, req)
       if (granted === true && event.extension && req && typeof req === 'object') {
-        recordOptionalGrant(event.extension.id, req as { permissions?: string[]; origins?: string[] })
+        recordOptionalGrant(partition(), event.extension.id, req as { permissions?: string[]; origins?: string[] })
       }
       return granted
     })
     const regrant = (extension: Electron.Extension): void => {
-      const grant = optionalGrant(extension.id)
+      const grant = optionalGrant(partition(), extension.id)
       if (grant.permissions.length === 0 && grant.origins.length === 0) return
       Promise.resolve(request({ extension }, grant)).catch((err) =>
         log.warn('extensions: re-granting optional permissions failed', { id: extension.id, err: String(err) }),
@@ -379,25 +382,27 @@ function patchLibraryHandlers(ses: Session, ext: ElectronChromeExtensions, callb
   replace('permissions.remove', () => (event, req) => {
     if (!event.extension || !req || typeof req !== 'object') return false
     const removal = req as { permissions?: string[]; origins?: string[] }
-    const grant = optionalGrant(event.extension.id)
+    const grant = optionalGrant(partition(), event.extension.id)
     const permissions = (removal.permissions ?? []).filter((p) => grant.permissions.includes(p))
     const entry = internals.api?.permissions?.permissionMap?.get(event.extension.id)
     if (entry) entry.permissions = entry.permissions.filter((p) => !permissions.includes(p))
-    revokeOptionalGrant(event.extension.id, { permissions, origins: removal.origins })
+    revokeOptionalGrant(partition(), event.extension.id, { permissions, origins: removal.origins })
     return true
   })
 }
 
 // Tell every extension listening that a privacy setting changed, each with
 // its own levelOfControl.
-onPrivacySettingChanged((setting) => {
+onPrivacySettingChanged((setting, changedIn) => {
   const eventName = `privacy.${setting}.onChange`
-  for (const ext of instances.values()) {
+  for (const [ses, ext] of instances) {
+    const partition = getPartitionForSession(ses)
+    if (changedIn !== null && partition !== changedIn) continue
     const router = internalsOf(ext).ctx?.router
     const listening = new Set((router?.listeners?.get(eventName) ?? []).map((l) => l.extensionId))
     for (const extensionId of listening) {
       try {
-        router?.sendEvent?.(extensionId, eventName, getPrivacySetting(extensionId, setting, browserPrivacyValue(setting)))
+        router?.sendEvent?.(extensionId, eventName, getPrivacySetting(partition, extensionId, setting, browserPrivacyValue(setting)))
       } catch (err) {
         log.warn('extensions: privacy onChange dispatch threw', { extensionId, setting, err: String(err) })
       }

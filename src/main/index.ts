@@ -552,9 +552,8 @@ function enqueueAuthChallenge(challenge: QueuedChallenge): void {
   // so the request would fail with "VPN on but nothing loads". Wake it; its auth-subscribe then
   // picks up the still-queued challenge.
   const details = challenge.details as { isProxy?: unknown }
-  if (details?.isProxy === true && proxyOwnerExtId && !deliveredToAny && challenge.partition !== ANY_PARTITION) {
-    wakeExtensionWorker(challenge.partition, proxyOwnerExtId)
-  }
+  const owner = proxyOwnerByPartition.get(challenge.partition)
+  if (details?.isProxy === true && owner && !deliveredToAny) wakeExtensionWorker(challenge.partition, owner)
 }
 
 function forgetChallenge(challengeId: string): void {
@@ -1508,10 +1507,7 @@ function configureSession(ses: Electron.Session, partition: string): void {
   // history. Idempotent — guarded inside attachDownloadHandler.
   attachDownloadHandler(ses, partition)
   applyProxyToSession(ses, loadSettings())
-  // Restore the VPN extension's last-known proxy BEFORE any tab in this
-  // partition starts navigating — otherwise tab loads that fire between
-  // app start and Browsec's first setActualPac get aborted when our
-  // applyProxyConfigToAllSessions runs closeAllConnections.
+  // Before any tab here navigates: loads racing the VPN's first PAC get aborted.
   applyPersistedExtensionProxyToSession(partition, ses)
 
   // Synchronously allow TLS handshakes for user-bypassed origins. This is
@@ -1830,11 +1826,8 @@ function dispatchSwShimAction(
             if (extId) unregisterUserScripts(getPartitionForSession(ses), extId, ids)
           }
         } else if (action === 'proxy-settings-set') {
-          // Browsec / Hola / VPN-style extensions call
-          // chrome.proxy.settings.set({ value: <chrome.proxy.config> }).
-          // Convert to Electron's session.setProxy() shape and apply
-          // to every partitioned session in this profile so all tabs
-          // route through the new proxy.
+          // VPN extensions: chrome.proxy.settings.set({ value: <chrome.proxy.config> }), for the
+          // worker's own profile only.
           if (parsed && typeof parsed === 'object') {
             const p = parsed as { value?: unknown; extId?: unknown }
             const cfg = chromeProxyToElectron(p.value)
@@ -1843,7 +1836,7 @@ function dispatchSwShimAction(
                 extId: p.extId,
                 cfg,
               })
-              applyProxyConfigToAllSessions(cfg, typeof p.extId === 'string' ? p.extId : undefined)
+              applyExtensionProxy(getPartitionForSession(ses), cfg, typeof p.extId === 'string' ? p.extId : undefined)
             } else {
               log.warn('extensions: chrome.proxy.settings.set — could not parse value', {
                 extId: p.extId, value: p.value,
@@ -1851,8 +1844,9 @@ function dispatchSwShimAction(
             }
           }
         } else if (action === 'proxy-settings-clear') {
-          log.info('extensions: chrome.proxy.settings.clear — reverting to system')
-          applyProxyConfigToAllSessions({ mode: 'system' })
+          const partition = getPartitionForSession(ses)
+          log.info('extensions: chrome.proxy.settings.clear — reverting to system', { partition })
+          applyExtensionProxy(partition, { mode: 'system' })
         } else if (action === 'sw-no-preload') {
           // A worker running in an unsandboxed renderer process (one an
           // unsandboxed extension page launched) — no library chrome.*
@@ -2218,52 +2212,31 @@ function withVimperiumBypass(extensionBypass: string | undefined): string {
   return Array.from(parts).join(';')
 }
 
-/** Apply a proxy config to every CONFIGURED PARTITION session. Used
- *  by chrome.proxy.settings.set/clear forwarding so VPN extensions can
- *  actually route traffic.
+/** chrome.proxy from a VPN extension, per profile: each profile runs its own VPN, so one
+ *  profile's chrome.proxy.settings.set must not route another. The default session (Vimperium's
+ *  own UI) never gets one: Browsec's PAC there fired proxy-auth challenges no worker could answer.
+ *  The ext-ipc host is always bypassed, or the SW shim's channel to main dies behind the proxy.
  *
- *  Notably skips session.defaultSession: that one is the Vimperium UI
- *  shell (toolbar, sidebar, dropdown windows). User browsing happens
- *  in profile partitions. Putting Browsec's PAC on the default session
- *  caused Vimperium's own UI to attempt proxy auth — fired login events
- *  for partition 'persist:default' that no SW could ever answer (no
- *  extension lives in that session), wedging the auth pipeline with
- *  doomed-to-timeout challenges.
- *
- *  ALWAYS forces our vimperium-ext-ipc.test host into the bypass list —
- *  without it the SW shim's IPC channel back to main goes through
- *  whatever proxy the extension installed and dies on Failed to
- *  fetch, taking out our entire diagnostic pipeline. */
-/** Last extension-driven proxy config applied per partition. Drives two
- *  things:
- *    - Dedup: chrome.proxy.settings.set fires repeatedly at SW boot
- *      (Browsec calls setActualPac at least twice in the first second).
- *      A second `ses.setProxy + closeAllConnections` cycle with the
- *      same PAC kills any in-flight tab load (ya.ru ERR_FAILED) for
- *      no benefit. Compare the JSON before re-applying.
- *    - Persistence: the cfg is mirrored to disk so the NEXT launch can
- *      restore the proxy BEFORE any tab navigates. Without that the SW
- *      hasn't booted yet when the workspace's tabs start loading, and
- *      they race against Browsec's first setActualPac. */
+ *  lastExtensionProxyByPartition dedups (Browsec sets the same PAC several times at boot, and each
+ *  re-apply aborts in-flight loads) and is mirrored to disk, so the next launch restores the proxy
+ *  before the first tab navigates. */
 const lastExtensionProxyByPartition = new Map<string, Electron.ProxyConfig>()
-/** Which extension currently owns the applied proxy. When that extension
- *  is disabled/uninstalled we revert to system so traffic doesn't keep
- *  routing through a VPN whose SW is gone. null = user/default proxy,
- *  not owned by an extension. */
-let proxyOwnerExtId: string | null = null
+/** The extension whose proxy is in force in each profile; reverted to system when it goes away. */
+const proxyOwnerByPartition = new Map<string, string>()
 const EXTENSION_PROXY_STORE_PATH = (): string =>
   join(app.getPath('userData'), 'vimperium-extension-proxy.json')
 
 interface PersistedProxyFile {
-  owner: string | null
+  owners: Record<string, string>
   byPartition: Record<string, Electron.ProxyConfig>
 }
 
 function persistExtensionProxy(): void {
   try {
-    const byPartition: Record<string, Electron.ProxyConfig> = {}
-    for (const [k, v] of lastExtensionProxyByPartition) byPartition[k] = v
-    const payload: PersistedProxyFile = { owner: proxyOwnerExtId, byPartition }
+    const payload: PersistedProxyFile = {
+      owners: Object.fromEntries(proxyOwnerByPartition),
+      byPartition: Object.fromEntries(lastExtensionProxyByPartition),
+    }
     require('fs').writeFileSync(EXTENSION_PROXY_STORE_PATH(), JSON.stringify(payload, null, 2))
   } catch (err) {
     log.warn('extensions: persistExtensionProxy failed', { err: String(err) })
@@ -2271,43 +2244,34 @@ function persistExtensionProxy(): void {
 }
 
 function loadPersistedExtensionProxy(): PersistedProxyFile {
-  const empty: PersistedProxyFile = { owner: null, byPartition: {} }
+  const empty: PersistedProxyFile = { owners: {}, byPartition: {} }
   try {
     const fs = require('fs') as typeof import('fs')
     const path = EXTENSION_PROXY_STORE_PATH()
     if (!fs.existsSync(path)) return empty
-    const raw = fs.readFileSync(path, 'utf8')
-    const parsed = JSON.parse(raw) as unknown
+    const parsed = JSON.parse(fs.readFileSync(path, 'utf8')) as Record<string, unknown> | null
     if (!parsed || typeof parsed !== 'object') return empty
-    // New shape: { owner, byPartition }. Old shape: a flat
-    // partition→cfg map written before proxy ownership was tracked.
-    if ('byPartition' in (parsed as Record<string, unknown>)) {
-      const p = parsed as PersistedProxyFile
-      return {
-        owner: typeof p.owner === 'string' ? p.owner : null,
-        byPartition: p.byPartition && typeof p.byPartition === 'object' ? p.byPartition : {},
-      }
-    }
-    return { owner: null, byPartition: parsed as Record<string, Electron.ProxyConfig> }
+    // Older files: a flat partition->cfg map, then { owner, byPartition } with one owner for all.
+    if (!('byPartition' in parsed)) return { owners: {}, byPartition: parsed as PersistedProxyFile['byPartition'] }
+    const byPartition = (parsed.byPartition && typeof parsed.byPartition === 'object' ? parsed.byPartition : {}) as PersistedProxyFile['byPartition']
+    const owners: Record<string, string> = {}
+    if (parsed.owners && typeof parsed.owners === 'object') Object.assign(owners, parsed.owners)
+    else if (typeof parsed.owner === 'string') for (const p of Object.keys(byPartition)) owners[p] = parsed.owner
+    return { owners, byPartition }
   } catch (err) {
     log.warn('extensions: loadPersistedExtensionProxy failed', { err: String(err) })
     return empty
   }
 }
 
-/** Apply the persisted extension proxy (if any) to a freshly-configured
- *  partition session. Called from configureSession AFTER the default
- *  applyProxyToSession run, so we override the user's manual settings
- *  with the SW's last-known cfg — but only if there IS one. New users
- *  get default-system behavior; returning Browsec users get their VPN
- *  active from the very first paint. */
+/** Restores a profile's last extension proxy when its session is set up, after the user's own
+ *  proxy settings were applied, so a returning VPN user is routed from the first paint. */
 function applyPersistedExtensionProxyToSession(partition: string, ses: Electron.Session): void {
   const file = loadPersistedExtensionProxy()
   const persisted = file.byPartition[partition]
   if (!persisted) return
-  // Restore ownership so a later disable/uninstall of the VPN extension
-  // reverts the proxy even across an app restart.
-  if (file.owner && persisted.mode !== 'system') proxyOwnerExtId = file.owner
+  const owner = file.owners[partition]
+  if (owner && persisted.mode !== 'system') proxyOwnerByPartition.set(partition, owner)
   const merged: Electron.ProxyConfig = {
     ...persisted,
     proxyBypassRules: withVimperiumBypass(persisted.proxyBypassRules),
@@ -2316,44 +2280,35 @@ function applyPersistedExtensionProxyToSession(partition: string, ses: Electron.
   ses.setProxy(merged)
     .then(async () => {
       await ses.forceReloadProxyConfig()
-      log.info('extensions: restored persisted proxy at session setup', {
-        partition,
-        mode: merged.mode,
-      })
+      log.info('extensions: restored persisted proxy at session setup', { partition, mode: merged.mode })
     })
     .catch((err) => log.warn('extensions: persisted proxy restore failed', { partition, err: String(err) }))
 }
 
-function applyProxyConfigToAllSessions(cfg: Electron.ProxyConfig, ownerExtId?: string): void {
-  // Track the owning extension so we can revert if it's later disabled
-  // or uninstalled. A revert-to-system call passes no owner and clears
-  // ownership.
-  proxyOwnerExtId = cfg.mode === 'system' ? null : (ownerExtId ?? proxyOwnerExtId)
+/** `ownerExtId` undefined keeps the current owner; mode 'system' clears it. */
+function applyExtensionProxy(partition: string, cfg: Electron.ProxyConfig, ownerExtId?: string): void {
+  if (!configuredPartitions.has(partition)) {
+    log.warn('extensions: proxy for an unknown profile ignored', { partition })
+    return
+  }
+  if (cfg.mode === 'system') proxyOwnerByPartition.delete(partition)
+  else if (ownerExtId) proxyOwnerByPartition.set(partition, ownerExtId)
   const merged: Electron.ProxyConfig = {
     ...cfg,
     proxyBypassRules: withVimperiumBypass(cfg.proxyBypassRules),
   }
-  // Snapshot to disk every time — cheap and covers app crashes.
-  let anyChanged = false
-  for (const partition of configuredPartitions) {
-    const ses = session.fromPartition(partition)
-    const prior = lastExtensionProxyByPartition.get(partition)
-    const sameAsPrior = prior && JSON.stringify(prior) === JSON.stringify(merged)
-    if (sameAsPrior) continue
-    anyChanged = true
-    lastExtensionProxyByPartition.set(partition, merged)
-    ses.setProxy(merged)
-      .then(async () => {
-        // See applyProxyToSession for why we don't closeAllConnections
-        // here — TL;DR ya.ru's workspace-restore navigation races against
-        // Browsec's first setActualPac and gets aborted (ERR_FAILED).
-        // forceReloadProxyConfig is enough; new requests use the fresh
-        // PAC, in-flight ones keep their existing routing.
-        await ses.forceReloadProxyConfig()
-      })
-      .catch((err) => log.warn('extensions: applyProxyConfigToAllSessions failed', { partition, err: String(err) }))
+  const prior = lastExtensionProxyByPartition.get(partition)
+  if (prior && JSON.stringify(prior) === JSON.stringify(merged)) {
+    persistExtensionProxy()
+    return
   }
-  if (anyChanged) persistExtensionProxy()
+  lastExtensionProxyByPartition.set(partition, merged)
+  persistExtensionProxy()
+  const ses = session.fromPartition(partition)
+  ses.setProxy(merged)
+    // No closeAllConnections: it aborts the workspace-restore loads racing Browsec's first PAC.
+    .then(() => ses.forceReloadProxyConfig())
+    .catch((err) => log.warn('extensions: applyExtensionProxy failed', { partition, err: String(err) }))
 }
 
 /** registerPreloadScript replaces the deprecated setPreloads. Idempotent
@@ -3847,16 +3802,13 @@ app.whenReady().then(async () => {
   })
   installSwBridgeRoutes(swRoutes)
 
-  // Revert an extension-applied proxy when its owning extension is
-  // disabled or uninstalled. Without this, turning off Browsec leaves
-  // session.setProxy pointing at a dead VPN and every request fails
-  // ("сеть пропадает"). Only reverts when the deactivated extension is
-  // the current proxy owner — disabling an unrelated extension is a
-  // no-op for the proxy.
+  // A disabled or removed VPN extension must not leave its profiles routed through a dead proxy
+  // ("сеть пропадает"); profiles whose proxy another extension owns keep it.
   onExtensionDeactivated((extId) => {
-    if (proxyOwnerExtId && extId === proxyOwnerExtId) {
-      log.info('extensions: proxy owner deactivated — reverting to system', { extId })
-      applyProxyConfigToAllSessions({ mode: 'system' })
+    for (const [partition, owner] of [...proxyOwnerByPartition]) {
+      if (owner !== extId) continue
+      log.info('extensions: proxy owner deactivated — reverting to system', { extId, partition })
+      applyExtensionProxy(partition, { mode: 'system' })
     }
     // The hook fires before uninstallExtension drops the entry.
     queueMicrotask(() => extensionSettingsDeactivated(extId, !getExtensionEntry(extId)))

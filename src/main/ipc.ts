@@ -1068,7 +1068,7 @@ export function registerIpcHandlers(): void {
       if (!context || !prefs.enabled || !prefs.offerToSave) return null
       // An extension that took the setting over (Bitwarden as default
       // password manager) turns Vimperium's offer off, as in Chrome.
-      if (privacyController('passwordSavingEnabled')?.value === false) return null
+      if (privacyController(context.partition, 'passwordSavingEnabled')?.value === false) return null
       const username = String(input?.username || '').trim().slice(0, 16_384)
       const password = String(input?.password || '').slice(0, 16_384)
       if (!username || !password) return null
@@ -1097,8 +1097,11 @@ export function registerIpcHandlers(): void {
   )
 
   // The extension controlling Offer to save passwords, if any.
-  ipcMain.handle('passwords:save-controller', () => {
-    const controller = privacyController('passwordSavingEnabled')
+  // Settings is per window, so it shows the controller of that window's profile.
+  ipcMain.handle('passwords:save-controller', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const partition = (win && partitionForBrowserWindow(win)) ?? getPartitionForSession(event.sender.session)
+    const controller = privacyController(partition, 'passwordSavingEnabled')
     return controller ? { extensionId: controller.extensionId, name: controller.name, value: controller.value } : null
   })
 
