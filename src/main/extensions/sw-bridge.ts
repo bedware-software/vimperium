@@ -246,8 +246,22 @@ export function setHelloExtras(fn: () => Record<string, unknown>): void {
 // Handshake: proves preload realm + IPC round-trip for a worker and
 // marks it push-ready (the preload registers its event listener before
 // invoking hello, so pushes can't outrun it).
+const readyListeners: Array<(ctx: SwBridgeContext) => void> = []
+/** Runs right after a worker turns push-ready, to hand it what was queued while it was down. */
+export function onWorkerReady(fn: (ctx: SwBridgeContext) => void): void {
+  readyListeners.push(fn)
+}
+
 registerSwInvokeHandler('hello', (ctx, payload) => {
   ctx.markReady()
+  // Pushes made here land in the preload's per-channel buffer until the shim subscribes.
+  for (const fn of readyListeners) {
+    try {
+      fn(ctx)
+    } catch (err) {
+      log.warn('sw-bridge: ready listener threw', { extensionId: ctx.extensionId, err: String(err) })
+    }
+  }
   log.info('sw-bridge: hello', {
     partition: ctx.partition,
     extensionId: ctx.extensionId,

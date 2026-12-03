@@ -390,7 +390,7 @@ export function injectMatchingUserScripts(
   var __vimperiumRpc = 'http://127.0.0.1:' + ${JSON.stringify(rpcPort)};
   var __vimperiumExtId = ${JSON.stringify(extensionId)};
   var __vimperiumRpcHeaders = function (extra) {
-    var h = { 'X-Vimperium-Token': ${JSON.stringify(rpcSecret)}, 'X-Vimperium-Partition': '*' };
+    var h = { 'X-Vimperium-Token': ${JSON.stringify(rpcSecret)}, 'X-Vimperium-Partition': ${JSON.stringify(partition)} };
     if (extra) for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) h[k] = extra[k];
     return h;
   };

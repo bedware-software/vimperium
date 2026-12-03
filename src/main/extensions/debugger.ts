@@ -17,7 +17,7 @@
 // unless it asked for frames itself (Target.setAutoAttach), and its detach
 // leaves the session to Dark pages.
 
-import type { WebContents } from 'electron'
+import { session, type WebContents } from 'electron'
 import { log } from '../log'
 import { registerExtensionApiHandler, type ExtensionApiCaller } from './api-ipc'
 import { sendToExtensionWorkers } from './sw-bridge'
@@ -84,10 +84,15 @@ function isExtensionsEvent(att: Attachment, method: string, params: unknown, ses
   return att.autoAttach || att.discover
 }
 
+/** Tab ids are global; the extension's copy in another profile must not reach this profile's tabs. */
+function inCallersProfile(caller: ExtensionApiCaller, wc: WebContents): boolean {
+  return !caller.partition || caller.partition === '*' || wc.session === session.fromPartition(caller.partition)
+}
+
 function attach(caller: ExtensionApiCaller, args: Record<string, unknown>): void {
   const tabId = targetTabId(args.target)
   const wc = getWebContentsByChromeTabId(tabId)
-  if (!wc) throw new Error(`No tab with given id ${tabId}.`)
+  if (!wc || !inCallersProfile(caller, wc)) throw new Error(`No tab with given id ${tabId}.`)
   if (attachments.has(tabId) || !holdDebugger(wc, 'extension')) {
     throw new Error(`Another debugger is already attached to the tab with id: ${tabId}.`)
   }
@@ -122,7 +127,7 @@ function attach(caller: ExtensionApiCaller, args: Record<string, unknown>): void
 function ownAttachment(caller: ExtensionApiCaller, target: unknown): Attachment {
   const tabId = targetTabId(target)
   const att = attachments.get(tabId)
-  if (!att || att.caller.extensionId !== caller.extensionId || att.wc.isDestroyed()) {
+  if (!att || att.caller.extensionId !== caller.extensionId || att.caller.partition !== caller.partition || att.wc.isDestroyed()) {
     throw new Error(`Debugger is not attached to the tab with id: ${tabId}.`)
   }
   return att
@@ -158,8 +163,11 @@ async function sendCommand(caller: ExtensionApiCaller, args: Record<string, unkn
   return result
 }
 
-function getTargets(): unknown[] {
-  return listChromeTabs().map((t) => ({
+function getTargets(caller: ExtensionApiCaller): unknown[] {
+  return listChromeTabs().filter((t) => {
+    const wc = getWebContentsByChromeTabId(t.chromeTabId)
+    return !!wc && inCallersProfile(caller, wc)
+  }).map((t) => ({
     type: 'page',
     id: String(t.chromeTabId),
     tabId: t.chromeTabId,
@@ -184,7 +192,7 @@ export function registerDebuggerIpc(): void {
       case 'sendCommand':
         return sendCommand(caller, a)
       case 'getTargets':
-        return getTargets()
+        return getTargets(caller)
       default:
         throw new Error(`debugger.${String(op)} is not supported`)
     }
