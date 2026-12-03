@@ -84,6 +84,7 @@ else
 fi
 
 step "2/7 Build $version for $arch (Vimperium keeps running)"
+node scripts/deps-fresh.mjs || npm ci
 # Only this Mac's .app: without --<arch> --dir electron-builder also packs a dmg and a zip.
 npm run dist:mac -- --$arch --dir
 

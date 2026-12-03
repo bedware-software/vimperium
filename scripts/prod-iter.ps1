@@ -94,6 +94,8 @@ try {
   }
 
   Step "2/7 Build $version (Vimperium keeps running)"
+  node scripts/deps-fresh.mjs
+  if ($LASTEXITCODE -ne 0) { Invoke-Checked { npm ci } }
   Invoke-Checked { npm run dist:win }
 
   Step '3/7 Check build output'
