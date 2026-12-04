@@ -93,13 +93,18 @@ export function PermissionPrompt({
   }
   const Icon = PERMISSION_ICON[kinds[0]] ?? Mic
   const dismiss = (): void => onDecide('block', false)
+  const message = `${host} wants to ${describePermissionKinds(kinds)}`
+  // The window's height is fixed before the text lays out, so guess the lines from its length:
+  // ~300px of text-sm fits about 40 characters a line.
+  const lines = Math.min(3, Math.ceil(message.length / 40))
+  const height = lines <= 1 ? HEIGHT : HEIGHT + (lines - 1) * 20 - 12
   return (
-    <PagePrompt open={open} title="Permission - Vimperium" height={HEIGHT} anchorRef={anchorRef} onDismiss={dismiss}>
+    <PagePrompt open={open} title="Permission - Vimperium" height={height} anchorRef={anchorRef} onDismiss={dismiss}>
       <div className="flex items-center gap-3 min-w-0">
         <IconPlate tone="neutral" size="sm" className="shrink-0">
           <Icon size={16} strokeWidth={1.75} />
         </IconPlate>
-        <p className="min-w-0 flex-1 truncate text-sm" title={`${host} wants to ${describePermissionKinds(kinds)}`}>
+        <p className="min-w-0 flex-1 line-clamp-3 break-words text-sm" title={message}>
           <span className="font-medium">{host}</span>{' '}
           <span className="text-muted-foreground">wants to {describePermissionKinds(kinds)}</span>
         </p>
