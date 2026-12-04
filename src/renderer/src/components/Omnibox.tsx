@@ -17,6 +17,7 @@ import { Search } from 'lucide-react'
 import { setAddressQuery, useAddressFilterStore, type AddressFilterSpec } from '../lib/address-filter'
 import { useAddressSuggestions, type Disposition } from '../lib/use-address-suggestions'
 import { openAddress } from '../lib/open-address'
+import { openTextFieldMenu, textFieldMenuHolding } from '../lib/text-field-menu'
 
 interface Props {
   tabId: string | null
@@ -143,7 +144,17 @@ function AddressBox({ tabId, tabUrl, anchorRef }: Props) {
           input.select()
         }
       }}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        void openTextFieldMenu(e.currentTarget, { x: e.clientX, y: e.clientY }, {
+          pasteAndGo: (text) => {
+            if (openAddress(text, false, 'address-bar-paste-go')) inputRef.current?.blur()
+          },
+        })
+      }}
       onBlur={(e) => {
+        // Its right-click menu took the focus for a moment: the edit stays.
+        if (textFieldMenuHolding()) return
         // A blurred input keeps a dimmed selection; collapse it so the bar
         // reads as plain text again.
         try { e.currentTarget.setSelectionRange(0, 0) } catch { /* nothing selected */ }
@@ -218,6 +229,10 @@ function FilterBox({ spec }: { spec: AddressFilterSpec }) {
         data-address-filter=""
         onChange={(e) => setAddressQuery(e.target.value)}
         onKeyDown={onKeyDown}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          void openTextFieldMenu(e.currentTarget, { x: e.clientX, y: e.clientY })
+        }}
         placeholder={spec.placeholder}
         spellCheck={false}
         autoComplete="off"

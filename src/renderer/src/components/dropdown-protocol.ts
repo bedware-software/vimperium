@@ -41,6 +41,13 @@ export type IconName =
   | 'Play'
   | 'RotateCw'
   | 'ListX'
+  | 'Undo2'
+  | 'Redo2'
+  | 'Scissors'
+  | 'Copy'
+  | 'ClipboardPaste'
+  | 'CornerDownLeft'
+  | 'TextSelect'
 
 export interface DropdownItem {
   id: string
