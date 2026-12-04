@@ -1773,7 +1773,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
                 variant="danger"
                 size="sm"
                 icon={<ShieldAlert size={13} />}
-                className="relative shrink-0"
+                className="relative ml-2 shrink-0"
                 title={certPopupOpen ? '' : certInfo}
                 onClick={() => setCertPopupOpen((v) => !v)}
               >
@@ -1787,8 +1787,9 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
                 label="Site information"
                 title={certPopupOpen ? '' : certInfo || 'Site information'}
                 pressed={certPopupOpen ? true : undefined}
-                // url-lock: framed in the light theme (globals.css).
-                className="url-lock relative shrink-0"
+                // url-lock: framed in the light theme (globals.css). ml-2 mirrors
+                // the mode label's mr-2: the yellow INSERT bar has an inset at both ends.
+                className="url-lock relative ml-2 shrink-0"
                 onClick={() => setCertPopupOpen((v) => !v)}
               >
                 {securityHint}
