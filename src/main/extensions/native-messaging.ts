@@ -102,7 +102,9 @@ function push(caller: ExtensionApiCaller, payload: Record<string, unknown>): voi
     if (!caller.frame.isDestroyed()) caller.frame.send('vimperium-ext-frame-event', 'native-port', payload)
     return
   }
-  sendToExtensionWorkers(caller.partition, caller.extensionId, 'native-port', payload)
+  if (sendToExtensionWorkers(caller.partition, caller.extensionId, 'native-port', payload) === 0) {
+    log.warn('native-messaging: port event reached no worker', { extensionId: caller.extensionId, type: payload.type })
+  }
 }
 
 function connect(caller: ExtensionApiCaller, portId: string, application: string): void {
@@ -145,9 +147,13 @@ export function registerNativeMessaging(): void {
     switch (op) {
       case 'connect':
         return connect(caller, String(a.portId), String(a.application))
-      case 'post':
-        if (typeof a.json === 'string') ownPort(caller, a.portId)?.conn.post(a.json)
+      case 'post': {
+        // A port main no longer has is dead: tell the caller, whose shim then fires onDisconnect.
+        // Without this a lost disconnect event left Bitwarden posting into nothing.
+        const port = ownPort(caller, a.portId)
+        if (!port || typeof a.json !== 'string' || !port.conn.post(a.json)) throw new Error('Native host has exited.')
         return
+      }
       case 'disconnect':
         ownPort(caller, a.portId)?.conn.close(null)
         return

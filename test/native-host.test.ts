@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { configureNativeHosts, HostConnection, sendNativeOnce } from '../src/main/extensions/native-host.ts'
+import { configureNativeHosts, describeNativeMessage, HostConnection, sendNativeOnce } from '../src/main/extensions/native-host.ts'
 
 const EXT = 'abcdefghijklmnopabcdefghijklmnop'
 const OTHER = 'ponmlkjihgfedcbaponmlkjihgfedcba'
@@ -105,6 +105,21 @@ test('the host exiting disconnects the port with Chrome\'s error', async () => {
   const { conn, closed } = open()
   conn.post(JSON.stringify({ exit: true }))
   assert.equal(await closed, 'Native host has exited.')
+})
+
+test('posting into a port whose host exited is refused, so the extension learns it is dead', async () => {
+  const { conn, closed } = open()
+  assert.equal(conn.post(JSON.stringify({ exit: true })), true)
+  await closed
+  assert.equal(conn.post(JSON.stringify({ n: 1 })), false)
+})
+
+test('the log names a message by its command, never by its content', () => {
+  assert.equal(describeNativeMessage({ command: 'connected' }), 'connected')
+  assert.equal(describeNativeMessage({ appId: 'x', message: { command: 'setupEncryption', publicKey: 'k' } }), 'setupEncryption')
+  assert.equal(describeNativeMessage({ appId: 'x', message: { encryptedString: 's', iv: 'i', data: 'd' } }), 'encrypted')
+  assert.equal(describeNativeMessage({ appId: 'x', message: '2.abc|def' }), 'encrypted')
+  assert.equal(describeNativeMessage(null), 'other')
 })
 
 test('an origin the manifest does not allow is forbidden', async () => {

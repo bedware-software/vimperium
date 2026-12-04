@@ -120,6 +120,35 @@ function frame(json: string): Buffer {
   return Buffer.concat([head, body])
 }
 
+/** What a message is, for the log, without its content (Bitwarden's carry keys and vault data):
+ *  its `command`, top-level or in an unencrypted `message`, else 'encrypted' or 'other'. */
+export function describeNativeMessage(message: unknown): string {
+  if (!message || typeof message !== 'object') return 'other'
+  const outer = message as { command?: unknown; message?: unknown }
+  if (typeof outer.command === 'string') return outer.command.slice(0, 40)
+  const inner = outer.message as { command?: unknown; encryptedString?: unknown } | null | undefined
+  if (inner && typeof inner === 'object') {
+    if (typeof inner.command === 'string') return inner.command.slice(0, 40)
+    if ('encryptedString' in inner || 'data' in inner) return 'encrypted'
+  }
+  if (typeof outer.message === 'string') return 'encrypted'
+  return 'other'
+}
+
+// One line per message: whether a request reached the host and whether it answered is the
+// first question when an extension hangs on its native app (Bitwarden's biometric unlock).
+function traceMessage(direction: string, application: string, json: string, parsed?: unknown): void {
+  let message = parsed
+  if (message === undefined) {
+    try {
+      message = JSON.parse(json)
+    } catch {
+      message = null
+    }
+  }
+  log.info(`native-messaging: ${direction}`, { application, kind: describeNativeMessage(message), bytes: json.length })
+}
+
 /** One host process talking to one extension context. */
 export class HostConnection {
   private child: ChildProcess | null = null
@@ -176,13 +205,16 @@ export class HostConnection {
     )
   }
 
-  post(json: string): void {
-    if (this.closed) return
+  /** False once the port is closed: the extension's port must learn it is dead. */
+  post(json: string): boolean {
+    if (this.closed) return false
     if (!this.child) this.pending.push(json)
     else this.write(json)
+    return true
   }
 
   private write(json: string): void {
+    traceMessage('to host', this.application, json)
     let buf: Buffer
     try {
       buf = frame(json)
@@ -211,6 +243,7 @@ export class HostConnection {
         log.warn('native-messaging: host sent invalid JSON', { application: this.application, len })
         return this.close(ERR_COMM)
       }
+      traceMessage('from host', this.application, body, message)
       try {
         this.onMessage(message)
       } catch (err) {

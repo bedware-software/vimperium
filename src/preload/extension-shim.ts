@@ -477,7 +477,10 @@ function mainWorldApis(
           postMessage: (message: unknown) => {
             if (!open) throw new Error('Attempting to use a disconnected port object')
             const json = JSON.stringify(message)
-            callMain('native', 'post', { portId, json }).catch(logFailure('connectNative postMessage'))
+            // Main refuses a port it no longer has: the disconnect event was lost, so fire it now.
+            callMain('native', 'post', { portId, json }).catch((err: unknown) =>
+              route({ portId, type: 'disconnect', error: err instanceof Error ? err.message : String(err) }),
+            )
           },
           disconnect: () => {
             if (!open) return
