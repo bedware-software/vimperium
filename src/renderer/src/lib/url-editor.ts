@@ -2,8 +2,7 @@
 // opened. Every edit of the address happens in it: a click on the address
 // bar opens it, so does Vim's e, and a new tab (nt / nn) opens with it. The
 // mode it starts in for each is Settings' (General → Address editor):
-// typing (INSERT) for a click and a new tab, COMMAND for e — on a page
-// you're on you mostly want its blocks, on a new one an address to type.
+// typing (INSERT), the address selected, for all three by default.
 // The toolbar shows workspace stats where the address bar was while it's
 // up.
 
@@ -18,7 +17,7 @@ export type UrlEditorOpening = 'click' | 'new-tab' | 'edit'
 export const DEFAULT_URL_EDITOR_MODES: Readonly<Record<UrlEditorOpening, UrlEditorMode>> = {
   click: 'insert',
   'new-tab': 'insert',
-  edit: 'command',
+  edit: 'insert',
 }
 
 let modes: Record<UrlEditorOpening, UrlEditorMode> = { ...DEFAULT_URL_EDITOR_MODES }

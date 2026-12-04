@@ -30,7 +30,8 @@ export const DEFAULT_VIM_KEYMAP = `" Vim mode keys.
 " forward. A count goes first — 5j, 3x — and . does the last change again.
 " A letter that starts a pair is a verb, and the second letter says what it
 " acts on:
-"   n  new       nt (or nn) a tab, ng a group, nw a workspace, np a profile
+"   n  new       nt (or nn) a tab, nd (or nc) a copy of this one, ng a group,
+"                nw a workspace, np a profile
 "   d  delete    dd closes the tab, dg its group, dw deletes the workspace,
 "                dD closes the duplicate tabs
 "   o  open      od Downloads, ob Bangs, om the menu, and the rest below
@@ -111,8 +112,10 @@ split-close         <C-w>q q
 " ── COMMAND: n, new ───────────────────────────────────────────────────
 " A new group comes with a new tab in it; a new profile and a new
 " workspace open in a window of their own. Each asks for a name first.
-" nn is a new tab too: the verb doubled, as dd closes one.
+" nn is a new tab too: the verb doubled, as dd closes one. nd (or nc,
+" a copy) duplicates the tab you're on.
 new-tab             nt nn
+duplicate-tab       nd nc
 new-group           ng
 new-workspace       nw
 new-profile         np
@@ -153,8 +156,8 @@ toggle-bookshelf    tb
 " kind — tabs, workspaces, groups, profiles — and the one picked is the one
 " f opens on next time. pick-tab, pick-workspace, pick-group and
 " pick-profile, when bound, open it on that kind whatever it showed last.
-" e types in the address bar, the address in place; E is the address editor, the address
-" block by block. <C-6> goes back to the tab you were on before this one
+" e is the address editor, the address block by block; E types in the
+" address bar, the address in place. <C-6> goes back to the tab you were on before this one
 " (vim's alternate buffer), and again returns. . does the last change
 " again: a tab closed, a row moved, the zoom, a number in the address.
 " r reloads the page. R has it reload by itself: a menu at the Reload
@@ -175,8 +178,8 @@ repeat              .
 close-window
 next-tab
 prev-tab
-focus-url           e
-edit-url            E
+focus-url           E
+edit-url            e
 search              f
 pick-tab
 pick-workspace
@@ -203,7 +206,6 @@ tab-6
 tab-7
 tab-8
 tab-9
-duplicate-tab
 move-tab
 set-comment         gcc
 remove-comment
@@ -529,6 +531,15 @@ const V20_DEFAULT_KEYS: Record<string, string> = {
   'pick-profile': 'op',
 }
 
+/** v24 defaults of the commands v25 rebound: the address editor on e, the
+ *  address in place on E, and duplicate-tab, unbound till now,
+ *  on nd nc. */
+const V24_DEFAULT_KEYS: Record<string, string> = {
+  'focus-url': 'e',
+  'edit-url': 'E',
+  'duplicate-tab': '',
+}
+
 /** Commands v20 added: the Sidebar's cursor. Their keys yield to an
  *  owner's as v12's do. */
 const NEW_IN_V20 = new Set([
@@ -671,7 +682,7 @@ function sameKeys(a: string, b: string): boolean {
  */
 export function migrateVimKeymap(
   saved: string,
-  fromVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23,
+  fromVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24,
   log: (message: string) => void = () => {},
 ): string | null {
   // What the owner had, by the old name.
@@ -703,6 +714,7 @@ export function migrateVimKeymap(
     (fromVersion <= 18 ? V18_DEFAULT_KEYS[command] : undefined) ??
     (fromVersion <= 19 ? V19_DEFAULT_KEYS[command] : undefined) ??
     (fromVersion <= 20 ? V20_DEFAULT_KEYS[command] : undefined) ??
+    (fromVersion <= 24 ? V24_DEFAULT_KEYS[command] : undefined) ??
     fallback
   // Whether the saved keymap's version had the command: one it lacks isn't
   // missing because its owner unbound it.
@@ -729,7 +741,8 @@ export function migrateVimKeymap(
     (fromVersion <= 17 && command in V17_DEFAULT_KEYS) ||
     (fromVersion <= 18 && command in V18_DEFAULT_KEYS) ||
     (fromVersion <= 19 && command in V19_DEFAULT_KEYS) ||
-    (fromVersion <= 20 && command in V20_DEFAULT_KEYS)
+    (fromVersion <= 20 && command in V20_DEFAULT_KEYS) ||
+    (fromVersion <= 24 && command in V24_DEFAULT_KEYS)
 
   const lines = DEFAULT_VIM_KEYMAP.split('\n')
   // command → [line index, keys] for every binding line, as it stands.
@@ -820,6 +833,7 @@ export function migrateVimKeymap(
     ...(fromVersion <= 21 ? NEW_IN_V22 : []),
     ...(fromVersion <= 22 ? NEW_IN_V23 : []),
     ...(fromVersion <= 23 ? NEW_IN_V24 : []),
+    ...(fromVersion <= 24 ? Object.keys(V24_DEFAULT_KEYS) : []),
   ])
   // Commands that lost every key that way, with what took them ("dd (your
   // d, half-page-down)").

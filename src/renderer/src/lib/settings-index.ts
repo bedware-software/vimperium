@@ -55,7 +55,7 @@ const STATIC: SettingsIndexEntry[] = [
   { section: 'general', item: 'general:default-url', title: 'Default New Tab URL', keywords: 'new tab page home start blank' },
   { section: 'general', item: 'general:new-tab-focus', title: 'Focus on New Tab', keywords: 'site url bar address keyboard' },
   { section: 'general', item: 'general:page-focus', title: 'A Page Focusing Its Own Field', keywords: 'autofocus steal focus keyboard insert command site search box' },
-  { section: 'general', item: 'general:url-editor-edit', title: 'Address editor (E): the mode it opens in', keywords: 'url bar edit insert command mode E' },
+  { section: 'general', item: 'general:url-editor-edit', title: 'Address editor (e): the mode it opens in', keywords: 'url bar edit insert command mode e' },
   { section: 'general', item: 'general:search-engine', title: 'Default Search Engine', keywords: 'google yandex duckduckgo bing unduck' },
   { section: 'general', item: 'general:custom-engine', title: 'Custom search engine', keywords: 'url template %s', fallback: 'general:search-engine' },
   { section: 'general', item: 'general:suggestions', title: 'Show search suggestions', keywords: 'address bar autocomplete' },

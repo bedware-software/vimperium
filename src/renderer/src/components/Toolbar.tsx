@@ -1798,7 +1798,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
             )}
             <div className="ml-1.5 my-1.5 w-px self-stretch shrink-0 bg-border" />
           </>)}
-          {/* The address editor (E) has the address: the bar shows stats. */}
+          {/* The address editor (e) has the address: the bar shows stats. */}
           {urlEditorOpen
             ? <WorkspaceStats />
             : <Omnibox tabId={activeTab?.id ?? null} tabUrl={activeTab?.url || ''} anchorRef={urlBarRef} />}

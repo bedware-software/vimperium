@@ -527,7 +527,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   // The mode the address editor opens in, each way it opens.
   const [urlEditorClickMode, setUrlEditorClickMode] = useState<'insert' | 'command'>('insert')
   const [urlEditorNewTabMode, setUrlEditorNewTabMode] = useState<'insert' | 'command'>('insert')
-  const [urlEditorEditMode, setUrlEditorEditMode] = useState<'insert' | 'command'>('command')
+  const [urlEditorEditMode, setUrlEditorEditMode] = useState<'insert' | 'command'>('insert')
   const [hideSidebarInInsert, setHideSidebarInInsert] = useState(false)
   const [vimIndicator, setVimIndicator] = useState<VimIndicator>(DEFAULT_VIM_INDICATOR)
   const [vimEdge, setVimEdge] = useState<VimEdge>(DEFAULT_VIM_EDGE)
@@ -987,7 +987,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       setPageFocus(settings.pageFocus === 'take' ? 'take' : 'ignore')
       setUrlEditorClickMode(settings.urlEditorClickMode === 'command' ? 'command' : 'insert')
       setUrlEditorNewTabMode(settings.urlEditorNewTabMode === 'command' ? 'command' : 'insert')
-      setUrlEditorEditMode(settings.urlEditorEditMode === 'insert' ? 'insert' : 'command')
+      setUrlEditorEditMode(settings.urlEditorEditMode === 'command' ? 'command' : 'insert')
       setHideSidebarInInsert(settings.hideSidebarInInsert === true)
       setVimIndicator(indicator)
       setVimEdge(edge)
@@ -2707,13 +2707,13 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                 </p>
               </div>
 
-              {/* The address editor (E): the mode it opens in. The address
-                  bar (e, a click, a new tab) is the address in place. */}
+              {/* The address editor (e): the mode it opens in. The address
+                  bar (E) is the address in place. */}
               <div>
                 <SectionTitle title="Address Editor Opens In" />
                 <div className="flex flex-col gap-2">
                   {([
-                    ['The address editor (E)', 'general:url-editor-edit', urlEditorEditMode, setUrlEditorEditMode],
+                    ['The address editor (e)', 'general:url-editor-edit', urlEditorEditMode, setUrlEditorEditMode],
                   ] as const).map(([label, item, value, onChange]) => (
                     <div key={item} className="flex items-center gap-3">
                       <span className="w-44 shrink-0 text-xs text-muted-foreground">{label}</span>

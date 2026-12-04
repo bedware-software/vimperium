@@ -154,7 +154,7 @@ function normalizeVimKeymap(raw: unknown): string | null {
 
 /** The Vim keymap version this build writes, the one migrateVimKeymap
  *  below moves a saved keymap to. */
-export const VIM_KEYMAP_VERSION = 24
+export const VIM_KEYMAP_VERSION = 25
 
 /** Settings with the keymap's version stamp set for what's stored on this
  *  device: none without a keymap text, else the current version — every
@@ -339,7 +339,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pageFocus: 'ignore',
   urlEditorClickMode: 'insert',
   urlEditorNewTabMode: 'insert',
-  urlEditorEditMode: 'command',
+  urlEditorEditMode: 'insert',
   vimMode: true,
   hideSidebarInInsert: false,
   vimIndicator: 'quiet',
@@ -530,7 +530,7 @@ function migrateNewKeybindingDefaults(): void {
  *  marker (steps: CLAUDE.md, "Changing a default Vim key"). */
 function migrateVimKeymap(): void {
   const raw = store as unknown as { get(key: string): unknown; set(key: string, value: unknown): void }
-  const marker = 'vim-keymap-v24'
+  const marker = 'vim-keymap-v25'
   const migratedList = raw.get('migratedKeybindingDefaults')
   const migrated = new Set(Array.isArray(migratedList) ? (migratedList as string[]) : [])
   if (migrated.has(marker)) return
@@ -544,7 +544,7 @@ function migrateVimKeymap(): void {
   if (saved && typeof saved.vimKeymap === 'string' && !alreadyCurrent) {
     // The text's own stamp, when a newer build wrote it (Cloud Sync brought
     // it before this device had that build), says better than the markers.
-    const byMarker = migrated.has('vim-keymap-v23') ? 23 : migrated.has('vim-keymap-v22') ? 22 : migrated.has('vim-keymap-v21') ? 21 : migrated.has('vim-keymap-v20') ? 20 : migrated.has('vim-keymap-v19') ? 19 : migrated.has('vim-keymap-v18') ? 18 : migrated.has('vim-keymap-v17') ? 17 : migrated.has('vim-keymap-v16') ? 16 : migrated.has('vim-keymap-v15') ? 15 : migrated.has('vim-keymap-v14') ? 14 : migrated.has('vim-keymap-v13') ? 13 : migrated.has('vim-keymap-v12') ? 12 : migrated.has('vim-keymap-v11') ? 11 : migrated.has('vim-keymap-v10') ? 10 : migrated.has('vim-keymap-v9') ? 9 : migrated.has('vim-keymap-v8') ? 8 : migrated.has('vim-keymap-v7') ? 7 : migrated.has('vim-keymap-v6') ? 6 : migrated.has('vim-keymap-v5') ? 5 : migrated.has('vim-keymap-v4') ? 4 : migrated.has('vim-keymap-v3') ? 3 : migrated.has('vim-keymap-v2') ? 2 : 1
+    const byMarker = migrated.has('vim-keymap-v24') ? 24 : migrated.has('vim-keymap-v23') ? 23 : migrated.has('vim-keymap-v22') ? 22 : migrated.has('vim-keymap-v21') ? 21 : migrated.has('vim-keymap-v20') ? 20 : migrated.has('vim-keymap-v19') ? 19 : migrated.has('vim-keymap-v18') ? 18 : migrated.has('vim-keymap-v17') ? 17 : migrated.has('vim-keymap-v16') ? 16 : migrated.has('vim-keymap-v15') ? 15 : migrated.has('vim-keymap-v14') ? 14 : migrated.has('vim-keymap-v13') ? 13 : migrated.has('vim-keymap-v12') ? 12 : migrated.has('vim-keymap-v11') ? 11 : migrated.has('vim-keymap-v10') ? 10 : migrated.has('vim-keymap-v9') ? 9 : migrated.has('vim-keymap-v8') ? 8 : migrated.has('vim-keymap-v7') ? 7 : migrated.has('vim-keymap-v6') ? 6 : migrated.has('vim-keymap-v5') ? 5 : migrated.has('vim-keymap-v4') ? 4 : migrated.has('vim-keymap-v3') ? 3 : migrated.has('vim-keymap-v2') ? 2 : 1
     const from = (typeof stamp === 'number' && Number.isInteger(stamp) && stamp > byMarker
       ? Math.min(stamp, VIM_KEYMAP_VERSION - 1)
       : byMarker) as Parameters<typeof migrateVimKeymapText>[1]
@@ -573,12 +573,32 @@ function migrateVimKeymap(): void {
   migrated.add('vim-keymap-v21')
   migrated.add('vim-keymap-v22')
   migrated.add('vim-keymap-v23')
+  migrated.add('vim-keymap-v24')
+  migrated.add(marker)
+  raw.set('migratedKeybindingDefaults', [...migrated])
+}
+
+/** The address editor (e) opens in INSERT by default since keymap v25. The
+ *  old default was saved in full, so it can't be told from a choice: the
+ *  owner asked for INSERT, and 'command' turns into it once. */
+function migrateUrlEditorEditMode(): void {
+  const raw = store as unknown as { get(key: string): unknown; set(key: string, value: unknown): void }
+  const marker = 'url-editor-edit-insert'
+  const migratedList = raw.get('migratedKeybindingDefaults')
+  const migrated = new Set(Array.isArray(migratedList) ? (migratedList as string[]) : [])
+  if (migrated.has(marker)) return
+  const saved = store.get('settings')
+  if (saved && saved.urlEditorEditMode === 'command') {
+    store.set('settings', { ...saved, urlEditorEditMode: 'insert' })
+    log.info('settings: the address editor (e) opens in INSERT now, as the new default')
+  }
   migrated.add(marker)
   raw.set('migratedKeybindingDefaults', [...migrated])
 }
 
 migrateChangedKeybindingDefaults()
 migrateNewKeybindingDefaults()
+migrateUrlEditorEditMode()
 migrateVimKeymap()
 
 type VimKeymapVersion = Parameters<typeof migrateVimKeymapText>[1] | typeof VIM_KEYMAP_VERSION
