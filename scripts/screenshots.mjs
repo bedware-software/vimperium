@@ -234,7 +234,7 @@ await frame('popup-command-palette', {}, inPopup(['Control+p'], 'g', 'r'))
 await frame('popup-command-palette-labels', {}, inPopup(['Control+p'], 'Control+c'))
 await frame('popup-go', {}, inPopup(['Space']))
 await frame('popup-go-query', {}, inPopup(['Space'], 'd', 'o', 'c', 's'))
-await frame('popup-address-editor', {}, inPopup(['Shift+E']))
+await frame('popup-address-editor', {}, inPopup(['e']))
 // Settings: a frame a page, in the navigation's order (J steps on to the next).
 const SETTINGS_PAGES = ['general', 'search', 'appearance', 'dark-pages', 'passwords', 'network', 'enterprise', 'shortcuts', 'extensions', 'permissions', 'sync', 'about']
 const settingsPage = (name) => inPopup([','], ...Array(SETTINGS_PAGES.indexOf(name)).fill('Shift+J'))

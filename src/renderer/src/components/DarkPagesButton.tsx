@@ -1,5 +1,6 @@
-// The address bar's moon: whether the page is dark (filled) or not
-// (outlined), a dot when its site has a rule of its own. A click opens the
+// The address bar's moon: whether the page is dark (filled, pressed) or not
+// (outlined), and a square in the corner saying the same in colour — green
+// dark, red not. A click opens the
 // Dark pages popover — the switch, this site, the comfort sliders — over the
 // page; the shortcuts toggle without it. Vim's oD opens it from the keys,
 // its first control focused; in it j/k (or ↓/↑) go from control to control,
@@ -12,7 +13,6 @@ import { Moon, Settings2 } from 'lucide-react'
 import { DetachedWindow, type PopupPlacement } from './DetachedWindow'
 import { useHeaderHint } from './HeaderHint'
 import { ComfortSliders, DarkPagesModeSwitch, ToggleSwitch, acceleratorChord } from './DarkPagesControls'
-import { cn } from '../lib/utils'
 import { darkPagesActions, pageLook, useDarkPages } from '../lib/dark-pages'
 import { isInternalUrl } from '../lib/internal-pages'
 import { actionHint, type HintSettings } from '../lib/shortcut-hints'
@@ -108,7 +108,8 @@ export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSe
         title={title}
         label="Dark pages"
         pressed={look.dark || placement !== null}
-        className="mr-1"
+        data-on={look.dark ? '' : undefined}
+        className="dark-pages-btn mr-1"
       >
         {hint}
         <Moon
@@ -117,14 +118,7 @@ export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSe
           fill={look.dark ? 'currentColor' : 'none'}
           className="transition-all duration-200"
         />
-        {look.rule && (
-          <span
-            className={cn(
-              'absolute bottom-[3px] right-[3px] h-[5px] w-[5px] ring-1 ring-[var(--color-toolbar)]',
-              look.rule === 'dark' ? 'bg-primary' : 'bg-muted-foreground',
-            )}
-          />
-        )}
+        <span className="dark-pages-state" />
       </IconButton>
       {placement && (
         <DarkPagesPopover
