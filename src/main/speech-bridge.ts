@@ -217,6 +217,12 @@ export function registerSpeechIpc(allowMicrophone: (wc: WebContents, origin: str
       origin,
       title: typeof req.title === 'string' ? req.title.slice(0, 200) : '',
     }, START_TIMEOUT_MS)
+    // Aborted while Starshoy waited (page stopped, navigated or closed): a Starshoy that started it anyway would record for no one.
+    if (!sessions.has(id)) {
+      if (reply.ok) void send('abort', { session: id })
+      log.info('speech: start cancelled by the page', { origin })
+      return { ok: false, error: 'aborted', message: '' }
+    }
     if (!reply.ok) sessions.delete(id)
     log.info('speech: start', { origin, ok: reply.ok, error: reply.ok ? undefined : reply.error })
     return reply
@@ -230,6 +236,7 @@ export function registerSpeechIpc(allowMicrophone: (wc: WebContents, origin: str
   ipcMain.on('speech:abort', (event, sessionId: unknown) => {
     const id = ownSession(event.sender, sessionId)
     if (!id) return
+    sessions.delete(id)
     void send('abort', { session: id })
   })
 }
