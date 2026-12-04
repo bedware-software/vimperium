@@ -265,6 +265,9 @@ declare global {
       closeWorkspaceWindows: (workspaceIds: string[]) => Promise<void>
       quit: () => void
       getCertInfo: (url: string) => Promise<unknown>
+      siteCookies?: (partition: string, url: string) => Promise<Array<{ domain: string; count: number }>>
+      siteDeleteData?: (partition: string, url: string, domain: string | null) => Promise<Array<{ domain: string; count: number }>>
+      siteProxy: (partition: string) => Promise<{ kind: 'extension'; name: string } | { kind: 'custom'; rules: string } | { kind: 'system' } | { kind: 'direct' }>
       bypassCertForUrl: (url: string) => Promise<void>
       logWrite: (level: string, msg: string) => void
       clipboardWriteText: (text: string) => void
@@ -1849,7 +1852,7 @@ export default function App() {
 
   return (
     <>
-      <Toolbar windowWorkspaceId={windowWorkspaceId} sidebarVisible={sidebarShown} pageFullscreen={pageFullscreen} vimMode={vim.mode} vimPending={vim.pending} hintsOn={!popupOpen} onToggleSidebar={toggleSidebar} onOpenSettings={() => setSettingsOpen(true)} onOpenAbout={() => { setSettingsTabRequest({ tab: 'about', v: Date.now() }); setSettingsOpen(true) }} onOpenSearch={() => openSearchPage(null)} onManageExtensions={(extensionId) => { setSettingsTabRequest({ tab: 'extensions', extensionId, v: Date.now() }); setSettingsOpen(true) }} onOpenDarkPagesSettings={() => { setSettingsTabRequest({ tab: 'darkPages', v: Date.now() }); setSettingsOpen(true) }} />
+      <Toolbar windowWorkspaceId={windowWorkspaceId} sidebarVisible={sidebarShown} pageFullscreen={pageFullscreen} vimMode={vim.mode} vimPending={vim.pending} hintsOn={!popupOpen} onToggleSidebar={toggleSidebar} onOpenSettings={() => setSettingsOpen(true)} onOpenAbout={() => { setSettingsTabRequest({ tab: 'about', v: Date.now() }); setSettingsOpen(true) }} onOpenSearch={() => openSearchPage(null)} onManageExtensions={(extensionId) => { setSettingsTabRequest({ tab: 'extensions', extensionId, v: Date.now() }); setSettingsOpen(true) }} onOpenDarkPagesSettings={() => { setSettingsTabRequest({ tab: 'darkPages', v: Date.now() }); setSettingsOpen(true) }} onOpenSiteSettings={() => { setSettingsTabRequest({ tab: 'permissions', v: Date.now() }); setSettingsOpen(true) }} />
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         <Sidebar
           visible={sidebarShown}

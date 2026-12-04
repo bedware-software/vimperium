@@ -71,6 +71,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Certificate info
   getCertInfo: (url: string): Promise<unknown> => ipcRenderer.invoke('cert:get-info', url),
+  siteCookies: (partition: string, url: string): Promise<Array<{ domain: string; count: number }>> =>
+    ipcRenderer.invoke('site:cookies', partition, url),
+  siteDeleteData: (partition: string, url: string, domain: string | null): Promise<Array<{ domain: string; count: number }>> =>
+    ipcRenderer.invoke('site:delete-data', partition, url, domain),
+  siteProxy: (partition: string): Promise<{ kind: 'extension'; name: string } | { kind: 'custom'; rules: string } | { kind: 'system' } | { kind: 'direct' }> =>
+    ipcRenderer.invoke('site:proxy', partition),
   bypassCertForUrl: (url: string): Promise<void> => ipcRenderer.invoke('cert:bypass-origin', url),
 
   // Settings

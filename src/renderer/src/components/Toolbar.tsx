@@ -6,6 +6,7 @@ import { InputDialog } from './InputDialog'
 import { Omnibox } from './Omnibox'
 import { ConfirmDialog } from './ConfirmDialog'
 import { CertificatePopup } from './CertificatePopup'
+import { SiteInfoPopup, forgetSiteInfoResets } from './SiteInfoPopup'
 import { DarkPagesButton } from './DarkPagesButton'
 import { ImportWorkspaceDialog } from './ImportWorkspaceDialog'
 import { ExportWorkspaceDialog } from './ExportWorkspaceDialog'
@@ -65,6 +66,8 @@ interface Props {
   onManageExtensions: (extensionId?: string) => void
   /** Settings, at Dark pages. */
   onOpenDarkPagesSettings: () => void
+  /** Settings → Site permissions. */
+  onOpenSiteSettings: () => void
 }
 
 // Stable opener id per Dropdown / AppMenu instance. Echoed back on every
@@ -943,7 +946,7 @@ function AppMenu({ sidebarVisible, onToggleSidebar, onOpenSettings, onOpenAbout,
   )
 }
 
-export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vimMode, vimPending, hintsOn = true, onToggleSidebar, onOpenSettings, onOpenAbout, onOpenSearch, onManageExtensions, onOpenDarkPagesSettings }: Props) {
+export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vimMode, vimPending, hintsOn = true, onToggleSidebar, onOpenSettings, onOpenAbout, onOpenSearch, onManageExtensions, onOpenDarkPagesSettings, onOpenSiteSettings }: Props) {
   const isMac = navigator.platform.includes('Mac')
   const urlEditorOpen = useUrlEditorStore((s) => s.open)
   const profiles = useAppStore((s) => s.profiles)
@@ -998,7 +1001,9 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
 
   const [isLoading, setIsLoading] = useState(false)
   const [canGoForward, setCanGoForward] = useState(false)
+  // The padlock's popup (SiteInfoPopup); the whole certificate is its own window.
   const [certPopupOpen, setCertPopupOpen] = useState(false)
+  const [certDetailsOpen, setCertDetailsOpen] = useState(false)
 
   // Downloads — the two counts the toolbar button's badge is derived from:
   // in-flight downloads (blue progress badge) and the total number of entries
@@ -1241,6 +1246,11 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
       cleanup?.()
     }
   }, [activeTabId])
+
+  // A permission reset in the padlock's popup is listed till the page loads again.
+  useEffect(() => {
+    if (isLoading && activeTabId) forgetSiteInfoResets(activeTabId)
+  }, [isLoading, activeTabId])
 
   const handleBack = () => {
     if (activeTabId) window.electronAPI.tabGoBack?.(activeTabId)
@@ -1866,12 +1876,37 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
         onCancel={() => setExportDialogOpen(false)}
       />
 
-      {certPopupOpen && (
+      {certPopupOpen && activeTabId && activeProfile && (
+        <SiteInfoPopup
+          url={activeTab?.url || ''}
+          tabId={activeTabId}
+          partition={activeProfile.partition}
+          security={security}
+          placement={{
+            left: Math.round((urlBarRef.current?.getBoundingClientRect().left ?? 0) + 4),
+            top: Math.round((urlBarRef.current?.getBoundingClientRect().bottom ?? 0) + 6),
+          }}
+          onClose={() => setCertPopupOpen(false)}
+          onCertificate={() => {
+            setCertPopupOpen(false)
+            setCertDetailsOpen(true)
+          }}
+          onSiteSettings={() => {
+            setCertPopupOpen(false)
+            onOpenSiteSettings()
+          }}
+          onManageExtension={(id) => {
+            setCertPopupOpen(false)
+            onManageExtensions(id)
+          }}
+        />
+      )}
+      {certDetailsOpen && (
         <CertificatePopup
-          open={certPopupOpen}
+          open={certDetailsOpen}
           url={activeTab?.url || ''}
           security={security}
-          onClose={() => setCertPopupOpen(false)}
+          onClose={() => setCertDetailsOpen(false)}
         />
       )}
 
