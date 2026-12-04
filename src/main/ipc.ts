@@ -87,6 +87,7 @@ import { registerUpdateToastIpc } from './update-toast-window'
 import { registerDefaultBrowserIpc } from './default-browser'
 import { registerOtherBrowserIpc } from './other-browser'
 import { registerDownloadsIpc } from './downloads'
+import { registerSiteDataIpc } from './site-data'
 import { registerHistoryIpc, exportEntries, replaceEntries } from './history'
 import { registerOmniboxSuggestIpc } from './omnibox-suggest'
 import { registerBangsIpc } from './bangs-store'
@@ -1521,6 +1522,7 @@ function alive(p) {
   registerDefaultBrowserIpc()
   registerOtherBrowserIpc()
   registerDownloadsIpc()
+  registerSiteDataIpc()
   registerExtensionFrameIpc()
   registerSidePanelIpc()
   registerIdentityIpc()

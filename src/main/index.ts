@@ -2223,6 +2223,10 @@ function withVimperiumBypass(extensionBypass: string | undefined): string {
 const lastExtensionProxyByPartition = new Map<string, Electron.ProxyConfig>()
 /** The extension whose proxy is in force in each profile; reverted to system when it goes away. */
 const proxyOwnerByPartition = new Map<string, string>()
+/** The extension whose proxy routes this profile, if one does (the site info popup). */
+export function extensionProxyOwner(partition: string): string | null {
+  return proxyOwnerByPartition.get(partition) ?? null
+}
 const EXTENSION_PROXY_STORE_PATH = (): string =>
   join(app.getPath('userData'), 'vimperium-extension-proxy.json')
 
