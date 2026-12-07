@@ -1,6 +1,7 @@
 import { DEFAULT_SEARCH_FIELDS, normalizeSearchFields, type SearchFields } from '../shared/search-fields'
 import Store from 'electron-store'
 import { migrateVimKeymap as migrateVimKeymapText } from '../shared/vim-default-keymap'
+import { withoutLoopbackOverride } from '../shared/proxy-bypass'
 import { log } from './log'
 import { PERMISSION_KINDS, type PermissionKind, type PermissionPolicy } from './permissions-store'
 
@@ -357,7 +358,7 @@ export const DEFAULT_SETTINGS: Settings = {
   proxy: {
     mode: 'system',
     proxyRules: '',
-    proxyBypassRules: '<-loopback>',
+    proxyBypassRules: '',
   },
   dohMode: 'automatic',
   authServerAllowlist: '',
@@ -744,6 +745,8 @@ export function loadSettings(): Settings {
       ...DEFAULT_SETTINGS.proxy,
       ...savedProxy,
       mode,
+      // Old saves hold `<-loopback>` (Settings wrote it into an empty field), which proxies localhost.
+      proxyBypassRules: withoutLoopbackOverride(savedProxy.proxyBypassRules),
     },
     keybindings: { ...cloneDefaultKeybindings(), ...migratedKeybindings },
     permissionDefaults: normalizePermissionDefaults(
@@ -802,6 +805,7 @@ export function saveSettings(settings: Settings): void {
     proxy: {
       ...DEFAULT_SETTINGS.proxy,
       ...settings.proxy,
+      proxyBypassRules: withoutLoopbackOverride(settings.proxy?.proxyBypassRules),
     },
     keybindings: {
       ...cloneDefaultKeybindings(),

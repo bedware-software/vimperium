@@ -29,6 +29,7 @@ import { VimFormCursorHints, VimFormLabels, VimSelect, type VimFormRowHint } fro
 import { DEFAULT_SEARCH_FIELDS, SEARCH_FIELD_KINDS, SEARCH_FIELD_OPTIONS, normalizeSearchFields, type SearchFields } from '../../../shared/search-fields'
 import { ACTION_LABELS } from '../lib/action-labels'
 import { SEARCH_ENGINES } from '../../../shared/search-engines'
+import { withoutLoopbackOverride } from '../../../shared/proxy-bypass'
 import { BANGS_URL } from '../lib/internal-pages'
 import { AUTHORS, CREDIT_GROUPS, INSPIRATIONS } from '../lib/credits'
 import {
@@ -131,7 +132,7 @@ type UpdateStatus =
 const DEFAULT_PROXY_SETTINGS: ProxySettings = {
   mode: 'system',
   proxyRules: '',
-  proxyBypassRules: '<-loopback>',
+  proxyBypassRules: '',
 }
 
 const DEFAULT_KEYBINDINGS: Record<string, string[]> = {
@@ -1437,7 +1438,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     const normalizedProxy: ProxySettings = {
       ...proxy,
       proxyRules: proxy.proxyRules.trim(),
-      proxyBypassRules: proxy.proxyBypassRules.trim() || '<-loopback>',
+      proxyBypassRules: withoutLoopbackOverride(proxy.proxyBypassRules),
     }
 
     return {
@@ -3034,10 +3035,10 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       type="text"
                       value={proxy.proxyBypassRules}
                       onChange={(e) => setProxy((prev) => ({ ...prev, proxyBypassRules: e.target.value }))}
-                      placeholder="<-loopback>;localhost;*.internal"
+                      placeholder="*.internal;10.0.0.0/8"
                     />
                     <p className="text-[11px] text-muted-foreground">
-                      Server and bypass list are applied using Chromium proxy rules.
+                      Server and bypass list are applied using Chromium proxy rules. localhost and 127.0.0.1 always connect directly.
                     </p>
                   </div>
                 )}

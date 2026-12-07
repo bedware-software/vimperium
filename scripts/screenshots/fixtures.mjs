@@ -204,7 +204,7 @@ export function settingsFor(overrides = {}) {
     searchEngine: 'https://www.google.com/search?q=%s',
     searchSuggestions: true,
     bangsEnabled: true,
-    proxy: { mode: 'system', proxyRules: '', proxyBypassRules: '<-loopback>' },
+    proxy: { mode: 'system', proxyRules: '', proxyBypassRules: '' },
     dohMode: 'automatic',
     authServerAllowlist: '',
     passwordManager: { enabled: true, offerToSave: true, autofill: 'automatic' },

@@ -34,6 +34,7 @@ import {
   type OpenWindowEntry,
 } from './store'
 import { loadSettings, type ProxySettings, type Settings } from './settings-store'
+import { withoutLoopbackOverride } from '../shared/proxy-bypass'
 import { attachDownloadHandler } from './downloads'
 import { log, startLogSession } from './log'
 import { flushRenameMigrationLog, handleLegacyKeychainMissing, handleRenameMigrationBlocked } from './rename-migration'
@@ -1196,7 +1197,7 @@ function toElectronProxyConfig(proxy: ProxySettings): Electron.ProxyConfig {
       return {
         mode: 'fixed_servers',
         proxyRules: rules,
-        proxyBypassRules: proxy.proxyBypassRules || '<-loopback>',
+        proxyBypassRules: withoutLoopbackOverride(proxy.proxyBypassRules),
       }
     }
     case 'system':
@@ -2170,9 +2171,7 @@ function chromeProxyToElectron(value: unknown): Electron.ProxyConfig | null {
     }
     if (parts.length === 0) return null
     const proxyRules = parts.join(';')
-    const proxyBypassRules = Array.isArray(rules.bypassList) && rules.bypassList.length > 0
-      ? rules.bypassList.join(',')
-      : '<-loopback>'
+    const proxyBypassRules = Array.isArray(rules.bypassList) ? rules.bypassList.join(';') : ''
     return { mode: 'fixed_servers', proxyRules, proxyBypassRules }
   }
   return null
@@ -2185,28 +2184,15 @@ function chromeProxyToElectron(value: unknown): Electron.ProxyConfig | null {
 // redirects with ERR_UNSAFE_REDIRECT. The replacement is a real
 // loopback HTTP server (sw-rpc-server.ts).
 
-/** Bypass list we ALWAYS append to whatever an extension supplies, so
- *  Vimperium's own machinery never gets routed through a VPN proxy by
- *  accident. The vimperium-ext-ipc.test sentinel host is the channel our
- *  SW shim uses to talk back to main; if a PAC script swallows that
- *  fetch (Browsec's PAC has no idea what vimperium-ext-ipc is and routes
- *  it through some random server), the SW's diagnostic stream goes
- *  silent and we lose every fetch-error / sw-error / patch-step beacon.
- *  loopback covers localhost and 127.0.0.1 for dev-server / IPC ports.
- *  Newbro's sentinel host is in it too, for a worker Newbro patched. */
-const VIMPERIUM_PROXY_BYPASS = [...SW_IPC_HOSTS, '<-loopback>'].join(';')
+/** Always bypassed, whatever an extension supplies: the SW shim's sentinel hosts are its channel
+ *  to main, and a VPN's proxy or PAC routes them to a server that drops them. Loopback needs no
+ *  entry: Chromium bypasses it by itself unless the list carries `<-loopback>`, which is removed. */
+const VIMPERIUM_PROXY_BYPASS = SW_IPC_HOSTS.join(';')
 
-/** Merge the extension-supplied bypass list with our mandatory entries.
- *  Idempotent — adding our markers twice is harmless to Chromium's
- *  parser, but we still de-dupe for clean logs. */
 function withVimperiumBypass(extensionBypass: string | undefined): string {
-  if (!extensionBypass) return VIMPERIUM_PROXY_BYPASS
-  // Bypass-rule separator in Chromium is ';' (also accepts ',' but
-  // we normalize to ';' on output).
   const parts = new Set(
-    (extensionBypass + ';' + VIMPERIUM_PROXY_BYPASS)
-      .split(/[;,]/)
-      .map((s) => s.trim())
+    (withoutLoopbackOverride(extensionBypass) + ';' + VIMPERIUM_PROXY_BYPASS)
+      .split(';')
       .filter(Boolean)
   )
   return Array.from(parts).join(';')
