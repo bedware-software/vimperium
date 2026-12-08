@@ -4,6 +4,7 @@ import { normalizeURL, setSearchEngine } from './lib/url'
 import { setBangs, setBangsEnabled } from './lib/bangs'
 import type { Bang } from '../../shared/bangs'
 import { openAddress, stepUrlNumber } from './lib/open-address'
+import { openPageMenu } from './lib/page-menu'
 import { log } from './lib/log'
 import { focusAndSelectUrlBar } from './lib/focus-url-bar'
 import { useVimMode, dispatchSidebarCommand, dispatchPageCommand, setIgnorePageFocus, type VimMode } from './lib/vim-mode'
@@ -403,6 +404,8 @@ declare global {
       openExtensionAction?: (extensionId: string, tabId: string | null) => Promise<boolean>
       onExtensionsChanged?: (callback: (extensions: unknown[]) => void) => () => void
       onTabContextSearch?: (callback: (query: string) => void) => () => void
+      onTabContextMenu?: (callback: (menu: unknown) => void) => () => void
+      tabContextMenuPick?: (token: string, id: string | null) => void
 
       // Dropdown popup (separate transparent BrowserWindow)
       openDropdown?: (spec: unknown) => void
@@ -1547,6 +1550,8 @@ export default function App() {
     // "Copy and search" from the tab's right-click menu: main relays the
     // selection here, we resolve it through the user's configured search
     // engine (normalizeURL) and open it as a new tab.
+    // A page's right-click menu, drawn as the window's own (lib/page-menu.ts).
+    const cleanupPageMenu = window.electronAPI.onTabContextMenu?.((menu) => { void openPageMenu(menu) })
     const cleanupContextSearch = window.electronAPI.onTabContextSearch?.((query) => {
       const searchUrl = normalizeURL(query)
       if (!searchUrl) return
@@ -1581,6 +1586,7 @@ export default function App() {
       cleanupSettings()
       cleanupActivateTab()
       cleanupContextSearch?.()
+      cleanupPageMenu?.()
       window.removeEventListener('vimperium:open-move-tab', handleOpenMoveTab)
       window.removeEventListener('vimperium:open-move-group', handleOpenMoveGroup)
     }

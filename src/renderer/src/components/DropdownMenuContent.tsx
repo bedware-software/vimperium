@@ -15,7 +15,7 @@ import {
   Upload, X, FolderPlus, FolderMinus, FolderInput, Folder, CopyPlus, MessageSquare,
   MessageSquareOff, FilePlus, Pin, PinOff, EyeOff, Puzzle, PanelLeft, PanelLeftClose, Keyboard, Check,
   FolderOpen, Link, Pause, Play, RotateCw, ListX, Zap,
-  Undo2, Redo2, Scissors, Copy, ClipboardPaste, CornerDownLeft, TextSelect,
+  Undo2, Redo2, Scissors, Copy, ClipboardPaste, CornerDownLeft, TextSelect, ExternalLink, Image, Code,
 } from 'lucide-react'
 import type {
   DropdownAction,
@@ -33,7 +33,7 @@ const ICONS: Record<IconName, typeof User> = {
   Upload, X, FolderPlus, FolderMinus, FolderInput, Folder, CopyPlus, MessageSquare,
   MessageSquareOff, FilePlus, Pin, PinOff, EyeOff, Puzzle, PanelLeft, PanelLeftClose, Keyboard,
   FolderOpen, Link, Pause, Play, RotateCw, ListX, Zap,
-  Undo2, Redo2, Scissors, Copy, ClipboardPaste, CornerDownLeft, TextSelect,
+  Undo2, Redo2, Scissors, Copy, ClipboardPaste, CornerDownLeft, TextSelect, ExternalLink, Image, Code,
 }
 
 function resolveIcon(name: IconName | undefined, fallback: typeof User = User): typeof User {

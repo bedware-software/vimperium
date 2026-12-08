@@ -263,7 +263,6 @@ export function usePopupVimMode(options: Omit<Parameters<typeof useVimFormModeIn
   return useVimFormModeIn({ ...options, ...SEQUENCE_OPTIONS })
 }
 
-const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
 
 /** Ctrl and the key at `code` (by position, so in any input language),
  *  nothing else held, no IME at work. */
@@ -273,20 +272,25 @@ function isCtrlChord(e: KeyboardEvent, code: string): boolean {
 
 /** Ctrl+C that leaves for COMMAND, as it leaves a popup's field: typed in
  *  the address bar — a page's address or a page's filter — or on a control
- *  of the bang form; its fields keep their Ctrl+C. Off the Mac, with part
- *  of the bar's text selected, Ctrl+C copies it — the whole of it selected
- *  is what going into the bar does, not a selection to copy. */
+ *  of the bang form; its fields keep their Ctrl+C. In the bar it copies what
+ *  is selected first (copyBarSelection), as the bar's menu says Ctrl+C does. */
 function leavesPageInsert(e: KeyboardEvent): boolean {
   if (!isCtrlChord(e, 'KeyC')) return false
   const target = e.target
   if (!(target instanceof HTMLElement)) return false
-  if (target instanceof HTMLInputElement && target.id === 'url-bar') {
-    const from = target.selectionStart ?? 0
-    const to = target.selectionEnd ?? 0
-    const part = to > from && to - from < target.value.length
-    return isMac || !part
-  }
+  if (target instanceof HTMLInputElement && target.id === 'url-bar') return true
   return isOwnKeysForm(target) && !isEditable(target)
+}
+
+/** The address bar's selection to the clipboard, if it has one. */
+function copyBarSelection(target: EventTarget | null): void {
+  if (!(target instanceof HTMLInputElement) || target.id !== 'url-bar') return
+  const from = target.selectionStart ?? 0
+  const to = target.selectionEnd ?? 0
+  if (to <= from) return
+  // Through main: the page's view holds the focus often, and
+  // navigator.clipboard refuses a document without it.
+  window.electronAPI.clipboardWriteText?.(target.value.slice(from, to))
 }
 
 // ── One COMMAND key from INSERT ──
@@ -573,6 +577,7 @@ export function useVimMode({ enabled, keymap, onCommand, focusPage, isActiveTab 
       if (modeRef.current === 'insert' && leavesPageInsert(e)) {
         e.preventDefault()
         e.stopPropagation()
+        copyBarSelection(e.target)
         enterCommand(false)
         return
       }

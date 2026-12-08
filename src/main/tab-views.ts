@@ -283,6 +283,20 @@ export function getWindowForTabWebContents(wc: WebContents): BrowserWindow | nul
   return win && !win.isDestroyed() ? win : null
 }
 
+/** A row of a page's right-click menu, as the window's dropdown takes it
+ *  (renderer components/dropdown-protocol.ts DropdownAction). */
+interface PageMenuRow {
+  id: string
+  label: string
+  iconName: string
+  shortcut?: string[]
+  disabled?: boolean
+  divider?: 'before'
+}
+
+/** Each window's page menu that's up: what its rows do. */
+const pageMenus = new Map<number, { token: string; run: Map<string, () => void>; page: WebContents }>()
+
 function sendToWindowRenderer(windowId: number, channel: string, payload: unknown): void {
   const win = BrowserWindow.fromId(windowId)
   if (!win || win.isDestroyed()) return
@@ -2958,92 +2972,81 @@ export function installTabPreloadListeners(): void {
     const imgUrl = typeof p.imgUrl === 'string' ? p.imgUrl : null
 
     const wc = rec.view.webContents
-    const items: Electron.MenuItemConstructorOptions[] = []
+    // Drawn by the window as its own menus are (the dropdown popup, the
+    // address bar's look): the window gets the rows, picks one, and sends its
+    // id back (tab-context-menu-pick below), which runs it here.
+    const mod = process.platform === 'darwin' ? '⌘' : 'Ctrl'
+    const rows: PageMenuRow[] = []
+    const run = new Map<string, () => void>()
+    const add = (row: PageMenuRow, action: () => void): void => { rows.push(row); run.set(row.id, action) }
+    let divide = false
+    const next = (row: PageMenuRow): PageMenuRow => {
+      const out = divide && rows.length > 0 ? { ...row, divider: 'before' as const } : row
+      divide = false
+      return out
+    }
 
     if (linkUrl) {
-      items.push({
-        label: 'Open Link in New Tab',
-        // Matches Chrome / Firefox: the explicit "open in new tab" menu
-        // entry never steals focus from the current page.
-        click: () => sendToWindowRenderer(rec.windowId, 'open-url-as-tab-background', linkUrl),
-      })
-      items.push({
-        label: 'Copy Link Address',
-        click: () => {
-          clipboard.writeText(linkUrl).catch((err) => log.warn('context-menu: copy link clipboard write failed', String(err)))
-        },
-      })
-      items.push({ type: 'separator' })
+      // The explicit "open in new tab" entry never steals focus, as in Chrome.
+      add(next({ id: 'open-link', label: 'Open Link in New Tab', iconName: 'ExternalLink' }),
+        () => sendToWindowRenderer(rec.windowId, 'open-url-as-tab-background', linkUrl))
+      add({ id: 'copy-link', label: 'Copy Link Address', iconName: 'Link' }, () => clipboard.writeText(linkUrl))
+      divide = true
     }
-
     if (imgUrl) {
-      items.push({
-        label: 'Copy Image Address',
-        click: () => {
-          clipboard.writeText(imgUrl).catch((err) => log.warn('context-menu: copy image clipboard write failed', String(err)))
-        },
-      })
-      items.push({ type: 'separator' })
+      add(next({ id: 'copy-image', label: 'Copy Image Address', iconName: 'Image' }), () => clipboard.writeText(imgUrl))
+      divide = true
     }
-
-    // Copy is always offered (paired with Paste below), enabled only when
-    // there's selected text to put on the clipboard.
-    items.push({
-      label: 'Copy',
-      enabled: !!selection,
-      click: () => {
-        clipboard.writeText(selection).catch((err) => log.warn('context-menu: clipboard write failed', String(err)))
-      },
-    })
-
+    // Copy always shows, beside Paste; it copies only a selection.
+    add(next({ id: 'copy', label: 'Copy', iconName: 'Copy', shortcut: [mod, 'C'], ...(selection ? {} : { disabled: true }) }),
+      () => clipboard.writeText(selection))
     if (selection) {
-      items.push({
-        label: 'Copy and search',
-        click: () => {
-          clipboard.writeText(selection).catch((err) => log.warn('context-menu: copy-and-search clipboard write failed', String(err)))
-          // Renderer owns the search-engine template; send the raw query.
-          win.webContents.send('tab-context-search', selection)
-        },
+      add({ id: 'copy-search', label: 'Copy and Search', iconName: 'Search' }, () => {
+        clipboard.writeText(selection)
+        // The renderer owns the search engine's template.
+        win.webContents.send('tab-context-search', selection)
       })
     }
-
-    // Paste is offered unconditionally: editability can't be detected
-    // reliably from the click target (web consoles like xterm.js render
-    // to a canvas and keep focus on a hidden textarea), and wc.paste()
-    // is simply a no-op when nothing editable has focus.
-    items.push({
-      label: 'Paste',
-      click: () => {
-        try { wc.paste() }
-        catch (err) { log.warn('context-menu: paste failed', String(err)) }
-      },
+    // Always: a field can't be told from the click target (xterm.js keeps
+    // focus on a hidden textarea), and paste() is a no-op with none focused.
+    add({ id: 'paste', label: 'Paste', iconName: 'ClipboardPaste', shortcut: [mod, 'V'] }, () => {
+      try { wc.paste() }
+      catch (err) { log.warn('context-menu: paste failed', String(err)) }
     })
-    items.push({ type: 'separator' })
-
-    items.push({
-      label: 'Reload',
-      click: () => tabReload(tabId, /* ignoreCache */ false),
-    })
-    items.push({ type: 'separator' })
-    items.push({
-      label: 'Inspect',
-      // openDevTools first makes inspectElement actually highlight when the
-      // panel was previously closed — calling inspectElement alone on a
-      // closed devtools is silently a no-op on some Electron builds.
-      click: () => {
-        try {
-          if (!wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' })
-          wc.inspectElement(x, y)
-        } catch (err) {
-          log.warn('context-menu: inspectElement failed', String(err))
-        }
-      },
+    add({ id: 'reload', label: 'Reload', iconName: 'RotateCw', divider: 'before' }, () => tabReload(tabId, /* ignoreCache */ false))
+    // openDevTools first: inspectElement on closed devtools is a no-op on
+    // some Electron builds.
+    add({ id: 'inspect', label: 'Inspect', iconName: 'Code', divider: 'before' }, () => {
+      try {
+        if (!wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' })
+        wc.inspectElement(x, y)
+      } catch (err) {
+        log.warn('context-menu: inspectElement failed', String(err))
+      }
     })
 
-    const menu = Menu.buildFromTemplate(items)
-    menu.popup({ window: win })
+    // The page's point in the window: the view sits at its bounds.
+    const at = rec.view.getBounds()
+    const token = `${tabId}:${Date.now()}`
+    pageMenus.set(rec.windowId, { token, run, page: wc })
+    win.webContents.send('tab-context-menu', { token, rows, x: at.x + x, y: at.y + y })
+  })
+
+  ipcMain.on('tab-context-menu-pick', (event, payload: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return
+    const p = (typeof payload === 'object' && payload !== null ? payload as Record<string, unknown> : {})
+    const pending = pageMenus.get(win.id)
+    if (!pending || pending.token !== p.token) return
+    pageMenus.delete(win.id)
+    if (typeof p.id !== 'string') return
+    // The popup had the keyboard: the page's field gets it back for Paste.
+    if (!pending.page.isDestroyed()) pending.page.focus()
+    try { pending.run.get(p.id)?.() }
+    catch (err) { log.warn('context-menu: action failed', { id: p.id, err: String(err) }) }
   })
 }
+
 
 /** Toggle DevTools for a specific tab's WebContents. Used by the View menu's
  *  "Page Developer Tools" item — Electron's `role: 'toggleDevTools'` only

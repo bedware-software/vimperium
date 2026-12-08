@@ -836,17 +836,23 @@ function UnknownInternalPage({ url }: { url: string }) {
  * Vim's COMMAND keys over an error drawn in the page's place, while the page
  * itself is hidden under it: the window's reload key (r) tries the page
  * again, its back key gets away from it, Enter presses the main button.
- * The rest — continuing past a bad certificate — is the mouse's, never a
- * single key.
+ * Shift+Enter presses the other one (past a bad certificate): a chord, so
+ * a stray Enter never goes on to an unsafe site.
  */
-function OverlayKeys({ onEnter, onReload, onBack }: {
+function OverlayKeys({ onEnter, onShiftEnter, onReload, onBack }: {
   onEnter: () => void
+  onShiftEnter?: () => void
   onReload?: () => void
   onBack?: () => void
 }) {
   usePageKeys({
     intercept: (e) => {
-      if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false
+      if (e.key !== 'Enter' || e.ctrlKey || e.metaKey || e.altKey) return false
+      if (e.shiftKey) {
+        if (!onShiftEnter) return false
+        onShiftEnter()
+        return true
+      }
       onEnter()
       return true
     },
@@ -884,8 +890,8 @@ function CertWarningOverlay({
   }
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-background text-foreground">
-      <OverlayKeys onEnter={onBack} onBack={onBack} />
-      <div className="w-full max-w-[440px] px-8">
+      <OverlayKeys onEnter={onBack} onShiftEnter={onContinue} onBack={onBack} />
+      <div className="w-full max-w-[560px] px-8">
         <IconPlate tone="error" size="lg" className="mb-5">
           <ShieldAlert size={26} strokeWidth={1.75} />
         </IconPlate>
@@ -895,18 +901,20 @@ function CertWarningOverlay({
           <span className="font-medium text-foreground">{hostname}</span> (for example, passwords, messages, or credit cards).
         </p>
         <p className="mb-7 font-mono text-xs text-muted-foreground">{code}</p>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <Button variant="primary"
             onClick={onBack}
           >
             Back to safety
             {backKey && <Kbd on="button">{backKey}</Kbd>}
           </Button>
-          <LinkButton
-            onClick={onContinue}
-          >
-            Continue to {hostname} (unsafe)
-          </LinkButton>
+          <span className="flex min-w-0 items-center gap-2">
+            {/* The whole host: the link's own ellipsis hid what it goes to. */}
+            <LinkButton className="whitespace-normal break-all text-left" onClick={onContinue}>
+              Continue to {hostname} (unsafe)
+            </LinkButton>
+            {backKey && <Kbd>Shift+Enter</Kbd>}
+          </span>
         </div>
       </div>
     </div>

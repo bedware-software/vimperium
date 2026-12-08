@@ -581,6 +581,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('extensions:changed', handler)
     return () => { ipcRenderer.removeListener('extensions:changed', handler) }
   },
+  onTabContextMenu: (callback: (menu: unknown) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, menu: unknown) => callback(menu)
+    ipcRenderer.on('tab-context-menu', handler)
+    return () => { ipcRenderer.removeListener('tab-context-menu', handler) }
+  },
+  tabContextMenuPick: (token: string, id: string | null): void => { ipcRenderer.send('tab-context-menu-pick', { token, id }) },
   onTabContextSearch: (callback: (query: string) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, query: string) => callback(query)
     ipcRenderer.on('tab-context-search', handler)

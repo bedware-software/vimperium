@@ -48,6 +48,9 @@ export type IconName =
   | 'ClipboardPaste'
   | 'CornerDownLeft'
   | 'TextSelect'
+  | 'ExternalLink'
+  | 'Image'
+  | 'Code'
 
 export interface DropdownItem {
   id: string
