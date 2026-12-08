@@ -256,25 +256,29 @@ export function paletteKeymap(search: VimKeymap): VimKeymap {
 
 // ── Settings ──
 //
-// Settings' own COMMAND keys (lib/vim-form.ts drives them): the main
-// window's motions move a cursor through the settings — j/k, gg/G,
-// <C-d>/<C-u> — h/l (back and forward) change the one under it, i types in
-// it, / filters, dd removes a row (dd closes a tab), y copies from it, e
-// edits it, , (the key that opened Settings) closes and ? lists the keys.
-// Taken from the user's map, so a rebind carries over; the rest are fixed:
-// Enter and Space press, J/K (and gt/gT) go through the sections, H/L
-// move a slider ten, Y copies a password, ZZ (or Ctrl+S) saves and ZQ
-// throws the changes away, as vim's do. A fixed key the user's map already
-// gives to something else here isn't bound.
+// Settings has two places for the keys. The section list first: each
+// section wears a letter from its name (General g, Extensions x), typing it
+// goes into that section; ↓/↑ (and J/K) step through the sections, Enter
+// goes into the one shown. In a section: j/k, <C-d>/<C-u>, gg/G scroll it
+// as a page scrolls; ↓/↑ (and Tab) walk a cursor through the settings
+// on screen, which wear labels; h/l (back and forward) change the one under
+// it, i types in it, dd removes a row (dd closes a tab), y copies from it,
+// e edits it. Esc goes back to the list, Esc there closes. Both: / filters,
+// , (the key that opened Settings) closes and ? lists the keys. Taken from
+// the user's map, so a rebind carries over; the rest are fixed: Enter and
+// Space press, J/K (and gt/gT) go through the sections, H/L move a slider
+// ten, Y copies a password, ZZ (or Ctrl+S) saves and ZQ throws the changes
+// away, as vim's do. A fixed key the user's map already gives to something
+// else here isn't bound.
 
 /** Settings command → the main window's command whose keys it takes. */
 const SETTINGS_FROM_MAIN: Record<string, string> = {
-  'cursor-down': 'scroll-down',
-  'cursor-up': 'scroll-up',
-  'cursor-first': 'page-top',
-  'cursor-last': 'page-bottom',
-  'half-page-down': 'half-page-down',
-  'half-page-up': 'half-page-up',
+  'scroll-down': 'scroll-down',
+  'scroll-up': 'scroll-up',
+  'scroll-half-down': 'half-page-down',
+  'scroll-half-up': 'half-page-up',
+  'scroll-top': 'page-top',
+  'scroll-bottom': 'page-bottom',
   'section-next': 'next-tab',
   'section-prev': 'prev-tab',
   'value-prev': 'back',
@@ -305,28 +309,51 @@ const SETTINGS_FIXED: Array<{ keys: string; command: string; fallback?: boolean 
   { keys: 'ZZ', command: 'save' },
   { keys: '<C-s>', command: 'save' },
   { keys: 'ZQ', command: 'discard' },
-  // A form's keys out of habit: the arrows, and Tab through the fields.
   { keys: '<Down>', command: 'cursor-down' },
   { keys: '<Up>', command: 'cursor-up' },
   { keys: '<Left>', command: 'value-prev' },
   { keys: '<Right>', command: 'value-next' },
   { keys: '<Tab>', command: 'cursor-down' },
   { keys: '<S-Tab>', command: 'cursor-up' },
-  { keys: 'j', command: 'cursor-down', fallback: true },
-  { keys: 'k', command: 'cursor-up', fallback: true },
+  { keys: 'j', command: 'scroll-down', fallback: true },
+  { keys: 'k', command: 'scroll-up', fallback: true },
   { keys: 'h', command: 'value-prev', fallback: true },
   { keys: 'l', command: 'value-next', fallback: true },
   { keys: 'i', command: 'insert-mode', fallback: true },
   { keys: '/', command: 'filter', fallback: true },
 ]
 
+// The section list's keys take no letter: the letters are the sections'.
+const SETTINGS_NAV_FROM_MAIN: Record<string, string> = {
+  filter: 'find-in-page',
+  close: 'settings',
+  help: 'help',
+}
+
+const SETTINGS_NAV_FIXED: Array<{ keys: string; command: string; fallback?: boolean }> = [
+  { keys: '<Down>', command: 'section-next' },
+  { keys: '<Up>', command: 'section-prev' },
+  { keys: 'J', command: 'section-next' },
+  { keys: 'K', command: 'section-prev' },
+  { keys: '<CR>', command: 'section-open' },
+  { keys: '<Right>', command: 'section-open' },
+  { keys: '<Tab>', command: 'section-open' },
+  { keys: '<Space>', command: 'section-open' },
+  { keys: 'ZZ', command: 'save' },
+  { keys: '<C-s>', command: 'save' },
+  { keys: 'ZQ', command: 'discard' },
+  { keys: '/', command: 'filter', fallback: true },
+]
+
 const SETTINGS_COMMAND_LABELS: Record<string, string> = {
   'cursor-down': 'Next setting',
   'cursor-up': 'Previous setting',
-  'cursor-first': 'First setting',
-  'cursor-last': 'Last setting',
-  'half-page-down': 'Half a page down',
-  'half-page-up': 'Half a page up',
+  'scroll-down': 'Scroll down',
+  'scroll-up': 'Scroll up',
+  'scroll-half-down': 'Half a page down',
+  'scroll-half-up': 'Half a page up',
+  'scroll-top': 'To the top',
+  'scroll-bottom': 'To the bottom',
   'section-next': 'Next section',
   'section-prev': 'Previous section',
   'value-next': 'Next choice · switch on · slider up · the row\'s next button',
@@ -347,20 +374,35 @@ const SETTINGS_COMMAND_LABELS: Record<string, string> = {
   help: 'Settings\' keys',
 }
 
-/** What a Settings command does, for its hints and Vim help. */
-export function settingsCommandLabel(command: string): string {
-  return SETTINGS_COMMAND_LABELS[command] ?? command
+const SETTINGS_NAV_COMMAND_LABELS: Record<string, string> = {
+  'section-next': 'Next section',
+  'section-prev': 'Previous section',
+  'section-open': 'Into the section',
+  filter: 'Find a setting',
+  save: 'Save and close',
+  discard: 'Close, throwing the changes away',
+  close: 'Close',
+  help: 'Settings\' keys',
 }
 
-/** Settings' commands in the order its help lists them. */
+/** What a Settings command does, for its hints and Vim help. */
+export function settingsCommandLabel(command: string): string {
+  return SETTINGS_COMMAND_LABELS[command] ?? SETTINGS_NAV_COMMAND_LABELS[command] ?? command
+}
+
+/** Settings' commands in a section, in the order its help lists them. */
 export function settingsCommandsInOrder(): string[] {
   return Object.keys(SETTINGS_COMMAND_LABELS)
 }
 
-/** Settings' COMMAND keys, from the main window's map (see above). */
-export function settingsKeymap(parsed: ParsedVimKeymap): VimKeymap {
+/** The section list's commands, in the order its help lists them. */
+export function settingsNavCommandsInOrder(): string[] {
+  return Object.keys(SETTINGS_NAV_COMMAND_LABELS)
+}
+
+function settingsMap(parsed: ParsedVimKeymap, fromMainTable: Record<string, string>, fixed: typeof SETTINGS_FIXED): VimKeymap {
   const fromMain = new Map<string, string[]>()
-  for (const [settings, main] of Object.entries(SETTINGS_FROM_MAIN)) {
+  for (const [settings, main] of Object.entries(fromMainTable)) {
     fromMain.set(main, [...(fromMain.get(main) ?? []), settings])
   }
   const base: VimKeymap = new Map()
@@ -369,7 +411,17 @@ export function settingsKeymap(parsed: ParsedVimKeymap): VimKeymap {
   }
   // Not vimFormKeymap: the package's default keys (gg, dd, y, e…) are the
   // user's map's to give here. A fixed key that map took stays unbound.
-  return createVimKeymap(SETTINGS_FIXED, base)
+  return createVimKeymap(fixed, base)
+}
+
+/** Settings' COMMAND keys in a section, from the main window's map (see above). */
+export function settingsKeymap(parsed: ParsedVimKeymap): VimKeymap {
+  return settingsMap(parsed, SETTINGS_FROM_MAIN, SETTINGS_FIXED)
+}
+
+/** Settings' COMMAND keys on the section list. */
+export function settingsNavKeymap(parsed: ParsedVimKeymap): VimKeymap {
+  return settingsMap(parsed, SETTINGS_NAV_FROM_MAIN, SETTINGS_NAV_FIXED)
 }
 
 /** `map` with Enter showing the row the Sidebar's cursor is on — for while

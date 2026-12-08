@@ -1,5 +1,6 @@
 import { Badge, Button, ChoiceCards, Hint, HintBar, HotkeyButton, LinkButton, OverrideNote, ListRow, Nav, NavItem, Panel, PanelRow, Segmented, Switch, Textarea, InputField as TextField, IconButton, Slider, PageHeader, SectionTitle } from '@bedware/ui'
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { flushSync } from 'react-dom'
 import { X, RotateCcw, Sun, Moon, Monitor, AlertTriangle, Trash2, Download, Bell, CheckCircle2, Loader2, Puzzle, ExternalLink, Plus, Globe, Pin, PinOff, SlidersHorizontal, Palette, Keyboard, Info, Compass, ShieldCheck, Cloud, FolderOpen, RefreshCw, Wifi, Building2, SquareTerminal, KeyRound, Search, FileUp, FileDown, Pencil, Copy, Check, Eye, EyeOff, ChevronDown, ChevronRight, UserRound, FingerprintPattern } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { CloudSyncInfo, SyncCategory, SavedCredentialInfo, PasswordEntryInfo, PasskeyInfo, PasswordImportResult, EdgePasswordSourceInfo, EdgePasswordImportResult, OtherBrowser } from '../App'
@@ -17,14 +18,14 @@ import { WorkspaceStatsCard } from './WorkspaceStats'
 import { VIM_EDGES, DEFAULT_VIM_EDGE, DEFAULT_VIM_EDGE_EVERYWHERE, VIM_EDGE_SPEED, VIM_EDGE_REST, normalizeVimEdge, normalizeVimEdgeSpeed, normalizeVimEdgeRest, type VimEdge } from '../lib/vim-edge'
 import { MOTIONS, effectiveMotion, normalizeMotion, type MotionChoice } from '../lib/motion'
 import { useAppStore } from '../store/app-store'
-import { DEFAULT_VIM_KEYMAP, parseVimKeymap, settingsKeymap, settingsCommandLabel, settingsCommandsInOrder, type ParsedVimKeymap, type VimKeymap } from '../lib/vim-keymap'
+import { DEFAULT_VIM_KEYMAP, parseVimKeymap, settingsKeymap, settingsNavKeymap, settingsCommandLabel, settingsCommandsInOrder, settingsNavCommandsInOrder, type ParsedVimKeymap, type VimKeymap } from '../lib/vim-keymap'
 import { usePopupVimMode, type VimMode } from '../lib/vim-mode'
-import { hintIndex, usePopupHints } from '../lib/hint-labels'
+import { hintAlphabet, hintIndex, hintLabels, usePopupHints, withHints } from '../lib/hint-labels'
 import { VimFormContext, stepIndex, useCloseWarning, useVimForm, useVimFormLabelCount, useVimFormSnapshot, type VimFormController } from '../lib/vim-form'
 import { SETTINGS_SECTIONS, filterSettingsIndex, settingsIndex, settingsSectionLabel, type SettingsIndexEntry, type SettingsSection } from '../lib/settings-index'
 import { cn } from '../lib/utils'
 import { InputField } from './InputField'
-import { KeysHelp, LEAVE_INSERT_CAP, vimKeyCaps, vimKeyCapsAll } from './KeyHints'
+import { KeysHelp, LEAVE_INSERT_CAP, RowHint, vimKeyCaps, vimKeyCapsAll } from './KeyHints'
 import { VimFormCursorHints, VimFormLabels, VimSelect, type VimFormRowHint } from '@bedware/ui/vim-form'
 import { ShortcutSearch, type ExtensionShortcut } from './ShortcutSearch'
 import type { ExternalEditor } from '../../../shared/external-editor'
@@ -563,8 +564,16 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   // Switch to the parent-requested tab whenever a fresh request arrives —
   // even if the dialog was already open, so re-clicking "About" in the
   // macOS app menu always lands on About regardless of the previous tab.
+  // Where Vim's keys go: the section list, or the section shown. Opened
+  // plainly it's the list; asked for a section, it's that section — the
+  // request's effect runs after the opening one, so declared after it.
+  const [zone, setZone] = useState<'nav' | 'content'>('nav')
+  useEffect(() => {
+    if (open) setZone('nav')
+  }, [open])
   useEffect(() => {
     if (tabRequest) setActiveTab(tabRequest.tab)
+    if (tabRequest) setZone('content')
   }, [tabRequest?.v])
   const [theme, setTheme] = useState<ThemeChoice>('dark')
   const [lightVariant, setLightVariant] = useState<string>(LIGHT_VARIANTS[0].id)
@@ -1610,23 +1619,28 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
 
   // ── Vim mode's keys ──
   // Settings has a COMMAND / INSERT of its own, on the window's keymap as
-  // saved (an edit to it takes effect on Save). It
-  // opens in COMMAND, a cursor on the section's first setting: j / k walk
-  // the settings, h / l change the one under the cursor, Enter or Space
-  // presses it, J / K go through the sections, a setting's label
-  // goes to it, / finds a setting in any section (lib/vim-keymap.ts has the
-  // keys, lib/vim-form.ts the cursor). A text field taking the keyboard is
-  // INSERT; Esc comes back to COMMAND. Esc in COMMAND steps back out: an
-  // open list or the filter's results close, then Settings — asking once
-  // first while there are changes Save would keep. ZZ saves, ZQ throws the
-  // changes away. Before the window's Vim starts (vimKeymap null, a beat at
-  // launch) it's a form like any other, Tab going round it, a ring on what
-  // has the keyboard.
+  // saved (an edit to it takes effect on Save); lib/vim-keymap.ts has the
+  // keys and what they do in the section list and in a section. In a
+  // section the cursor and its labels (only on what's on screen, so few
+  // enough for a letter each) are the package's vim-form. A text field
+  // taking the keyboard is INSERT; Esc comes back to COMMAND. Esc in
+  // COMMAND steps back out: an open list or the filter's results close,
+  // then the section for the list, then Settings — asking once first while
+  // there are changes Save would keep. Before the window's Vim starts
+  // (vimKeymap null, a beat at launch) it's a form like any other, Tab
+  // going round it, a ring on what has the keyboard.
   const settingsVimKeymap = useMemo(() => (vimKeymap ? settingsKeymap(vimKeymap) : null), [vimKeymap])
+  const navVimKeymap = useMemo(() => (vimKeymap ? settingsNavKeymap(vimKeymap) : null), [vimKeymap])
   const vimNav = settingsVimKeymap !== null
-  const form = useVimForm({ enabled: vimNav, root: formRoot, scrollRoot: contentEl, resetKey: activeTab })
+  const form = useVimForm({ enabled: vimNav && zone === 'content', root: formRoot, scrollRoot: contentEl, resetKey: activeTab, labels: 'visible' })
   const labelCount = useVimFormLabelCount(form)
   const hints = usePopupHints(settingsVimKeymap, labelCount)
+  // The sections' letters, from their names, never changing with what's shown.
+  const navLabels = useMemo(
+    () => (navVimKeymap ? hintLabels(SETTINGS_SECTIONS.map((section) => section.label), hintAlphabet(navVimKeymap)) : []),
+    [navVimKeymap],
+  )
+  const navHintedKeymap = useMemo(() => (navVimKeymap ? withHints(navVimKeymap, navLabels) : null), [navVimKeymap, navLabels])
   const filterRef = useRef<HTMLInputElement>(null)
   const filterBoxRef = useRef<HTMLDivElement>(null)
   const filterListRef = useRef<HTMLDivElement>(null)
@@ -1685,6 +1699,9 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   }
 
   const pickFilterResult = (entry: SettingsIndexEntry): void => {
+    // The form on before the cursor is asked for: off, the controller would
+    // give the control the keyboard instead.
+    flushSync(() => setZone('content'))
     // Asked for first, so the section's first look puts the cursor there.
     form.requestCursor(entry.item, entry.fallback)
     setActiveTab(entry.section)
@@ -1723,8 +1740,12 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
         const { results, selected, pick } = filterStateRef.current
         const step = (delta: number): void => setFilterSelected((at) => Math.max(0, stepIndex(at, results.length, delta, false)))
         switch (command) {
-          case 'cursor-down': step(1); break
-          case 'cursor-up': step(-1); break
+          case 'cursor-down':
+          case 'scroll-down':
+            step(1); break
+          case 'cursor-up':
+          case 'scroll-up':
+            step(-1); break
           case 'cursor-first': setFilterSelected(0); break
           case 'cursor-last': setFilterSelected(Math.max(0, results.length - 1)); break
           case 'activate':
@@ -1795,10 +1816,20 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     if (!unsaved) handleCancel()
   }
 
+  const inNav = zone === 'nav' && !filterShown
+
   const runSettingsCommand = (command: string): void => {
     const hinted = hintIndex(command)
     if (command !== 'close') setCloseWarning(false)
     if (hinted !== null) {
+      if (inNav) {
+        const section = SETTINGS_SECTIONS[hinted]
+        if (section) {
+          setActiveTab(section.id)
+          setZone('content')
+        }
+        return
+      }
       if (!form.getSnapshot().overlayOpen) form.pickLabel(hinted)
       return
     }
@@ -1814,11 +1845,17 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       case 'discard': handleCancel(); return
       case 'close': requestClose(); return
       case 'filter': openFilter(); return
+      case 'section-open': setZone('content'); return
       case 'section-next':
       case 'section-prev':
         if (filterShown) closeFilter()
         switchSection(command === 'section-next' ? 1 : -1)
         return
+    }
+    // An open list (VimSelect) steps with j / k as with the arrows.
+    if (form.getSnapshot().overlayOpen && (command === 'scroll-down' || command === 'scroll-up')) {
+      form.run(command === 'scroll-down' ? 'cursor-down' : 'cursor-up')
+      return
     }
     form.run(command)
   }
@@ -1837,11 +1874,16 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       setShowAllKeys(false)
       return
     }
+    // A close warning up (, in a section): Esc is its "close without saving".
+    if (zone === 'content' && !closeWarning) {
+      setZone('nav')
+      return
+    }
     requestClose()
   }
 
   const vim = usePopupVimMode({
-    keymap: hints.keymap,
+    keymap: inNav ? navHintedKeymap : hints.keymap,
     popup: hostWindow,
     box: filterRef,
     initial: 'command',
@@ -1951,10 +1993,11 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                   return (
                     <NavItem
                       key={id}
-                      data-vim-item={`nav:${id}`}
-                      data-vim-nowalk
                       current={activeTab === id}
                       icon={<Icon size={14} />}
+                      side={vimNav && inNav
+                        ? <RowHint mode={vim.mode} label={navLabels[SETTINGS_SECTIONS.findIndex((section) => section.id === id)]} pending={vim.pending} />
+                        : undefined}
                       onClick={() => setActiveTab(id)}
                     >
                       {label}
@@ -1967,7 +2010,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
 
           {/* Content */}
           {/* relative: VimFormLabels draws the labels inside it. */}
-          <div ref={setContentEl} className="relative flex-1 min-h-0 overflow-y-auto px-6 py-5">
+          <div ref={setContentEl} onMouseDownCapture={() => setZone('content')} className="relative flex-1 min-h-0 overflow-y-auto px-6 py-5">
           {/* Every page starts with it; the number is the page's place in the navigation. */}
           <PageHeader
             number={String(SETTINGS_SECTIONS.findIndex((s) => s.id === activeTab) + 1).padStart(2, '0')}
@@ -3984,9 +4027,10 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
         {vimNav && vim.mode && (
           <SettingsHintBar
             form={form}
-            keymap={settingsVimKeymap}
+            keymap={inNav ? navVimKeymap : settingsVimKeymap}
+            inNav={inNav}
             mode={vim.mode}
-            firstLabel={hints.labels[0]}
+            firstLabel={inNav ? navLabels[0] : hints.labels[0]}
             closeWarning={closeWarning}
             filterShown={filterShown}
           />
@@ -3995,10 +4039,17 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
           <KeysHelp
             fixed
             columns={2}
-            rows={[
-              ...settingsCommandsInOrder().map((command) => ({ keys: vimKeyCapsAll(settingsVimKeymap, command).join('  '), what: settingsCommandLabel(command) })),
-              ...(hints.labels[0] ? [{ keys: `${hints.labels[0]}…`, what: 'Go to a setting by its label' }] : []),
-            ]}
+            rows={inNav
+              ? [
+                ...settingsNavCommandsInOrder().map((command) => ({ keys: vimKeyCapsAll(navVimKeymap, command).join('  '), what: settingsCommandLabel(command) })),
+                ...(navLabels[0] ? [{ keys: navLabels.join(' '), what: 'Into a section by its letter' }] : []),
+                { keys: 'Esc', what: 'Close' },
+              ]
+              : [
+                ...settingsCommandsInOrder().map((command) => ({ keys: vimKeyCapsAll(settingsVimKeymap, command).join('  '), what: settingsCommandLabel(command) })),
+                ...(hints.labels[0] ? [{ keys: `${hints.labels[0]}…`, what: 'Go to a setting by its label' }] : []),
+                { keys: 'Esc', what: 'Back to the sections' },
+              ]}
             onClose={() => setShowAllKeys(false)}
           />
         )}
@@ -4090,9 +4141,11 @@ function AboutLink({ item, url, onOpen, children }: {
 /** Settings' hint bar in Vim mode, above the footer: the keys for where
  *  the cursor is, the filter's results, an open list, or what closing would
  *  throw away. All of Settings' keys are ?'s table (KeysHelp), not here. */
-function SettingsHintBar({ form, keymap, mode, firstLabel, closeWarning, filterShown }: {
+function SettingsHintBar({ form, keymap, inNav, mode, firstLabel, closeWarning, filterShown }: {
   form: VimFormController
   keymap: VimKeymap | null
+  /** The section list has the keys, not a section. */
+  inNav: boolean
   mode: VimMode
   /** The first control's label, as an example of them. */
   firstLabel?: string
@@ -4104,8 +4157,8 @@ function SettingsHintBar({ form, keymap, mode, firstLabel, closeWarning, filterS
   const bar = (children: React.ReactNode) => <HintBar wrap className="min-h-10">{children}</HintBar>
 
   // INSERT: Ctrl+C leaves the field; Esc steps back out from it as from
-  // COMMAND — the filter's results, else closing, which asks first with
-  // unsaved changes (a field taking the keys took an earlier warning down).
+  // COMMAND — the filter's results, else back to the section list, else
+  // closing, which asks first with unsaved changes.
   if (mode === 'insert') {
     return bar(
       <>
@@ -4116,7 +4169,7 @@ function SettingsHintBar({ form, keymap, mode, firstLabel, closeWarning, filterS
           </>
         )}
         <Hint label="Command mode" keys={[LEAVE_INSERT_CAP]} />
-        <Hint label={filterShown ? 'Clear' : 'Close'} keys={['Esc']} />
+        <Hint label={filterShown ? 'Clear' : inNav ? 'Close' : 'Sections'} keys={['Esc']} />
       </>,
     )
   }
@@ -4148,15 +4201,29 @@ function SettingsHintBar({ form, keymap, mode, firstLabel, closeWarning, filterS
       </>,
     )
   }
+  if (inNav) {
+    return bar(
+      <>
+        <Hint label="Section" keys={caps('section-next', 'section-prev')} />
+        <Hint label="Into it" keys={caps('section-open')} />
+        {firstLabel && <Hint label="Go to" keys={[firstLabel]} />}
+        <Hint label="Find" keys={caps('filter')} />
+        <Hint label="Save" keys={caps('save')} />
+        <Hint label="Close" keys={['Esc']} />
+        <Hint label="Keys" keys={caps('help')} />
+      </>,
+    )
+  }
   return bar(
     <>
+      <Hint label="Scroll" keys={caps('scroll-down', 'scroll-up')} />
       <Hint label="Navigate" keys={caps('cursor-down', 'cursor-up')} />
       <Hint label="Section" keys={caps('section-next', 'section-prev')} />
       <VimFormCursorHints form={form} keymap={keymap} rowHints={PASSWORD_ROW_HINTS} />
       {firstLabel && <Hint label="Go to" keys={[`${firstLabel}…`]} />}
       <Hint label="Find" keys={caps('filter')} />
       <Hint label="Save" keys={caps('save')} />
-      <Hint label="Close" keys={['Esc']} />
+      <Hint label="Sections" keys={['Esc']} />
       <Hint label="Keys" keys={caps('help')} />
     </>,
   )
