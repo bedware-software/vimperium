@@ -1180,6 +1180,14 @@ function installShortcutInterceptor(source: Electron.WebContents, targetWindow: 
       if (!targetWindow.isDestroyed()) targetWindow.webContents.send('shortcut', 'command-mode')
       return
     }
+    // Ctrl+Tab / Ctrl+Shift+Tab — the next and the previous tab, as in
+    // every browser, from the page or the chrome, in any mode. Vim's keymap
+    // takes Ctrl only with a letter or a digit, so this one is caught here.
+    if (input.control && !input.meta && !input.alt && input.code === 'Tab') {
+      event.preventDefault()
+      if (!targetWindow.isDestroyed()) targetWindow.webContents.send('shortcut', input.shift ? 'prev-tab' : 'next-tab')
+      return
+    }
     // Extension shortcuts (manifest `commands`, Settings → Extensions).
     if (runMatchingExtensionCommand(input, targetWindow)) event.preventDefault()
   })
