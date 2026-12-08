@@ -1,5 +1,5 @@
 // Vim mode's default keymap — the plain-text config edited in Settings →
-// Keyboard Shortcuts (parsed by renderer lib/vim-keymap.ts) — and the
+// Vim mode (parsed by renderer lib/vim-keymap.ts) — and the
 // migration that carries a keymap saved under older defaults forward. Shared
 // so main can migrate the saved setting before any window reads it.
 

@@ -40,14 +40,14 @@ export interface KeysPageProps {
   vimMode?: VimMode | null
 }
 
-/** In COMMAND: Settings → Keyboard Shortcuts. The page's own key, as c is
+/** In COMMAND: Settings → Vim mode, where the keymap is. The page's own key, as c is
  *  the lists' (ColumnsSwitch.tsx) — no line of the keymap. */
 const SETTINGS_KEY = 's'
 const SETTINGS_KEYS = [SETTINGS_KEY] as const
 
-/** Settings, on Keyboard Shortcuts (App.tsx listens). */
+/** Settings, on Vim mode (App.tsx listens). */
 function openKeySettings(): void {
-  window.dispatchEvent(new CustomEvent('vimperium-open-settings', { detail: 'shortcuts' }))
+  window.dispatchEvent(new CustomEvent('vimperium-open-settings', { detail: 'vim' }))
 }
 
 /** A line of j/k, as a web page's (VIM_SCROLL_STEP in the preload). */
@@ -210,7 +210,7 @@ export function KeysPage({ keymap, vimPending, vimMode = null }: KeysPageProps) 
   // the filter.
   usePageKeys({
     // Esc closes the page: where you were shows again. s is Settings'
-    // Keyboard Shortcuts, where the keys are edited.
+    // Vim mode, where the keys are edited.
     intercept: (e) => {
       if (isEscapeKey(e)) return closePage('keys')
       if (e.metaKey || e.ctrlKey || e.altKey || keyTokenFromEvent(e) !== SETTINGS_KEY) return false
@@ -297,7 +297,7 @@ export function KeysPage({ keymap, vimPending, vimMode = null }: KeysPageProps) 
             <span className="ml-auto hidden truncate text-xs text-muted-foreground sm:block">
               Esc or ? closes ·{' '}
               <LinkButton tabIndex={-1} onClick={openKeySettings} className="align-bottom">
-                Settings → Keyboard Shortcuts edits them
+                Settings → Vim mode edits them
               </LinkButton>
               {vimMode === 'command' && <Kbd className="ml-1.5 font-mono">{SETTINGS_KEY}</Kbd>}
             </span>

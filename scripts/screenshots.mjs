@@ -246,7 +246,7 @@ await frame('popup-address-editor', {}, inPopup(['e']))
 await frame('popup-dark-pages', {}, inPopup(['o', 'Shift+D'], 'b', 'h', 'h', 'm', 'Shift+L'))
 await frame('popup-dark-pages-all', {}, inPopup(['o', 'Shift+D'], 'Tab'))
 // Settings: a frame a page, in the navigation's order (J steps on to the next).
-const SETTINGS_PAGES = ['general', 'search', 'appearance', 'dark-pages', 'passwords', 'network', 'enterprise', 'shortcuts', 'extensions', 'permissions', 'sync', 'about']
+const SETTINGS_PAGES = ['general', 'search', 'appearance', 'dark-pages', 'passwords', 'network', 'enterprise', 'vim', 'shortcuts', 'extensions', 'permissions', 'sync', 'about']
 const settingsPage = (name) => inPopup([','], ...Array(SETTINGS_PAGES.indexOf(name)).fill('Shift+J'))
 for (const name of SETTINGS_PAGES) await frame(`popup-settings-${name}`, {}, settingsPage(name))
 for (const name of ['general', 'appearance']) await frame(`popup-settings-${name}-light`, { theme: 'light' }, settingsPage(name))

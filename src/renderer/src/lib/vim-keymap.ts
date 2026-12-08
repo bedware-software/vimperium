@@ -1,5 +1,5 @@
-// Vim mode's keymap: the plain-text config edited in Settings → Keyboard
-// Shortcuts (the default lives in src/shared/vim-default-keymap.ts), its
+// Vim mode's keymap: the plain-text config edited in Settings → Vim mode
+// (the default lives in src/shared/vim-default-keymap.ts), its
 // parser, and the descriptions its help (?) shows.
 //
 // One binding per line: `<command> <keys> [<keys>…]`. A command with no keys

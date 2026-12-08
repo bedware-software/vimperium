@@ -1,6 +1,6 @@
 import { Badge, Button, ChoiceCards, Hint, HintBar, HotkeyButton, LinkButton, OverrideNote, ListRow, Nav, NavItem, Panel, PanelRow, Segmented, Switch, Textarea, InputField as TextField, IconButton, Slider, PageHeader, SectionTitle } from '@bedware/ui'
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { X, RotateCcw, Sun, Moon, Monitor, AlertTriangle, Trash2, Download, Bell, CheckCircle2, Loader2, Puzzle, ExternalLink, Plus, Globe, Pin, PinOff, SlidersHorizontal, Palette, Keyboard, Info, Compass, ShieldCheck, Cloud, FolderOpen, RefreshCw, Wifi, Building2, KeyRound, Search, FileUp, FileDown, Pencil, Copy, Check, Eye, EyeOff, ChevronDown, ChevronRight, UserRound, FingerprintPattern } from 'lucide-react'
+import { X, RotateCcw, Sun, Moon, Monitor, AlertTriangle, Trash2, Download, Bell, CheckCircle2, Loader2, Puzzle, ExternalLink, Plus, Globe, Pin, PinOff, SlidersHorizontal, Palette, Keyboard, Info, Compass, ShieldCheck, Cloud, FolderOpen, RefreshCw, Wifi, Building2, SquareTerminal, KeyRound, Search, FileUp, FileDown, Pencil, Copy, Check, Eye, EyeOff, ChevronDown, ChevronRight, UserRound, FingerprintPattern } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { CloudSyncInfo, SyncCategory, SavedCredentialInfo, PasswordEntryInfo, PasskeyInfo, PasswordImportResult, EdgePasswordSourceInfo, EdgePasswordImportResult, OtherBrowser } from '../App'
 import { DetachedWindow } from './DetachedWindow'
@@ -26,6 +26,8 @@ import { cn } from '../lib/utils'
 import { InputField } from './InputField'
 import { KeysHelp, LEAVE_INSERT_CAP, vimKeyCaps, vimKeyCapsAll } from './KeyHints'
 import { VimFormCursorHints, VimFormLabels, VimSelect, type VimFormRowHint } from '@bedware/ui/vim-form'
+import { ShortcutSearch, type ExtensionShortcut } from './ShortcutSearch'
+import type { ExternalEditor } from '../../../shared/external-editor'
 import { DEFAULT_SEARCH_FIELDS, SEARCH_FIELD_KINDS, SEARCH_FIELD_OPTIONS, normalizeSearchFields, type SearchFields } from '../../../shared/search-fields'
 import { ACTION_LABELS } from '../lib/action-labels'
 import { SEARCH_ENGINES } from '../../../shared/search-engines'
@@ -361,6 +363,7 @@ const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   passwords: KeyRound,
   network: Wifi,
   enterprise: Building2,
+  vim: SquareTerminal,
   shortcuts: Keyboard,
   extensions: Puzzle,
   permissions: ShieldCheck,
@@ -370,6 +373,9 @@ const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
 
 /** The search engine segment's Custom choice (an address of one's own). */
 const CUSTOM_ENGINE = '\u0000custom'
+
+/** The keymap's file in main/external-editor.ts. */
+const KEYMAP_EDITOR_KEY = 'vim-keymap'
 
 /** Order + labels for the Cloud Sync category checkboxes. */
 const SYNC_CATEGORY_LABELS: { id: SyncCategory; label: string; hint: string }[] = [
@@ -381,6 +387,45 @@ const SYNC_CATEGORY_LABELS: { id: SyncCategory; label: string; hint: string }[] 
   { id: 'extensions', label: 'Extensions', hint: 'Installed extensions (re-downloaded per device)' },
   { id: 'darkPages', label: 'Dark pages', hint: 'On / off, style, comfort and per-site rules' },
 ]
+
+/** Under the keymap's buttons: the editor it opens in, or the choice of one. */
+function ExternalEditorLine({ editor, choosing, watching, error, onChoose, onChange }: {
+  editor: ExternalEditor | null
+  choosing: boolean
+  watching: boolean
+  error: string | null
+  onChoose: (choice: 'system' | 'pick' | 'cancel') => void
+  onChange: () => void
+}) {
+  if (choosing) {
+    return (
+      <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-2 text-xs">
+        <span className="text-muted-foreground">Open the keymap in</span>
+        <Button variant="secondary" data-vim-item="vim:editor-system" onClick={() => onChoose('system')}>
+          The system&apos;s default editor
+        </Button>
+        <Button variant="secondary" data-vim-item="vim:editor-pick" onClick={() => onChoose('pick')}>
+          <FolderOpen size={12} />
+          A program…
+        </Button>
+        <Button variant="ghost" data-vim-item="vim:editor-cancel" onClick={() => onChoose('cancel')}>Cancel</Button>
+      </div>
+    )
+  }
+  if (!editor && !error) return null
+  const name = !editor ? '' : editor.kind === 'system' ? "the system's default editor" : editor.path.split(/[\\/]/).pop()
+  return (
+    <p className="mb-2 text-[11px] text-muted-foreground">
+      {editor && <>
+        Opens in <span className="text-foreground" title={editor.kind === 'program' ? editor.path : undefined}>{name}</span>
+        {watching && ' — each save there comes back here; Save keeps it'}
+        {' · '}
+        <LinkButton data-vim-item="vim:editor-change" onClick={onChange}>Change</LinkButton>
+      </>}
+      {error && <span className="block text-destructive">Couldn&apos;t open it: {error}</span>}
+    </p>
+  )
+}
 
 function syncStatusLabel(info: CloudSyncInfo | null): string {
   if (!info || !info.enabled) return 'Off'
@@ -497,14 +542,15 @@ function normalizeKnownKeybindings(
 
 /** What each page is about: its header's second line. */
 const PAGE_DESCRIPTIONS: Record<SettingsSection, string> = {
-  general: 'What a new tab opens and where the keyboard goes, the search engine and bangs, the default browser, and wiping everything.',
+  general: 'What a new tab opens, the search engine and bangs, the default browser, and wiping everything.',
   search: 'Which fields Search Everything and the Downloads page look through.',
-  appearance: 'The theme and its background, how Vim\'s mode is shown, and whether the interface moves.',
+  appearance: 'The theme and its background, and whether the interface moves.',
   darkPages: 'Vimperium\'s own dark mode for web pages — done by Chromium as the page paints, so it\'s instant on every page, its frames included, and never slows a page down. Changes apply right away.',
   passwords: 'Fill website sign-ins and offer to save changes. Passwords are encrypted with Windows DPAPI or macOS Keychain and stay on this device.',
   network: 'How Vimperium reaches the internet: the proxy and DNS-over-HTTPS.',
   enterprise: 'Single sign-on for corporate sites, and the sign-ins saved for them.',
-  shortcuts: 'Vim\'s keys: every binding as a line of text, and whether the Sidebar hides while you type.',
+  vim: 'COMMAND and INSERT: where the keyboard goes, how the mode is shown, and the keymap — every binding as a line of text.',
+  shortcuts: 'Every command and the keys it\'s on, found by what it does or by a key.',
   extensions: 'Install Chrome extensions from the Chrome Web Store or Edge Add-ons, and manage the ones installed.',
   permissions: 'What sites may use — camera, microphone, location and the rest — by default and site by site.',
   sync: 'Sync your data across devices through a folder that OneDrive, Dropbox, Google Drive or iCloud Drive already keeps in the cloud. No account needed — Vimperium just reads and writes JSON files directly in the folder you pick.',
@@ -1377,6 +1423,64 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
 
   const vimKeymapErrors = useMemo(() => parseVimKeymap(vimKeymapText).errors, [vimKeymapText])
 
+  // ── The keymap in an outside editor (main/external-editor.ts) ──
+  const [externalEditor, setExternalEditor] = useState<ExternalEditor | null>(null)
+  const [choosingEditor, setChoosingEditor] = useState(false)
+  /** The keymap is open outside: its saves land in the field. */
+  const [keymapExternal, setKeymapExternal] = useState(false)
+  const [externalEditorError, setExternalEditorError] = useState<string | null>(null)
+  /** The button was pressed before an editor was chosen: choosing one opens it. */
+  const openAfterChoiceRef = useRef(false)
+  const keymapTextRef = useRef(vimKeymapText)
+  keymapTextRef.current = vimKeymapText
+
+  useEffect(() => {
+    if (!open) return
+    window.electronAPI.externalEditorGet?.().then(setExternalEditor).catch(() => {})
+    const off = window.electronAPI.onExternalEditorChanged?.((key, text) => {
+      if (key === KEYMAP_EDITOR_KEY) setVimKeymapText(text)
+    })
+    return () => {
+      off?.()
+      window.electronAPI.externalEditorClose?.(KEYMAP_EDITOR_KEY)
+      setKeymapExternal(false)
+      setChoosingEditor(false)
+      setExternalEditorError(null)
+    }
+  }, [open])
+
+  const openKeymapExternally = useCallback(async (): Promise<void> => {
+    setExternalEditorError(null)
+    const result = await window.electronAPI.externalEditorOpen(KEYMAP_EDITOR_KEY, keymapTextRef.current)
+    if (result.needsEditor) {
+      openAfterChoiceRef.current = true
+      setChoosingEditor(true)
+      return
+    }
+    if (result.error) setExternalEditorError(result.error)
+    else setKeymapExternal(true)
+  }, [])
+
+  const chooseExternalEditor = useCallback(async (choice: 'system' | 'pick' | 'cancel'): Promise<void> => {
+    if (choice === 'cancel') {
+      openAfterChoiceRef.current = false
+      setChoosingEditor(false)
+      return
+    }
+    const editor = await window.electronAPI.externalEditorSet(choice)
+    if (!editor) return
+    setExternalEditor(editor)
+    setChoosingEditor(false)
+    if (openAfterChoiceRef.current) {
+      openAfterChoiceRef.current = false
+      await openKeymapExternally()
+    }
+  }, [openKeymapExternally])
+
+  const extensionShortcuts = useMemo((): ExtensionShortcut[] => extensions.flatMap((ext) =>
+    (extCommands[ext.id] ?? []).map((c) => ({ extension: ext.name, description: c.description || c.name, shortcut: c.shortcut }))),
+  [extensions, extCommands])
+
   /** ↑ / ↓ step between saved passwords, from wherever focus sits in an entry. */
   const handlePasswordListKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -1917,86 +2021,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                     />
                   </div>
                 )}
-              </div>
-
-              <div>
-                <SectionTitle title="Vim mode indicator" description="How the mode's label — COMMAND, INSERT — looks at the end of a field." />
-                <ChoiceCards
-                  label="Vim mode indicator"
-                  data-vim-item="appearance:vim-indicator"
-                  value={vimIndicator}
-                  onChange={(id) => { setVimIndicator(id); previewAppearance({ vimIndicator: id }) }}
-                  options={VIM_INDICATORS.map((v) => ({
-                    value: v.id,
-                    title: v.label,
-                    hint: v.hint,
-                    preview: (
-                      <span className="flex gap-1.5">
-                        <VimModeBadge mode="command" indicator={v.id} />
-                        <VimModeBadge mode="insert" indicator={v.id} />
-                      </span>
-                    ),
-                  }))}
-                />
-              </div>
-
-              <div>
-                <SectionTitle title="Vim mode edge" description={<>
-                  A yellow ring round the address bar while it types (INSERT), fading as the mode
-                  changes. In COMMAND the bar is a plain field.
-                </>} />
-                <ChoiceCards
-                  label="Vim mode edge"
-                  data-vim-item="appearance:vim-edge"
-                  value={vimEdge}
-                  onChange={(id) => { setVimEdge(id); previewAppearance({ vimEdge: id }) }}
-                  options={VIM_EDGES.map((v) => ({
-                    value: v.id,
-                    title: v.label,
-                    hint: v.hint,
-                    preview: (
-                      <span className="flex flex-col gap-3 pt-1">
-                        {(['command', 'insert'] as const).map((mode) => (
-                          <span key={mode} className="field relative flex items-center justify-end h-6 rounded-md pr-1">
-                            <VimModeBadge mode={mode} />
-                            <ModeEdge mode={mode} edge={v.id} />
-                          </span>
-                        ))}
-                      </span>
-                    ),
-                  }))}
-                />
-                <label className="mt-3 flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                  <Switch
-                    label="Vim mode edge on every field"
-                    data-vim-item="appearance:vim-edge-everywhere"
-                    checked={vimEdgeEverywhere}
-                    disabled={vimEdge === 'off'}
-                    onChange={(on) => { setVimEdgeEverywhere(on); previewAppearance({ vimEdgeEverywhere: on }) }}
-                  />
-                  On every field that shows the mode too — Search Everything, the Command Palette,
-                  Find, the address editor
-                </label>
-                <label
-                  className={`mt-3 flex items-center gap-3 ${vimEdge === 'off' ? 'opacity-50' : ''}`}
-                  title="How often the glint passes: the smaller, the more often. Double-click to reset."
-                >
-                  <span className="shrink-0 w-28 text-xs text-muted-foreground">Pace</span>
-                  <Slider
-                    data-vim-item="appearance:vim-edge-speed"
-                    label="Pace"
-                    boxClassName="min-w-0 flex-1"
-                    min={VIM_EDGE_SPEED.min}
-                    max={VIM_EDGE_SPEED.max}
-                    step={VIM_EDGE_SPEED.step}
-                    value={vimEdgeSpeed}
-                    mark={VIM_EDGE_SPEED.default}
-                    disabled={vimEdge === 'off'}
-                    onChange={(v) => { setVimEdgeSpeed(v); previewAppearance({ vimEdgeSpeed: v }) }}
-                    onDoubleClick={() => { setVimEdgeSpeed(VIM_EDGE_SPEED.default); previewAppearance({ vimEdgeSpeed: VIM_EDGE_SPEED.default }) }}
-                  />
-                  <span className="shrink-0 w-10 text-right text-xs tabular-nums text-foreground">{vimEdgeSpeed} s</span>
-                </label>
               </div>
 
               {/* Whether the edge's light and the mark's glitch move. */}
@@ -2695,51 +2719,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                 </p>
               </div>
 
-              <div>
-                <SectionTitle title="A Page Focusing Its Own Field" />
-                <Segmented
-                  label="A Page Focusing Its Own Field"
-                  data-vim-item="general:page-focus"
-                  value={pageFocus}
-                  onChange={setPageFocus}
-                  options={[
-                    { value: 'ignore', label: 'Stay in COMMAND', title: "The page's field lets go: your keys stay Vim's until you click a field, pick one (gi) or press i." },
-                    { value: 'take', label: 'Type there (INSERT)', title: 'The field takes the keyboard, as in other browsers: what you type goes to the site.' },
-                  ]}
-                />
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  Some sites put the cursor in a field of theirs without being asked — a search box as the page loads. This is what happens then. A field you click, Tab to or pick yourself is always INSERT.
-                </p>
-              </div>
-
-              {/* The address editor (e): the mode it opens in. The address
-                  bar (E) is the address in place. */}
-              <div>
-                <SectionTitle title="Address Editor Opens In" />
-                <div className="flex flex-col gap-2">
-                  {([
-                    ['The address editor (e)', 'general:url-editor-edit', urlEditorEditMode, setUrlEditorEditMode],
-                  ] as const).map(([label, item, value, onChange]) => (
-                    <div key={item} className="flex items-center gap-3">
-                      <span className="w-44 shrink-0 text-xs text-muted-foreground">{label}</span>
-                      <Segmented
-                        label={`Address editor: ${label}`}
-                        data-vim-item={item}
-                        value={value}
-                        onChange={onChange}
-                        options={[
-                          { value: 'insert', label: 'INSERT', title: 'Typing in the box, the address selected (or the box empty, on a new tab).' },
-                          { value: 'command', label: 'COMMAND', title: "The address's blocks and their keys: c, d, y, p and the rest; i types." },
-                        ]}
-                      />
-                    </div>
-                  ))}
-                </div>
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  Every edit of the address happens in the address editor. These pick the mode it starts in.
-                </p>
-              </div>
-
               {/* Search engine */}
               <div>
                 <SectionTitle title="Default Search Engine" />
@@ -3403,10 +3382,8 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
             </div>
           )}
 
-          {activeTab === 'shortcuts' && (
-            <div>
-              {/* Vim is Vimperium's only mode: no switch, and no regular
-                  shortcuts to record — the keymap below is all the keys. */}
+          {activeTab === 'vim' && (
+            <div className="space-y-8">
               <div>
                 <SectionTitle title="Vim Mode" description={<>
                   Vimperium runs on two modes, shown in the address bar. COMMAND: plain keys drive the
@@ -3422,7 +3399,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                 </>} />
               </div>
 
-              <div className="mt-4 flex items-start justify-between gap-4">
+              <div className="flex items-start justify-between gap-4">
                 <div>
                   <div className="text-sm text-foreground">Hide the Sidebar in INSERT</div>
                   <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
@@ -3432,34 +3409,177 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                 <Switch
                   size="md"
                   label="Hide the Sidebar in INSERT"
-                  data-vim-item="shortcuts:hide-sidebar-insert"
+                  data-vim-item="vim:hide-sidebar-insert"
                   checked={hideSidebarInInsert}
                   onChange={setHideSidebarInInsert}
                   className="mt-1"
                 />
               </div>
 
-              <div className="mt-4">
+              <div>
+                <SectionTitle title="A Page Focusing Its Own Field" />
+                <Segmented
+                  label="A Page Focusing Its Own Field"
+                  data-vim-item="vim:page-focus"
+                  value={pageFocus}
+                  onChange={setPageFocus}
+                  options={[
+                    { value: 'ignore', label: 'Stay in COMMAND', title: "The page's field lets go: your keys stay Vim's until you click a field, pick one (gi) or press i." },
+                    { value: 'take', label: 'Type there (INSERT)', title: 'The field takes the keyboard, as in other browsers: what you type goes to the site.' },
+                  ]}
+                />
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Some sites put the cursor in a field of theirs without being asked — a search box as the page loads. This is what happens then. A field you click, Tab to or pick yourself is always INSERT.
+                </p>
+              </div>
+
+              {/* The address editor (e): the mode it opens in. The address
+                  bar (E) is the address in place. */}
+              <div>
+                <SectionTitle title="Address Editor Opens In" />
+                <div className="flex flex-col gap-2">
+                  {([
+                    ['The address editor (e)', 'vim:url-editor-edit', urlEditorEditMode, setUrlEditorEditMode],
+                  ] as const).map(([label, item, value, onChange]) => (
+                    <div key={item} className="flex items-center gap-3">
+                      <span className="w-44 shrink-0 text-xs text-muted-foreground">{label}</span>
+                      <Segmented
+                        label={`Address editor: ${label}`}
+                        data-vim-item={item}
+                        value={value}
+                        onChange={onChange}
+                        options={[
+                          { value: 'insert', label: 'INSERT', title: 'Typing in the box, the address selected (or the box empty, on a new tab).' },
+                          { value: 'command', label: 'COMMAND', title: "The address's blocks and their keys: c, d, y, p and the rest; i types." },
+                        ]}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Every edit of the address happens in the address editor. These pick the mode it starts in.
+                </p>
+              </div>
+
+              <div>
+                <SectionTitle title="Vim mode indicator" description="How the mode's label — COMMAND, INSERT — looks at the end of a field." />
+                <ChoiceCards
+                  label="Vim mode indicator"
+                  data-vim-item="vim:indicator"
+                  value={vimIndicator}
+                  onChange={(id) => { setVimIndicator(id); previewAppearance({ vimIndicator: id }) }}
+                  options={VIM_INDICATORS.map((v) => ({
+                    value: v.id,
+                    title: v.label,
+                    hint: v.hint,
+                    preview: (
+                      <span className="flex gap-1.5">
+                        <VimModeBadge mode="command" indicator={v.id} />
+                        <VimModeBadge mode="insert" indicator={v.id} />
+                      </span>
+                    ),
+                  }))}
+                />
+              </div>
+
+              <div>
+                <SectionTitle title="Vim mode edge" description={<>
+                  A yellow ring round the address bar while it types (INSERT), fading as the mode
+                  changes. In COMMAND the bar is a plain field.
+                </>} />
+                <ChoiceCards
+                  label="Vim mode edge"
+                  data-vim-item="vim:edge"
+                  value={vimEdge}
+                  onChange={(id) => { setVimEdge(id); previewAppearance({ vimEdge: id }) }}
+                  options={VIM_EDGES.map((v) => ({
+                    value: v.id,
+                    title: v.label,
+                    hint: v.hint,
+                    preview: (
+                      <span className="flex flex-col gap-3 pt-1">
+                        {(['command', 'insert'] as const).map((mode) => (
+                          <span key={mode} className="field relative flex items-center justify-end h-6 rounded-md pr-1">
+                            <VimModeBadge mode={mode} />
+                            <ModeEdge mode={mode} edge={v.id} />
+                          </span>
+                        ))}
+                      </span>
+                    ),
+                  }))}
+                />
+                <label className="mt-3 flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                  <Switch
+                    label="Vim mode edge on every field"
+                    data-vim-item="vim:edge-everywhere"
+                    checked={vimEdgeEverywhere}
+                    disabled={vimEdge === 'off'}
+                    onChange={(on) => { setVimEdgeEverywhere(on); previewAppearance({ vimEdgeEverywhere: on }) }}
+                  />
+                  On every field that shows the mode too — Search Everything, the Command Palette,
+                  Find, the address editor
+                </label>
+                <label
+                  className={`mt-3 flex items-center gap-3 ${vimEdge === 'off' ? 'opacity-50' : ''}`}
+                  title="How often the glint passes: the smaller, the more often. Double-click to reset."
+                >
+                  <span className="shrink-0 w-28 text-xs text-muted-foreground">Pace</span>
+                  <Slider
+                    data-vim-item="vim:edge-speed"
+                    label="Pace"
+                    boxClassName="min-w-0 flex-1"
+                    min={VIM_EDGE_SPEED.min}
+                    max={VIM_EDGE_SPEED.max}
+                    step={VIM_EDGE_SPEED.step}
+                    value={vimEdgeSpeed}
+                    mark={VIM_EDGE_SPEED.default}
+                    disabled={vimEdge === 'off'}
+                    onChange={(v) => { setVimEdgeSpeed(v); previewAppearance({ vimEdgeSpeed: v }) }}
+                    onDoubleClick={() => { setVimEdgeSpeed(VIM_EDGE_SPEED.default); previewAppearance({ vimEdgeSpeed: VIM_EDGE_SPEED.default }) }}
+                  />
+                  <span className="shrink-0 w-10 text-right text-xs tabular-nums text-foreground">{vimEdgeSpeed} s</span>
+                </label>
+              </div>
+
+              <div>
+                <SectionTitle title="Keymap" />
                 <div className="flex items-center justify-between gap-4 mb-2">
                   <p className="text-sm text-muted-foreground">
                     One <code className="font-mono text-xs">command keys…</code> per line;
                     the <code className="font-mono text-xs">search-</code>,{' '}
                     <code className="font-mono text-xs">find-</code> and <code className="font-mono text-xs">url-</code> prefixes say where a command works.
                   </p>
-                  <Button variant="ghost"
-                    data-vim-item="shortcuts:vim-reset"
-                    onClick={() => setVimKeymapText(DEFAULT_VIM_KEYMAP)}
-                    disabled={vimKeymapText === DEFAULT_VIM_KEYMAP}
-                    className="shrink-0"
-                  >
-                    <RotateCcw size={12} />
-                    Reset to Defaults
-                  </Button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button variant="ghost"
+                      data-vim-item="vim:keymap-external"
+                      onClick={() => { void openKeymapExternally() }}
+                      title="Opens the keymap in your editor; every save there comes back here"
+                    >
+                      <ExternalLink size={12} />
+                      Open in Editor
+                    </Button>
+                    <Button variant="ghost"
+                      data-vim-item="vim:keymap-reset"
+                      onClick={() => setVimKeymapText(DEFAULT_VIM_KEYMAP)}
+                      disabled={vimKeymapText === DEFAULT_VIM_KEYMAP}
+                    >
+                      <RotateCcw size={12} />
+                      Reset to Defaults
+                    </Button>
+                  </div>
                 </div>
+                <ExternalEditorLine
+                  editor={externalEditor}
+                  choosing={choosingEditor}
+                  watching={keymapExternal}
+                  error={externalEditorError}
+                  onChoose={(choice) => { void chooseExternalEditor(choice) }}
+                  onChange={() => setChoosingEditor(true)}
+                />
                 <Textarea
                   mono
                   autoGrow={false}
-                  data-vim-item="shortcuts:vim-keymap"
+                  data-vim-item="vim:keymap"
                   value={vimKeymapText}
                   onChange={(event) => setVimKeymapText(event.target.value)}
                   spellCheck={false}
@@ -3478,6 +3598,19 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {activeTab === 'shortcuts' && (
+            <div>
+              <p className="mb-4 text-sm text-muted-foreground">
+                The keys come from Vim mode&apos;s keymap —{' '}
+                <LinkButton onClick={() => setActiveTab('vim')}>Settings → Vim mode</LinkButton> changes them.
+              </p>
+              <ShortcutSearch
+                keymapText={vimKeymapText}
+                extensions={extensionShortcuts}
+              />
             </div>
           )}
 

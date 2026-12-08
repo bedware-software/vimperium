@@ -290,6 +290,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.send('tab:stop-find-in-page', tabId, action)
   },
 
+  // A text in an outside editor (main/external-editor.ts).
+  externalEditorGet: (): Promise<unknown> => ipcRenderer.invoke('external-editor:get'),
+  externalEditorSet: (choice: 'system' | 'pick'): Promise<unknown> => ipcRenderer.invoke('external-editor:set', choice),
+  externalEditorOpen: (key: string, text: string): Promise<unknown> => ipcRenderer.invoke('external-editor:open', key, text),
+  externalEditorClose: (key: string): void => { ipcRenderer.send('external-editor:close', key) },
+  onExternalEditorChanged: (callback: (key: string, text: string) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, key: string, text: string) => callback(key, text)
+    ipcRenderer.on('external-editor:changed', handler)
+    return () => { ipcRenderer.removeListener('external-editor:changed', handler) }
+  },
+
   // Extensions
   listExtensions: (): Promise<unknown[]> => ipcRenderer.invoke('extensions:list'),
   installExtension: (idOrUrl: string): Promise<unknown> => ipcRenderer.invoke('extensions:install', idOrUrl),

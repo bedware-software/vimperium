@@ -92,6 +92,7 @@ import { registerSiteDataIpc } from './site-data'
 import { registerHistoryIpc, exportEntries, replaceEntries } from './history'
 import { registerOmniboxSuggestIpc } from './omnibox-suggest'
 import { registerBangsIpc } from './bangs-store'
+import { registerExternalEditorIpc } from './external-editor'
 import { registerOmniboxPopupIpc } from './omnibox-popup'
 import { registerBookshelfIpc, exportShelves, importShelves } from './bookshelf'
 
@@ -1535,6 +1536,7 @@ function alive(p) {
   registerHistoryIpc()
   registerOmniboxSuggestIpc()
   registerBangsIpc()
+  registerExternalEditorIpc()
   registerOmniboxPopupIpc({ modalPopupOf })
   registerBookshelfIpc()
   registerDarkPagesIpc()

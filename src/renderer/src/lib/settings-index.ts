@@ -9,7 +9,7 @@ import { PERMISSION_KINDS, PERMISSION_LABEL } from './permissions'
 
 export type SettingsSection =
   | 'general' | 'search' | 'appearance' | 'darkPages' | 'passwords' | 'network' | 'enterprise'
-  | 'shortcuts' | 'extensions' | 'permissions' | 'sync' | 'about'
+  | 'vim' | 'shortcuts' | 'extensions' | 'permissions' | 'sync' | 'about'
 
 /** The sections in the order Settings lists them — About last, at the
  *  bottom. J / K go through them in this order. */
@@ -21,6 +21,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: stri
   { id: 'passwords', label: 'Passwords' },
   { id: 'network', label: 'Network' },
   { id: 'enterprise', label: 'Enterprise' },
+  { id: 'vim', label: 'Vim mode' },
   { id: 'shortcuts', label: 'Keyboard Shortcuts' },
   { id: 'extensions', label: 'Extensions' },
   { id: 'permissions', label: 'Site permissions' },
@@ -54,8 +55,6 @@ const STATIC: SettingsIndexEntry[] = [
   // General
   { section: 'general', item: 'general:default-url', title: 'Default New Tab URL', keywords: 'new tab page home start blank' },
   { section: 'general', item: 'general:new-tab-focus', title: 'Focus on New Tab', keywords: 'site url bar address keyboard' },
-  { section: 'general', item: 'general:page-focus', title: 'A Page Focusing Its Own Field', keywords: 'autofocus steal focus keyboard insert command site search box' },
-  { section: 'general', item: 'general:url-editor-edit', title: 'Address editor (e): the mode it opens in', keywords: 'url bar edit insert command mode e' },
   { section: 'general', item: 'general:search-engine', title: 'Default Search Engine', keywords: 'google yandex duckduckgo bing unduck' },
   { section: 'general', item: 'general:custom-engine', title: 'Custom search engine', keywords: 'url template %s', fallback: 'general:search-engine' },
   { section: 'general', item: 'general:suggestions', title: 'Show search suggestions', keywords: 'address bar autocomplete' },
@@ -71,10 +70,6 @@ const STATIC: SettingsIndexEntry[] = [
   { section: 'appearance', item: 'appearance:theme', title: 'Theme', keywords: 'dark light system colours' },
   { section: 'appearance', item: 'appearance:light-variant', title: 'Light background', keywords: 'theme white paper soft steel stone variant brightness', fallback: 'appearance:theme' },
   { section: 'appearance', item: 'appearance:dark-variant', title: 'Dark variant', keywords: 'theme brightness soft', fallback: 'appearance:theme' },
-  { section: 'appearance', item: 'appearance:vim-indicator', title: 'Vim mode indicator', keywords: 'command insert label badge colour', fallback: 'appearance:theme' },
-  { section: 'appearance', item: 'appearance:vim-edge', title: 'Vim mode edge', keywords: 'address bar ring glint insert', fallback: 'appearance:theme' },
-  { section: 'appearance', item: 'appearance:vim-edge-everywhere', title: 'Vim mode edge on every field', keywords: 'search find palette', fallback: 'appearance:theme' },
-  { section: 'appearance', item: 'appearance:vim-edge-speed', title: 'Vim mode edge: pace', keywords: 'speed lap fast slow seconds glint', fallback: 'appearance:theme' },
   { section: 'appearance', item: 'appearance:motion', title: 'Motion', keywords: 'animation animations reduce reduced motion effects moving still glitch light system always never' },
   // Dark pages
   { section: 'darkPages', item: 'dark:mode', title: 'Dark pages', keywords: 'off on theme night mode' },
@@ -102,11 +97,18 @@ const STATIC: SettingsIndexEntry[] = [
   // Enterprise
   { section: 'enterprise', item: 'enterprise:sso', title: 'Integrated Windows Authentication (SSO)', keywords: 'ntlm kerberos allowlist hosts' },
   { section: 'enterprise', item: 'enterprise:clear-creds', title: 'Saved sign-ins', keywords: 'http auth credentials remember', fallback: 'enterprise:sso' },
-  // Keyboard Shortcuts — Vim's: it's the only mode, so there's no switch to
-  // land on and no list of regular shortcuts; the keymap takes Vim Mode's
-  // words.
-  { section: 'shortcuts', item: 'shortcuts:hide-sidebar-insert', title: 'Hide the Sidebar in INSERT', keywords: 'vim sidebar insert' },
-  { section: 'shortcuts', item: 'shortcuts:vim-keymap', title: 'Vim keymap', keywords: 'vim mode keys bindings shortcuts command insert vimium esc escape ctrl popup config' },
+  // Vim mode
+  { section: 'vim', item: 'vim:hide-sidebar-insert', title: 'Hide the Sidebar in INSERT', keywords: 'vim sidebar insert' },
+  { section: 'vim', item: 'vim:page-focus', title: 'A Page Focusing Its Own Field', keywords: 'autofocus steal focus keyboard insert command site search box' },
+  { section: 'vim', item: 'vim:url-editor-edit', title: 'Address editor (e): the mode it opens in', keywords: 'url bar edit insert command mode e' },
+  { section: 'vim', item: 'vim:indicator', title: 'Vim mode indicator', keywords: 'command insert label badge colour' },
+  { section: 'vim', item: 'vim:edge', title: 'Vim mode edge', keywords: 'address bar ring glint insert' },
+  { section: 'vim', item: 'vim:edge-everywhere', title: 'Vim mode edge on every field', keywords: 'search find palette', fallback: 'vim:edge' },
+  { section: 'vim', item: 'vim:edge-speed', title: 'Vim mode edge: pace', keywords: 'speed lap fast slow seconds glint', fallback: 'vim:edge' },
+  { section: 'vim', item: 'vim:keymap', title: 'Vim keymap', keywords: 'vim mode keys bindings shortcuts command insert vimium esc escape ctrl popup config' },
+  { section: 'vim', item: 'vim:keymap-external', title: 'Edit the keymap in an external editor', keywords: 'vim notepad code program open file editor' },
+  // Keyboard Shortcuts
+  { section: 'shortcuts', item: 'shortcuts:search', title: 'Find a shortcut', keywords: 'keys bindings search command list which key' },
   // Extensions
   { section: 'extensions', item: 'ext:install-input', title: 'Install an extension', keywords: 'chrome web store crx id' },
   { section: 'extensions', item: 'ext:store-chrome', title: 'Chrome Web Store', keywords: 'extensions store' },

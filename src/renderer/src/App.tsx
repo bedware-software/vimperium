@@ -50,6 +50,7 @@ import { applyMotion, normalizeMotion, type MotionChoice } from './lib/motion'
 import { usePublishWindowVimKeymap } from './lib/window-vim-keymap'
 import { darkPagesActions } from './lib/dark-pages'
 import type { PermissionKind, PermissionPolicy, PermissionGrant } from './lib/permissions'
+import type { ExternalEditor } from '../../shared/external-editor'
 
 interface Settings {
   proxy: {
@@ -331,6 +332,11 @@ declare global {
       passwordSaveController: () => Promise<{ extensionId: string; name: string; value: boolean | string } | null>
       onPrivacySettingsChanged: (callback: () => void) => () => void
       edgePasswordsDetect: () => Promise<EdgePasswordSourceInfo>
+      externalEditorGet: () => Promise<ExternalEditor | null>
+      externalEditorSet: (choice: 'system' | 'pick') => Promise<ExternalEditor | null>
+      externalEditorOpen: (key: string, text: string) => Promise<{ error?: string; needsEditor?: boolean }>
+      externalEditorClose: (key: string) => void
+      onExternalEditorChanged: (callback: (key: string, text: string) => void) => () => void
       edgePasswordsOpenExport: (profileId: string) => Promise<void>
       passwordsImportEdge: (partition: string) => Promise<{
         result: EdgePasswordImportResult
@@ -641,8 +647,7 @@ export default function App() {
   const [ready, setReady] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTabRequest, setSettingsTabRequest] = useState<SettingsTabRequest | null>(null)
-  // A page asking for Settings on one of its panes (the keys' help: Keyboard
-  // Shortcuts).
+  // A page asking for Settings on one of its panes (the keys' help: Vim mode).
   useEffect(() => {
     const onOpen = (e: Event): void => {
       const tab = (e as CustomEvent<SettingsTabRequest['tab']>).detail

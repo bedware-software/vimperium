@@ -700,7 +700,7 @@ function isTypingToken(token: string | null): boolean {
 }
 
 // ── Vim mode: COMMAND and INSERT in the page ──────────────────────────────
-// With Vim mode on (Settings → Keyboard Shortcuts) the window's renderer
+// With Vim mode on (Settings → Vim mode) the window's renderer
 // holds the mode (renderer lib/vim-mode.ts) and main passes it on to the
 // pages, with COMMAND's keys. In COMMAND mode this page runs the keys the way
 // Vimium did — the page's own (scrolling, picking a text field) here, the

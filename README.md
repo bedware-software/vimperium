@@ -66,11 +66,11 @@ COMMAND reads like vim: `j`/`k` scroll, `Ctrl+d`/`Ctrl+u` move half a page, `gg`
 
 ### Mode indicator
 
-The toolbar shows the mode in full, COMMAND or INSERT, in one of two looks (Quiet, Outline). In INSERT the address bar's underline turns yellow with a glint running along it, and so can the field of every popup; Settings → Appearance sets the look, the glint's pace, or turns it off.
+The toolbar shows the mode in full, COMMAND or INSERT, in one of two looks (Quiet, Outline). In INSERT the address bar's underline turns yellow with a glint running along it, and so can the field of every popup; Settings → Vim mode sets the look, the glint's pace, or turns it off.
 
 ### Keymap editor
 
-Every binding is a line of text in Settings → Keyboard Shortcuts: a command and its keys, sequences and Ctrl chords included. A saved keymap is carried over when the defaults change, keeping the keys its owner rebound. `?` opens the Keys page — every key, by section, with a filter.
+Every binding is a line of text in Settings → Vim mode: a command and its keys, sequences and Ctrl chords included. Open in Editor hands the text to your editor of choice, and each save there comes back to the field. A saved keymap is carried over when the defaults change, keeping the keys its owner rebound. Settings → Keyboard Shortcuts lists every command with its keys and finds one by what it does or by a key; `?` opens the Keys page — every key, by section, with a filter.
 
 ### Which-key hints
 
