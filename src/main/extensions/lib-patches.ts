@@ -5,9 +5,9 @@
 // No imports: the script loads this file through Node's type stripping.
 
 export const PRELOAD_PATCH_MARKER = '// __VIMPERIUM_PRELOAD_PATCH_V6__'
-export const LIB_PATCH_MARKER = '// __VIMPERIUM_LIB_PATCH_V1__'
+export const LIB_PATCH_MARKER = '// __VIMPERIUM_LIB_PATCH_V2__'
 const OLD_PRELOAD_MARKER = /^\/\/ __(VIMPERIUM|NEWBRO)_PRELOAD_PATCH_V[1-5]__\n/
-const OLD_LIB_MARKER = '// __NEWBRO_LIB_PATCH_V1__'
+const OLD_LIB_MARKER = /^\/\/ __(VIMPERIUM|NEWBRO)_LIB_PATCH_V1__\n/
 
 /** `changed: false` when the file is patched already; `drift` lists the edits whose text wasn't found. */
 export type PatchResult = { source: string; changed: boolean } | { drift: string[] }
@@ -195,17 +195,39 @@ export function patchPreloadSource(original: string): PatchResult {
   return { source: PRELOAD_PATCH_MARKER + '\n' + r4, changed: true }
 }
 
+// TabsAPI.query ignores currentWindow / lastFocusedWindow, so { active: true, currentWindow: true }
+// returned the active tab of every window. Bitwarden fills only if the first of them is the tab
+// the click came from, and silently didn't. From a worker both mean the last focused window.
+const OLD_QUERY_HEAD = `  query(event, info = {}) {
+    const isSet = (value) => typeof value !== "undefined";`
+const NEW_QUERY_HEAD = `  query(event, info = {}) {
+    const isSet = (value) => typeof value !== "undefined";
+    const inCurrent = info.currentWindow ?? info.lastFocusedWindow;
+    if (inCurrent === true && !isSet(info.windowId)) info = { ...info, windowId: _TabsAPI.WINDOW_ID_CURRENT };`
+const OLD_QUERY_TAIL = `    return filteredTabs;
+  }
+  reload(event, arg1, arg2) {`
+const NEW_QUERY_TAIL = `    if (inCurrent === false) return filteredTabs.filter((tab) => tab.windowId !== this.ctx.store.lastFocusedWindowId);
+    return filteredTabs;
+  }
+  reload(event, arg1, arg2) {`
+
 /** PermissionsAPI.request throws for a permission or origin the manifest doesn't declare, but
  *  patchManifest strips some from optional_permissions (Browsec's Health Check, Bitwarden's
- *  'privacy'). The store grants every request anyway, so the throws go. */
+ *  'privacy'). The store grants every request anyway, so the throws go. Plus TabsAPI.query above. */
 export function patchLibIndexSource(original: string): PatchResult {
   if (original.startsWith(LIB_PATCH_MARKER)) return { source: original, changed: false }
-  if (original.startsWith(OLD_LIB_MARKER + '\n')) {
-    return { source: LIB_PATCH_MARKER + original.slice(OLD_LIB_MARKER.length), changed: true }
-  }
-  const source = original
+  let source = original.replace(OLD_LIB_MARKER, '')
+  source = source
     .replace('throw new Error("Permissions request includes undeclared permission");', '/* permission allow-list disabled by Vimperium */')
     .replace('throw new Error("Permissions request includes undeclared origin");', '/* origin allow-list disabled by Vimperium */')
-  if (source === original) return { drift: ['PermissionsAPI.request throws'] }
+  const drift: string[] = []
+  if (!source.includes('/* permission allow-list disabled by Vimperium */')) drift.push('PermissionsAPI.request throws')
+  if (source.includes(OLD_QUERY_HEAD) && source.includes(OLD_QUERY_TAIL)) {
+    source = source.replace(OLD_QUERY_HEAD, NEW_QUERY_HEAD).replace(OLD_QUERY_TAIL, NEW_QUERY_TAIL)
+  } else {
+    drift.push('TabsAPI.query currentWindow')
+  }
+  if (drift.length > 0) return { drift }
   return { source: LIB_PATCH_MARKER + '\n' + source, changed: true }
 }

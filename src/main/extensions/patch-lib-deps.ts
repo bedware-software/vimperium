@@ -49,14 +49,14 @@ function patchPermissionsAPI(): void {
   }
   const result = patchLibIndexSource(source)
   if ('drift' in result) {
-    log.warn('extensions: lib-patch — neither throw site found', { path: libPath })
+    log.warn('extensions: lib-patch — text not found', { path: libPath, drift: result.drift })
     return
   }
   if (!result.changed) return
   source = result.source
   try {
     writeFileSync(libPath, source)
-    log.info('extensions: lib-patch applied (PermissionsAPI throws disabled)', { path: libPath })
+    log.info('extensions: lib-patch applied', { path: libPath })
   } catch (err) {
     log.warn('extensions: lib-patch cannot write index.js', { path: libPath, err: String(err) })
   }
