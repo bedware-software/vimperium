@@ -31,7 +31,7 @@ export function VimModeBadge({ mode, pending, size = 'sm', indicator }: Props) {
     >
       <span className="vim-mode" data-mode={mode} data-indicator={indicator ?? chosen} title={style.title}>{style.label}</span>
       {pending && (
-        <span className="absolute right-full mr-1.5 top-1/2 -translate-y-1/2 flex text-[11px] font-medium">
+        <span className="absolute right-full mr-1.5 top-1/2 -translate-y-1/2 flex whitespace-nowrap text-[11px] font-medium">
           <Kbd>{pending}</Kbd>
         </span>
       )}

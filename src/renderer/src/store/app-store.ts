@@ -511,6 +511,7 @@ export interface AppState {
   addProfile: (name: string) => Profile
   removeProfile: (id: string) => void
   renameProfile: (id: string, name: string) => void
+  setProfileColor: (id: string, color: string) => void
   setActiveProfile: (id: string) => void
 
   // Workspace actions
@@ -911,6 +912,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   renameProfile: (id, name) => set(produce((s: AppState) => {
     const p = s.profiles.find((p) => p.id === id)
     if (p) p.name = name
+  })),
+
+  setProfileColor: (id, color) => set(produce((s: AppState) => {
+    const p = s.profiles.find((p) => p.id === id)
+    if (p) p.color = color
   })),
 
   setActiveProfile: (id) => set(produce((s: AppState) => {

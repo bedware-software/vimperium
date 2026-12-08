@@ -3,7 +3,8 @@
 // focused button, which Enter presses (Cancel cancels). In Vim
 // mode the box has the two modes the other popups' boxes have: it opens
 // typing (INSERT); Ctrl+C goes to COMMAND, where i types again; Esc cancels
-// from either.
+// from either. With `colors` (a profile's) a swatch strip sits under the
+// box: a click picks, and in COMMAND h/l step through it.
 
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { DetachedWindow } from './DetachedWindow'
@@ -12,7 +13,7 @@ import { LEAVE_INSERT_CAP, vimKeyCaps } from './KeyHints'
 import { usePopupVimMode } from '../lib/vim-mode'
 import { paletteKeymap } from '../lib/vim-keymap'
 import { keymapOnly, useWindowVimKeymap } from '../lib/window-vim-keymap'
-import { Button, Hint, HintBar } from '@bedware/ui'
+import { Button, ColorSwatch, Hint, HintBar } from '@bedware/ui'
 
 interface Props {
   open: boolean
@@ -22,27 +23,32 @@ interface Props {
   confirmLabel?: string
   /** An empty answer is one too: a tab's comment, cleared, goes. */
   allowEmpty?: boolean
-  onConfirm: (value: string) => void
+  onConfirm: (value: string, color?: string) => void
   onCancel: () => void
+  /** Swatches to pick a colour from, and the one picked at first. */
+  colors?: ReadonlyArray<{ value: string; label: string }>
+  defaultColor?: string
 }
 
-export function InputDialog({ open, title, placeholder, defaultValue = '', confirmLabel = 'Create', allowEmpty = false, onConfirm, onCancel }: Props) {
+export function InputDialog({ open, title, placeholder, defaultValue = '', confirmLabel = 'Create', allowEmpty = false, onConfirm, onCancel, colors, defaultColor }: Props) {
   const [value, setValue] = useState(defaultValue)
+  const [color, setColor] = useState(defaultColor)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (open) {
       setValue(defaultValue)
+      setColor(defaultColor)
       setTimeout(() => {
         inputRef.current?.focus()
         inputRef.current?.select()
       }, 50)
     }
-  }, [open, defaultValue])
+  }, [open, defaultValue, defaultColor])
 
   const handleSubmit = () => {
     const v = value.trim()
-    if (v || allowEmpty) onConfirm(v)
+    if (v || allowEmpty) onConfirm(v, color)
   }
 
   // ── Vim mode ──
@@ -64,6 +70,12 @@ export function InputDialog({ open, title, placeholder, defaultValue = '', confi
     onEscape: onCancel,
     intercept: (e) => {
       if (e.ctrlKey || e.shiftKey) return false
+      if (colors && colors.length > 0 && (e.key === 'h' || e.key === 'l')) {
+        const at = colors.findIndex((c) => c.value.toLowerCase() === color?.toLowerCase())
+        const next = (Math.max(at, 0) + (e.key === 'l' ? 1 : colors.length - 1)) % colors.length
+        setColor(colors[at === -1 ? 0 : next].value)
+        return true
+      }
       // Tab put the focus on a button (Cancel): Enter and Space press it.
       // COMMAND would eat the key before the button saw it, so it's pressed
       // here, once a press.
@@ -85,7 +97,7 @@ export function InputDialog({ open, title, placeholder, defaultValue = '', confi
       open={open}
       title={title}
       width={440}
-      height={250}
+      height={colors ? 280 : 250}
       resizable={false}
       // Click-away dismiss so the dialog behaves like a real modal —
       // without this it can hide behind the main window and the user
@@ -124,6 +136,25 @@ export function InputDialog({ open, title, placeholder, defaultValue = '', confi
             onBlur={vim.onBoxBlur}
             placeholder={placeholder}
           />
+          {colors && (
+            <div className="flex flex-wrap items-center gap-1 mt-3" role="radiogroup" aria-label="Colour">
+              {colors.map((c) => (
+                <ColorSwatch
+                  key={c.value}
+                  data-group-container=""
+                  color="var(--gc-resolved)"
+                  ink="var(--gc-text)"
+                  label={c.label}
+                  selected={c.value.toLowerCase() === color?.toLowerCase()}
+                  // The box keeps the keys: typing goes on after a pick.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setColor(c.value)}
+                  className="shrink-0"
+                  style={{ ['--gc' as string]: c.value }}
+                />
+              ))}
+            </div>
+          )}
           <div className="flex justify-end gap-2 mt-auto pt-3">
             <Button variant="ghost"
               onClick={onCancel}
@@ -140,6 +171,7 @@ export function InputDialog({ open, title, placeholder, defaultValue = '', confi
         <HintBar>
           <Hint label={confirmLabel} keys={['Enter']} />
           {vim.mode === 'command' && <Hint label="Type" keys={vimKeyCaps(vimKeymap, 'insert-mode')} />}
+          {vim.mode === 'command' && colors && <Hint label="Colour" keys={['h', 'l']} />}
           {vim.mode === 'insert' && <Hint label="Command mode" keys={[LEAVE_INSERT_CAP]} />}
           <Hint label="Cancel" keys={['Esc']} />
         </HintBar>

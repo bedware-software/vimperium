@@ -52,6 +52,8 @@ export type IconName =
 export interface DropdownItem {
   id: string
   name: string
+  /** A profile's colour: its icon sits on a tile of it. */
+  color?: string
 }
 
 /** One circle in the swatch strip (see DropdownSpec.colors). */

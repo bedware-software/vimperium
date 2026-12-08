@@ -23,6 +23,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search, User, Layout, Layers, Globe } from 'lucide-react'
 import { useAppStore, saveStateNow } from '../store/app-store'
+import { profileColour } from '../lib/profile-colour'
 import type { SearchableItem } from '../store/types'
 import { log } from '../lib/log'
 import { fuzzyFilter } from '../lib/fuzzy'
@@ -76,20 +77,13 @@ const TYPE_LABELS: Record<FilterType, string> = {
   tab: 'Tabs',
 }
 
-/** Hues far apart, for the first profiles; more go round again. */
-const PROFILE_HUES = ['#5681B8', '#D08866', '#7FB87F', '#B488C9', '#C4A140', '#7AAFAF']
-
-/** A profile's colour: by its place in the profiles' list. */
-function profileColour(profileId: string): string {
-  const at = useAppStore.getState().profiles.findIndex((p) => p.id === profileId)
-  return PROFILE_HUES[Math.max(0, at) % PROFILE_HUES.length]
-}
-
 /** A profile's, workspace's or group's icon on a tile of its profile's
  *  colour (a group's own). The mode's gradient was a thin yellow line in
  *  light COMMAND, lost on white and on the yellow selected row. */
 function RowIcon({ icon: Icon, item }: { icon: typeof User; item: SearchableItem }) {
-  const colour = item.type === 'tabGroup' && item.groupColor ? item.groupColor : profileColour(item.profileId)
+  const colour = item.type === 'tabGroup' && item.groupColor
+    ? item.groupColor
+    : profileColour(useAppStore.getState().profiles, item.profileId)
   return (
     <span
       data-group-container=""

@@ -2,6 +2,7 @@ import { Button, IconButton, Count } from '@bedware/ui'
 import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
 import { useAppStore, saveStateNow, findWorkspaceCandidates, buildBookmarkHTML } from '../store/app-store'
 import { log } from '../lib/log'
+import { PROFILE_COLOURS, nextProfileColour, profileColour } from '../lib/profile-colour'
 import { InputDialog } from './InputDialog'
 import { Omnibox } from './Omnibox'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -126,7 +127,7 @@ const AUTO_RELOAD_CHOICES: ReadonlyArray<readonly [number, string, string]> = [
 
 interface DropdownTriggerProps {
   iconName: IconName
-  items: { id: string; name: string }[]
+  items: { id: string; name: string; color?: string }[]
   value: string | null
   onChange: (id: string) => void
   onDelete?: (id: string, name: string) => void
@@ -959,6 +960,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
   const removeProfile = useAppStore((s) => s.removeProfile)
   const removeWorkspace = useAppStore((s) => s.removeWorkspace)
   const renameProfile = useAppStore((s) => s.renameProfile)
+  const setProfileColor = useAppStore((s) => s.setProfileColor)
   const renameWorkspace = useAppStore((s) => s.renameWorkspace)
   const moveWorkspace = useAppStore((s) => s.moveWorkspace)
   const importSelectedWorkspaces = useAppStore((s) => s.importSelectedWorkspaces)
@@ -985,6 +987,8 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
   const [dialogDefault, setDialogDefault] = useState('')
   const [dialogAction, setDialogAction] = useState<'profile' | 'workspace' | 'rename-profile' | 'rename-workspace'>('profile')
   const [dialogTargetId, setDialogTargetId] = useState('')
+  /** A profile's dialog picks its colour too; undefined for the rest. */
+  const [dialogColor, setDialogColor] = useState<string | undefined>(undefined)
 
   // Confirm delete dialog state
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -1324,6 +1328,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
     setDialogTitle('New Profile')
     setDialogPlaceholder('Profile name (e.g. Work, Fun)')
     setDialogDefault('')
+    setDialogColor(nextProfileColour(profiles))
     setDialogAction('profile')
     setDialogOpen(true)
   }
@@ -1332,14 +1337,16 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
     setDialogTitle('New Workspace')
     setDialogPlaceholder('Workspace name (e.g. Tasks, Research)')
     setDialogDefault('')
+    setDialogColor(undefined)
     setDialogAction('workspace')
     setDialogOpen(true)
   }
 
-  const handleDialogConfirm = async (value: string) => {
+  const handleDialogConfirm = async (value: string, color?: string) => {
     if (dialogAction === 'profile') {
       const profile = addProfile(value)
-      log.action('createProfile', { id: profile.id, name: value })
+      if (color) setProfileColor(profile.id, color)
+      log.action('createProfile', { id: profile.id, name: value, color })
       const ws = profile.workspaces[0]
       if (ws) {
         await saveStateNow()
@@ -1352,7 +1359,8 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
       window.electronAPI.openWorkspaceWindow(activeProfileId, ws.id, ws.name)
     } else if (dialogAction === 'rename-profile') {
       renameProfile(dialogTargetId, value)
-      log.action('renameProfile', { id: dialogTargetId, name: value })
+      if (color) setProfileColor(dialogTargetId, color)
+      log.action('editProfile', { id: dialogTargetId, name: value, color })
     } else if (dialogAction === 'rename-workspace') {
       renameWorkspace(dialogTargetId, value)
       log.action('renameWorkspace', { id: dialogTargetId, name: value })
@@ -1395,9 +1403,10 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
   }
 
   const handleEditProfile = (profileId: string, currentName: string) => {
-    setDialogTitle('Rename Profile')
-    setDialogPlaceholder('New profile name')
+    setDialogTitle('Edit Profile')
+    setDialogPlaceholder('Profile name')
     setDialogDefault(currentName)
+    setDialogColor(profileColour(profiles, profileId))
     setDialogAction('rename-profile')
     setDialogTargetId(profileId)
     setDialogOpen(true)
@@ -1407,6 +1416,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
     setDialogTitle('Rename Workspace')
     setDialogPlaceholder('New workspace name')
     setDialogDefault(currentName)
+    setDialogColor(undefined)
     setDialogAction('rename-workspace')
     setDialogTargetId(wsId)
     setDialogOpen(true)
@@ -1635,7 +1645,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
 
         {/* Profile selector */}
         <Dropdown
-          items={profiles.map((p) => ({ id: p.id, name: p.name }))}
+          items={profiles.map((p) => ({ id: p.id, name: p.name, color: profileColour(profiles, p.id) }))}
           value={activeProfileId}
           onChange={handleProfileSelect}
           onDelete={handleDeleteProfile}
@@ -1833,7 +1843,9 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
         title={dialogTitle}
         placeholder={dialogPlaceholder}
         defaultValue={dialogDefault}
-        confirmLabel={dialogAction.startsWith('rename') ? 'Rename' : 'Create'}
+        confirmLabel={dialogAction === 'rename-profile' ? 'Save' : dialogAction.startsWith('rename') ? 'Rename' : 'Create'}
+        colors={dialogAction === 'profile' || dialogAction === 'rename-profile' ? PROFILE_COLOURS : undefined}
+        defaultColor={dialogColor}
         onConfirm={handleDialogConfirm}
         onCancel={() => setDialogOpen(false)}
       />

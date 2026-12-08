@@ -91,8 +91,19 @@ function SortableRow({
       {...(focused ? { 'data-key-focus': '' } : {})}
       className={[isDragging && 'opacity-60', sortable && 'cursor-grab active:cursor-grabbing'].filter(Boolean).join(' ') || undefined}
       onClick={() => onEmit({ type: 'select', id: item.id })}
-      icon={<Icon size={12} />}
-      current={selected}
+      icon={item.color ? (
+        // A profile's colour, the tile Search Everything gives it.
+        <span
+          data-group-container=""
+          className="flex size-[18px] items-center justify-center rounded"
+          style={{ ['--gc' as string]: item.color, backgroundColor: 'var(--gc-resolved)', color: 'var(--gc-text)' }}
+        >
+          <Icon size={11} strokeWidth={2.25} />
+        </span>
+      ) : <Icon size={12} />}
+      // Not the menu's own current mark: a plate at the row's end that read
+      // as a colour, and pushed the row's buttons off to its middle.
+      aria-current={selected || undefined}
       selected={focused}
       keys={keyboard && digit ? [digit] : []}
       actionsShown="active"
@@ -130,7 +141,8 @@ function SortableRow({
         </>
       ) : undefined}
     >
-      {item.name}
+      <span className={selected ? 'font-semibold text-foreground' : undefined}>{item.name}</span>
+      {selected && <Check size={12} strokeWidth={2.5} className="ml-1.5 inline-block align-[-1px]" aria-label="current" />}
     </MenuItem>
   )
 }

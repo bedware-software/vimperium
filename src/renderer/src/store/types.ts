@@ -27,6 +27,8 @@ export interface Workspace {
 export interface Profile {
   id: string
   name: string
+  /** Picked in its dialog; unset, lib/profile-colour.ts gives one. */
+  color?: string
   partition: string
   workspaces: Workspace[]
 }

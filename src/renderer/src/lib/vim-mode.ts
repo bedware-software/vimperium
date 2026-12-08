@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { useKeySequence as useKeySequenceIn, useVimFormMode as useVimFormModeIn } from '@bedware/ui/vim-form'
+import { displayKeySequence, useKeySequence as useKeySequenceIn, useVimFormMode as useVimFormModeIn } from '@bedware/ui/vim-form'
 import { COUNT_COMMANDS, isCtrlToken, keyTokenFromEvent, matchKeys, type VimKeymap, type VimKeymapEntries } from '../../../shared/vim-keys'
 import type { SidebarCommand } from './vim-keymap'
 import { log } from './log'
@@ -383,7 +383,9 @@ export function useVimMode({ enabled, keymap, onCommand, focusPage, isActiveTab 
   // it isn't waiting.
   const oneTokensRef = useRef<string[] | null>(null)
   const [onePending, setOnePending] = useState<string | null>(null)
-  const pending = chromePending || pagePending || (onePending === null ? '' : `<C-f>${onePending}`)
+  // Its own key as it reads on the key cap (Ctrl+F), then what's typed.
+  const oneKeyRef = useRef('')
+  const pending = chromePending || pagePending || (onePending === null ? '' : `${oneKeyRef.current}${onePending ? ` ${onePending}` : ''}`)
   const pendingRef = useRef(chromePending)
   pendingRef.current = chromePending
   const focusPageRef = useRef(focusPage)
@@ -528,6 +530,7 @@ export function useVimMode({ enabled, keymap, onCommand, focusPage, isActiveTab 
         const match = matchKeys(keymapRef.current, [token])
         if (match.kind !== 'command' || match.command !== ONE_COMMAND) return false
         oneTokensRef.current = []
+        oneKeyRef.current = displayKeySequence(token)
         setOnePending('')
         useOneCommand.setState({ waiting: true })
         log.event('vim:one-command', 'wait')
