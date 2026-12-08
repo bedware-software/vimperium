@@ -87,6 +87,13 @@ const canPassOn = isMac || navigator.platform.startsWith('Win')
 const passOnKeys = isMac ? '⌘↵' : 'Ctrl+Enter'
 const HALF_PAGE_ROWS = 10
 
+/** A link as it reads: %D0%9F… back to its letters (Cyrillic and the like);
+ *  what decodeURI keeps escaped (/ ? & #…) stays, and a bad escape leaves
+ *  the link as it came. */
+function readableUrl(url: string): string {
+  try { return decodeURI(url) } catch { return url }
+}
+
 /** The scope picked last, remembered apart for a tab's move, a group's and
  *  a link: a move usually heads somewhere else (every workspace at first),
  *  a link usually opens where you are. */
@@ -582,7 +589,7 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
   const countLabel = query ? `${results.length}/${rows.length}` : `${rows.length}`
   const enterCap = <CornerDownLeft size={11} strokeWidth={2.5} />
   const subject = page === 'open-link'
-      ? <>Opening <span className="font-medium text-foreground">{url}</span></>
+      ? <>Opening <span className="font-medium text-foreground" title={url ?? undefined}>{readableUrl(url ?? '')}</span></>
       : request?.kind === 'group'
         ? <>Moving group <span className="font-medium text-foreground">{movingGroup?.group.name ?? ''}</span></>
         : tabCount > 1
