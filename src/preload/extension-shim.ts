@@ -621,17 +621,21 @@ function initSwRealm(on: EventSubscribe): void {
           // nonTabViews: webContents ids of side panels as of this
           // worker's start (sw-shim strips sender.tab for them), handed
           // over with the facade so it's there for the first event.
-          const nonTabViews = (ack as { data?: { nonTabViewIds?: unknown } }).data?.nonTabViewIds
+          // installed: this start's chrome.runtime.onInstalled details or null (installed-event.ts).
+          const data = (ack as { data?: { nonTabViewIds?: unknown; installed?: unknown } }).data
+          const nonTabViews = data?.nonTabViewIds
+          const installed = data?.installed && typeof data.installed === 'object' ? data.installed : null
           cb.executeInMainWorld({
-            func: ((invoke: unknown, notify: unknown, on: unknown, nonTabViews: unknown) => {
+            func: ((invoke: unknown, notify: unknown, on: unknown, nonTabViews: unknown, installed: unknown) => {
               ;(globalThis as Record<string, unknown>).__vimperiumIpc = Object.freeze({
                 invoke,
                 notify,
                 on,
                 nonTabViews,
+                installed,
               })
             }) as (...a: never[]) => void,
-            args: [facade.invoke, facade.notify, facade.on, Array.isArray(nonTabViews) ? nonTabViews : []],
+            args: [facade.invoke, facade.notify, facade.on, Array.isArray(nonTabViews) ? nonTabViews : [], installed],
           })
           // Confirm facade installation on the main side (shows up in
           // the log next to the worker's 'hello').

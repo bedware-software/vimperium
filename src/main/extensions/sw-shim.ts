@@ -15,7 +15,7 @@ import {
   LEGACY_SW_SHIM_V1_MAGIC,
 } from './legacy-names'
 
-export const SW_SHIM_MAGIC = '// __VIMPERIUM_SW_SHIM_V52__'
+export const SW_SHIM_MAGIC = '// __VIMPERIUM_SW_SHIM_V53__'
 export const SW_SHIM_FOOTER = '// __VIMPERIUM_SW_SHIM_END__'
 // Module service workers get the shim as a sibling module imported first
 // (see injectSwShim) instead of prepended inline.
@@ -970,10 +970,8 @@ const SW_SHIM_TEMPLATE = `${SW_SHIM_MAGIC}
           coldStartFired = false;
         });
     } catch (e) { swLog('runtime.onStartup/check-fetch-threw', e); }
-    // Wrap chrome.runtime so onStartup is OUR event but every other
-    // property still resolves to the lib's runtime (getManifest,
-    // sendMessage, onInstalled, onMessage, etc.). Empty-target Proxy
-    // pattern same as our chrome.webRequest wrapper.
+    // chrome.runtime is a Proxy: onStartup and onInstalled are ours, onMessage/onConnect are
+    // wrapped for the log, everything else is the lib's runtime.
     var realRuntime = c.runtime;
     // Diagnostic wrappers around onMessage/onConnect/sendMessage/connect
     // so we can verify popup<->SW message flow in the log. Browsec's
@@ -1404,12 +1402,72 @@ const SW_SHIM_TEMPLATE = `${SW_SHIM_MAGIC}
     }
     try { ensurePortDelivery(); }
     catch (e) { swLog('startPortSwPoll', e); }
+    // Electron never fires chrome.runtime.onInstalled. Main hands this start's details over
+    // with the facade (installed-event.ts); null = nothing to deliver. A listener gets them once,
+    // whether from us or from a native dispatch should Electron add one.
+    var installedListeners = [];
+    var installedNative = [];
+    var installedCalled = [];
+    var installedDetails; // undefined until the facade is read
+    function callInstalled(cb, details) {
+      if (installedCalled.indexOf(cb) !== -1) return;
+      installedCalled.push(cb);
+      try { cb(details); }
+      catch (e) { swLog('runtime.onInstalled/cb', e); }
+    }
+    function readInstalled() {
+      if (installedDetails !== undefined) return true;
+      var ipc = getIpc();
+      if (!ipc) return false;
+      installedDetails = ipc.installed && typeof ipc.installed === 'object' ? ipc.installed : null;
+      if (installedDetails) {
+        var snap = installedListeners.slice();
+        Promise.resolve().then(function () {
+          for (var i = 0; i < snap.length; i++) callInstalled(snap[i], installedDetails);
+        });
+      }
+      return true;
+    }
+    (function pollInstalled(attempt) {
+      if (!readInstalled() && attempt < 200) {
+        setTimeout(function () { pollInstalled(attempt + 1); }, 50);
+      }
+    })(0);
+    var onInstalledEvent = {
+      addListener: function (cb) {
+        if (typeof cb !== 'function') return;
+        installedListeners.push(cb);
+        var real = realRuntime && realRuntime.onInstalled;
+        if (real && typeof real.addListener === 'function') {
+          var nativeCb = function (details) { callInstalled(cb, details); };
+          installedNative.push({ cb: cb, nativeCb: nativeCb });
+          try { real.addListener(nativeCb); }
+          catch (e) { swLog('runtime.onInstalled/native-add', e); }
+        }
+        if (readInstalled() && installedDetails) {
+          Promise.resolve().then(function () { callInstalled(cb, installedDetails); });
+        }
+      },
+      removeListener: function (cb) {
+        var i = installedListeners.indexOf(cb);
+        if (i !== -1) installedListeners.splice(i, 1);
+        for (var j = installedNative.length - 1; j >= 0; j--) {
+          if (installedNative[j].cb !== cb) continue;
+          try { realRuntime.onInstalled.removeListener(installedNative[j].nativeCb); }
+          catch (e) { swLog('runtime.onInstalled/native-remove', e); }
+          installedNative.splice(j, 1);
+        }
+      },
+      hasListener: function (cb) { return installedListeners.indexOf(cb) !== -1; },
+      hasListeners: function () { return installedListeners.length > 0; },
+    };
     var wrappedOnMessage = null;
     var wrappedOnConnect = null;
     var wrappedExternal = Object.create(null);
     var runtimeProxy = new Proxy(Object.create(null), {
       get: function (_t, prop) {
         if (prop === 'onStartup') return onStartupEvent;
+        if (prop === 'onInstalled') return onInstalledEvent;
         if (realRuntime == null) return undefined;
         if (prop === 'onMessage') {
           if (!wrappedOnMessage) wrappedOnMessage = wrapEventForLog(realRuntime.onMessage, 'onMessage');
@@ -1428,7 +1486,7 @@ const SW_SHIM_TEMPLATE = `${SW_SHIM_MAGIC}
         return v;
       },
       has: function (_t, prop) {
-        if (prop === 'onStartup') return true;
+        if (prop === 'onStartup' || prop === 'onInstalled') return true;
         return realRuntime != null ? Reflect.has(realRuntime, prop) : false;
       },
       set: function (_t, prop, value) {

@@ -60,6 +60,7 @@ import {
   type TabBounds,
 } from './tab-views'
 import { registerSidePanelIpc, sidePanelOpensOnActionClick, toggleSidePanelForActionClick } from './extensions/side-panel'
+import { initInstalledEvent } from './extensions/installed-event'
 import { registerExtensionFrameIpc } from './extensions/api-ipc'
 import { registerIdentityIpc } from './extensions/identity'
 import { registerDebuggerIpc } from './extensions/debugger'
@@ -1525,6 +1526,7 @@ function alive(p) {
   registerSiteDataIpc()
   registerExtensionFrameIpc()
   registerSidePanelIpc()
+  initInstalledEvent()
   registerIdentityIpc()
   registerDebuggerIpc()
   registerNativeMessaging()
