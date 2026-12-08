@@ -13,7 +13,7 @@ import type { ComponentType, CSSProperties, ReactNode } from 'react'
 import { pageWidthClass, type Columns } from './ColumnsSwitch'
 import type { VimMode } from '../lib/vim-mode'
 import { cn } from '../lib/utils'
-import { Segmented, Switch } from '@bedware/ui'
+import { Kbd, Segmented, Switch } from '@bedware/ui'
 import { WORKSPACE_ORDERS, WORKSPACE_ORDER_LABELS, WORKSPACE_ORDER_TITLES, type WorkspaceOrder } from '../lib/workspace-order'
 
 /** The page's root: the scroller. */
@@ -22,6 +22,8 @@ export const LIST_PAGE_ROOT = 'absolute inset-0 z-50 overflow-y-auto [scrollbar-
 /** On a row: scrolled to by the keys, it stops clear of the header it would
  *  otherwise sit under (the header's height, and a little air). */
 export const LIST_ROW_SCROLL = 'scroll-mb-4 scroll-mt-[7.75rem]'
+/** LIST_ROW_SCROLL under a header with a subtitle line. */
+export const LIST_ROW_SCROLL_TALL = 'scroll-mb-4 scroll-mt-[9.125rem]'
 
 /** The list's box under the header: the page's width, the same padding
  *  above and below; a grid in two columns, or in as many as fit. */
@@ -47,15 +49,20 @@ export function listColumnCount(box: Element | null): number {
 /** The header: `title` (an icon and a heading, a group's pill) on the first
  *  row, the page's controls on the second. Above the rows' labels (z-10),
  *  which pass under it too. */
-export function ListPageHeader({ columns, title, children }: {
+export function ListPageHeader({ columns, title, subtitle, children }: {
   columns: Columns
   title: ReactNode
+  /** A line of its own under the title, the page's whole width: what a
+   *  long thing is (Open Link's link). Its rows then stop lower
+   *  (LIST_ROW_SCROLL_TALL). */
+  subtitle?: ReactNode
   children: ReactNode
 }) {
   const width = pageWidthClass(columns)
   return (
     <div className="sticky top-0 z-20 border-b border-border bg-background">
-      <div className={cn('mx-auto mb-3 mt-5 flex h-8 w-full min-w-0 items-center gap-3 px-4', width)}>{title}</div>
+      <div className={cn('mx-auto mt-5 flex h-8 w-full min-w-0 items-center gap-3 px-4', subtitle ? 'mb-0.5' : 'mb-3', width)}>{title}</div>
+      {subtitle && <div className={cn('mx-auto mb-3 flex h-5 w-full min-w-0 items-center px-4 text-sm', width)}>{subtitle}</div>}
       <div className={cn('mx-auto mb-4 flex h-8 w-full items-center gap-1.5 whitespace-nowrap px-4', width)}>{children}</div>
     </div>
   )
@@ -134,8 +141,20 @@ export function ColourTile({ icon: Icon, colour }: {
   )
 }
 
+/** "Sort by" and the key that cycles the sort, ahead of a page's sort
+ *  switch — Downloads', the workspaces' order: every page's sort reads
+ *  alike. */
+export function SortByLabel({ keyCap }: { keyCap?: string }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      Sort by {keyCap && <Kbd>{keyCap}</Kbd>}
+    </span>
+  )
+}
+
 /** The workspaces' order (lib/workspace-order.ts), for a page's controls
- *  row. `keyCap`: the key that cycles it there, if any. */
+ *  row, as Downloads' sort: "Sort by", its key, the switch. `keyCap`: the
+ *  key that cycles it now, if any. */
 export function WorkspaceOrderSwitch({ order, onChange, keyCap, className }: {
   order: WorkspaceOrder
   onChange: (next: WorkspaceOrder) => void
@@ -143,16 +162,18 @@ export function WorkspaceOrderSwitch({ order, onChange, keyCap, className }: {
   className?: string
 }) {
   return (
-    <Segmented size="sm" tabbable={false}
-      label="Order"
-      className={cn('shrink-0', className)}
-      value={order}
-      onChange={onChange}
-      options={WORKSPACE_ORDERS.map((value) => ({
-        value,
-        title: keyCap ? `${WORKSPACE_ORDER_TITLES[value]} (${keyCap})` : WORKSPACE_ORDER_TITLES[value],
-        label: WORKSPACE_ORDER_LABELS[value],
-      }))}
-    />
+    <span className={cn('flex shrink-0 items-center gap-2', className)}>
+      <SortByLabel keyCap={keyCap} />
+      <Segmented size="sm" tabbable={false}
+        label="Sort by"
+        value={order}
+        onChange={onChange}
+        options={WORKSPACE_ORDERS.map((value) => ({
+          value,
+          title: keyCap ? `${WORKSPACE_ORDER_TITLES[value]} (${keyCap} cycles)` : WORKSPACE_ORDER_TITLES[value],
+          label: WORKSPACE_ORDER_LABELS[value],
+        }))}
+      />
+    </span>
   )
 }

@@ -15,6 +15,9 @@ export const WORKSPACE_ORDER_TITLES: Record<WorkspaceOrder, string> = {
   stored: 'As the profiles list them',
   name: 'By name',
 }
+/** COMMAND's key that cycles the order on a page that shows it, as
+ *  Downloads' s cycles its sort. */
+export const ORDER_KEY = 's'
 const ORDER_STORAGE_KEY = 'vimperium-search-workspace-order'
 
 export function loadWorkspaceOrder(): WorkspaceOrder {

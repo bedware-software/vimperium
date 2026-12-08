@@ -10,7 +10,8 @@
 // (lib/internal-page-keys.ts): j/k move, dd removes, u puts it back, and
 // every key the page has no use for — ob, Tab, Ctrl+J/K, ; — is the window's.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { SortByLabel } from './ListPage'
 import {
   Download as DownloadIcon, File, FileArchive, FileAudio, FileCode, FileImage, FileText, FileVideo,
   Folder, FolderOpen, Link2, Pause, Play, RotateCw, Trash2, X,
@@ -28,7 +29,7 @@ import { log } from '../lib/log'
 import { focusAddressFilter, useAddressFilter, type AddressFilterKeyEvent } from '../lib/address-filter'
 import { openDropdownAsync, type DropdownAction } from './dropdown-protocol'
 import { KeysHelp, KeysHelpButton } from './KeyHints'
-import { Badge, Button, GroupTitle, Hint, HintBar, IconButton, Kbd, Segmented, Progress } from '@bedware/ui'
+import { Badge, Button, GroupTitle, Hint, HintBar, Segmented, Progress } from '@bedware/ui'
 
 type SortKey = 'date' | 'size' | 'name'
 type SortDir = 'asc' | 'desc'
@@ -698,36 +699,27 @@ export function DownloadsPage() {
       role="region"
       aria-label="Downloads"
     >
-      {/* Header: title + global actions, then search and sort. */}
+      {/* Header: the title, then Clear all, the filter and the sort. The
+          folder is od (the hint bar, the keys' help); the row's buttons
+          say their keys. */}
       <div className="shrink-0 border-b border-border">
-        <div className="mx-auto flex max-w-4xl items-center gap-3 px-6 pt-5 pb-3">
+        <div className="mx-auto flex h-8 max-w-4xl items-center gap-3 px-6 mt-5 mb-3">
           <DownloadIcon size={18} className="text-ink shrink-0" />
           <h1 className="text-lg font-semibold tracking-tight">Downloads</h1>
           {summary && <span className="text-xs text-muted-foreground tabular-nums">{summary}</span>}
-          <div className="ml-auto flex items-center gap-1.5">
-            <Button
-              variant="ghost"
-              icon={<FolderOpen size={14} />}
-              keys={keyOf('folder')}
-              onClick={openFolder}
-              title={titleWithKey('Open the downloads folder', keyOf('folder'))}
-            >
-              Open folder
-            </Button>
-            {/* Framed: the row's last button, its edge over the sort track's. */}
-            <Button
-              variant="secondary"
-              icon={<Trash2 size={14} />}
-              keys={keyOf('clear')}
-              onClick={clearFinished}
-              disabled={!hasFinished}
-              title={`${titleWithKey('Remove every finished download from the list', keyOf('clear'))}. Files stay on disk.`}
-            >
-              Clear all
-            </Button>
-          </div>
         </div>
         <div className="mx-auto flex max-w-4xl items-center gap-3 px-6 pb-4">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Trash2 size={13} />}
+            keys={keyOf('clear')}
+            onClick={clearFinished}
+            disabled={!hasFinished}
+            title={`${titleWithKey('Remove every finished download from the list', keyOf('clear'))}. Files stay on disk.`}
+          >
+            Clear all
+          </Button>
           {/* The filter is the address bar: what it's narrowed to, if anything. */}
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
             {query.trim()
@@ -735,9 +727,7 @@ export function DownloadsPage() {
               : null}
           </span>
           <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              Sort by {keyOf('sort') && <Kbd>{keyOf('sort')}</Kbd>}
-            </span>
+            <SortByLabel keyCap={keyOf('sort')} />
             <Segmented
               size="sm"
               label="Sort downloads"
@@ -934,47 +924,65 @@ function DownloadRow({
         <div>{timeLabel(entry.startedAt, showDate)}</div>
       </div>
 
-      {/* Row actions: always shown on the cursor row, on hover elsewhere.
-          Out of the Tab order — the keys above reach every one of them. */}
-      <div className={`flex w-[124px] shrink-0 items-center justify-end gap-0.5 ${
+      {/* Row actions, each with its name and key: always shown on the
+          cursor row, on hover elsewhere. Out of the Tab order — the keys
+          reach every one of them. */}
+      {/* One width on every row, whatever buttons it has: the size and
+          time stay in one column. */}
+      <div className={`flex w-[26rem] shrink-0 items-center justify-end gap-0.5 ${
         selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
       }`}>
         {entry.state === 'progressing' && (
-          <IconButton tabIndex={-1} onClick={(e) => { e.stopPropagation(); onTogglePause() }} label={titleWithKey('Pause', keyOf('pause'))}>
-            <Pause size={14} />
-          </IconButton>
+          <RowAction icon={<Pause size={13} />} label="Pause" keyCap={keyOf('pause')} onClick={onTogglePause} />
         )}
         {entry.state === 'paused' && (
-          <IconButton tabIndex={-1} onClick={(e) => { e.stopPropagation(); onTogglePause() }} label={titleWithKey('Resume', keyOf('pause'))}>
-            <Play size={14} />
-          </IconButton>
+          <RowAction icon={<Play size={13} />} label="Resume" keyCap={keyOf('pause')} onClick={onTogglePause} />
         )}
         {canRetry(entry) && (
-          <IconButton tabIndex={-1} onClick={(e) => { e.stopPropagation(); onRetry() }} label={titleWithKey('Retry', keyOf('retry'))}>
-            <RotateCw size={14} />
-          </IconButton>
+          <RowAction icon={<RotateCw size={13} />} label="Retry" keyCap={keyOf('retry')} onClick={onRetry} />
         )}
         {openable && (
-          <IconButton tabIndex={-1} onClick={(e) => { e.stopPropagation(); onOpen() }} label={titleWithKey('Open', keyOf('primary'))}>
-            <FolderOpen size={14} />
-          </IconButton>
+          <RowAction icon={<FolderOpen size={13} />} label="Open" keyCap={keyOf('primary')} onClick={onOpen} />
         )}
         {canShow(entry) && (
-          <IconButton tabIndex={-1} onClick={(e) => { e.stopPropagation(); onShow() }} label={titleWithKey('Show in folder', keyOf('showInFolder'))}>
-            <Folder size={14} />
-          </IconButton>
+          <RowAction icon={<Folder size={13} />} label="Folder" title="Show in folder" keyCap={keyOf('showInFolder')} onClick={onShow} />
         )}
-        <IconButton tabIndex={-1} onClick={(e) => { e.stopPropagation(); onCopy() }} label={titleWithKey('Copy download link', keyOf('copy'))}>
-          <Link2 size={14} />
-        </IconButton>
-        <IconButton danger
-          tabIndex={-1}
-          onClick={(e) => { e.stopPropagation(); onRemove() }}
-          label={titleWithKey(live ? 'Cancel' : 'Remove from list', keyOf('remove'))}
-        >
-          {live ? <X size={14} /> : <Trash2 size={14} />}
-        </IconButton>
+        <RowAction icon={<Link2 size={13} />} label="Copy link" title="Copy download link" keyCap={keyOf('copy')} onClick={onCopy} />
+        <RowAction
+          danger
+          icon={live ? <X size={13} /> : <Trash2 size={13} />}
+          label={live ? 'Cancel' : 'Remove'}
+          title={live ? 'Cancel' : 'Remove from list'}
+          keyCap={keyOf('remove')}
+          onClick={onRemove}
+        />
       </div>
     </div>
+  )
+}
+
+/** A row's button: its icon, its name and its key, as the hint bar says
+ *  them. */
+function RowAction({ icon, label, title, keyCap, danger = false, onClick }: {
+  icon: ReactNode
+  label: string
+  /** The tooltip, when the name is short for it. */
+  title?: string
+  keyCap: string | undefined
+  danger?: boolean
+  onClick: () => void
+}) {
+  return (
+    <Button
+      variant={danger ? 'quiet-danger' : 'ghost'}
+      size="sm"
+      tabIndex={-1}
+      icon={icon}
+      keys={keyCap}
+      title={titleWithKey(title ?? label, keyCap)}
+      onClick={(e) => { e.stopPropagation(); onClick() }}
+    >
+      {label}
+    </Button>
   )
 }

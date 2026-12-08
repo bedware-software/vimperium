@@ -35,7 +35,7 @@ import { SEARCH_FIELD_OPTIONS, type SearchFieldKind } from '../../../shared/sear
 import { useHintLabels, useHintTargets, useReservedHintKeys } from '../lib/hint-labels'
 import { ColumnsSwitch, usePageColumns, type Columns } from './ColumnsSwitch'
 import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, WorkspaceOrderSwitch, listBoxClass, listColumnCount } from './ListPage'
-import { orderWorkspaces, useWorkspaceOrder, useWorkspaceUsage } from '../lib/workspace-order'
+import { ORDER_KEY, orderWorkspaces, useWorkspaceOrder, useWorkspaceUsage } from '../lib/workspace-order'
 import { usePageKeys, useOneCommand } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
 import type { VimKeymap } from '../lib/vim-keymap'
@@ -421,7 +421,8 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
   /** How many rows a line of the layout holds now. */
   const perLine = (): number => (columns === 1 ? 1 : listColumnCount(boxRef.current))
   // No result's label starts with a kind's key.
-  useReservedHintKeys(TYPE_KEY_LIST)
+  // s cycles the workspaces' order: no row's label starts with it then.
+  useReservedHintKeys(filter === 'workspace' ? [...TYPE_KEY_LIST, ORDER_KEY] : TYPE_KEY_LIST)
   // The Sidebar's row says what's searched.
   useEffect(() => {
     useAppStore.getState().updateTabTitle(tabId, `Search Everything: ${TYPE_LABELS[filter]}`)
@@ -615,6 +616,11 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
         selectFilter(kind)
         return true
       }
+      // s: the workspaces' order, as Downloads' sort.
+      if (isWorkspaces && token === ORDER_KEY) {
+        cycleOrder()
+        return true
+      }
       // c: one column or two.
       if (columnsKey(e)) return true
       // Tab: this workspace or every one.
@@ -732,7 +738,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
             />
           )}
           {isWorkspaces && (
-            <WorkspaceOrderSwitch order={order} onChange={setOrder} keyCap="Tab" className="ml-auto" />
+            <WorkspaceOrderSwitch order={order} onChange={setOrder} keyCap={vimMode === 'command' || oneCommandWaiting ? ORDER_KEY : 'Tab'} className="ml-auto" />
           )}
           <ColumnsSwitch
             columns={columns}
