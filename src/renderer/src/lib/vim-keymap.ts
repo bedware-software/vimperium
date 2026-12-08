@@ -40,6 +40,7 @@ const VIM_COMMAND_LABELS: Record<string, string> = {
   'increment-url': 'Add one to the number in the address',
   'decrement-url': 'Take one off the number in the address',
   'pass-key': 'Hand the next key to the page',
+  'one-command': "In the address bar: the next key is COMMAND's",
   'alternate-tab': 'The tab you were on before',
   repeat: 'Do the last change again',
   'row-down': 'Cursor to the row below (Enter shows it)',

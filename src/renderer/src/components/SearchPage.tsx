@@ -14,7 +14,9 @@
 // selected row's menu, w g t p pick the kind searched (workspaces, groups,
 // tabs, profiles — ahead of the keymap's own g… and t… here), Tab flips
 // the scope, and Esc closes the page — back to the tab you were
-// on. Every result wears a label that picks it (lib/hint-labels.ts), the one
+// on. Workspaces have an order instead of a scope, Tab cycling it:
+// Recent (frecency from main's store.ts, across profiles), as stored, A–Z.
+// Every result wears a label that picks it (lib/hint-labels.ts), the one
 // the Sidebar gives the same tab or group. The kind picked here is the one
 // f opens the page on next time; f, typed here, types in the bar again.
 
@@ -32,7 +34,7 @@ import { SEARCH_FIELD_OPTIONS, type SearchFieldKind } from '../../../shared/sear
 import { useHintLabels, useHintTargets, useReservedHintKeys } from '../lib/hint-labels'
 import { ColumnsSwitch, usePageColumns, type Columns } from './ColumnsSwitch'
 import { EntityIcon, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, listBoxClass, listColumnCount } from './ListPage'
-import { usePageKeys } from '../lib/vim-mode'
+import { usePageKeys, useOneCommand } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
 import type { VimKeymap } from '../lib/vim-keymap'
 import type { VimMode } from '../lib/vim-mode'
@@ -74,6 +76,67 @@ const TYPE_LABELS: Record<FilterType, string> = {
   tab: 'Tabs',
 }
 
+// TEMP icon variants for the owner to pick from (localStorage
+// vimperium-search-icon-variant): tile, profile, ink; else the old one.
+type IconVariant = 'old' | 'tile' | 'profile' | 'ink'
+function loadIconVariant(): IconVariant {
+  try {
+    const raw = localStorage.getItem('vimperium-search-icon-variant')
+    if (raw === 'tile' || raw === 'profile' || raw === 'ink') return raw
+  } catch { /* the old one */ }
+  return 'old'
+}
+
+/** Hues far apart, for the first profiles; more go round again. */
+const PROFILE_HUES = ['#5681B8', '#D08866', '#7FB87F', '#B488C9', '#C4A140', '#7AAFAF']
+
+/** A profile's colour: by its place in the profiles' list. */
+function profileColour(profileId: string): string {
+  const at = useAppStore.getState().profiles.findIndex((p) => p.id === profileId)
+  return PROFILE_HUES[Math.max(0, at) % PROFILE_HUES.length]
+}
+
+function RowIcon({ icon: Icon, item, variant, mode, index, count }: {
+  icon: typeof User
+  item: SearchableItem
+  variant: IconVariant
+  mode: VimMode | null
+  index: number
+  count: number
+}) {
+  const group = item.type === 'tabGroup' && item.groupColor ? item.groupColor : null
+  if (variant === 'tile') {
+    return (
+      <span className="flex size-6 items-center justify-center rounded-md bg-foreground/10 text-foreground">
+        <Icon size={14} strokeWidth={2.25} style={group ? { color: 'var(--gc-resolved)' } : undefined} />
+      </span>
+    )
+  }
+  if (variant === 'profile') {
+    return (
+      <span
+        data-group-container=""
+        className="flex size-6 items-center justify-center rounded-md"
+        style={{ ['--gc' as string]: group ?? profileColour(item.profileId), backgroundColor: 'var(--gc-resolved)', color: 'var(--gc-text)' }}
+      >
+        <Icon size={14} strokeWidth={2.25} />
+      </span>
+    )
+  }
+  if (variant === 'ink') {
+    return <Icon size={16} strokeWidth={2.25} className="text-foreground/80" style={group ? { color: 'var(--gc-resolved)' } : undefined} />
+  }
+  return (
+    <EntityIcon
+      icon={Icon}
+      mode={mode}
+      index={index}
+      count={count}
+      style={group ? { color: 'var(--gc-resolved)' } : undefined}
+    />
+  )
+}
+
 /** The bar's placeholder: what's searched, and where. */
 function placeholderFor(filter: FilterType, scoped: boolean | null): string {
   const what = filter === 'tabGroup' ? 'tab groups' : TYPE_LABELS[filter].toLowerCase()
@@ -83,6 +146,35 @@ function placeholderFor(filter: FilterType, scoped: boolean | null): string {
 
 /** Where tab groups / tabs are searched: every workspace or only the one this window shows. */
 type SearchScope = 'all' | 'current'
+
+/** How workspaces are listed: by use (main's frecency, every profile
+ *  together), as the profiles store them, or by name. */
+type WorkspaceOrder = 'recent' | 'stored' | 'name'
+const WORKSPACE_ORDERS: readonly WorkspaceOrder[] = ['recent', 'stored', 'name']
+const WORKSPACE_ORDER_LABELS: Record<WorkspaceOrder, string> = { recent: 'Recent', stored: 'As is', name: 'A–Z' }
+const ORDER_STORAGE_KEY = 'vimperium-search-workspace-order'
+
+function loadOrder(): WorkspaceOrder {
+  try {
+    const raw = localStorage.getItem(ORDER_STORAGE_KEY)
+    if ((WORKSPACE_ORDERS as readonly string[]).includes(raw ?? '')) return raw as WorkspaceOrder
+  } catch { /* no storage: the default */ }
+  return 'recent'
+}
+
+function saveOrder(order: WorkspaceOrder): void {
+  try { localStorage.setItem(ORDER_STORAGE_KEY, order) } catch { /* not remembered */ }
+}
+
+/** Workspaces in `order`; a stable sort, so ties (never used) keep the
+ *  stored order, which the fuzzy filter then breaks ties by too. */
+function orderWorkspaces(items: SearchableItem[], order: WorkspaceOrder, usage: Record<string, number>): SearchableItem[] {
+  if (order === 'stored') return items
+  const sorted = [...items]
+  if (order === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }))
+  else sorted.sort((a, b) => (usage[b.id] ?? 0) - (usage[a.id] ?? 0))
+  return sorted
+}
 
 const FILTER_STORAGE_KEY = 'vimperium-search-filter'
 const SCOPE_STORAGE_KEY = 'vimperium-search-scope'
@@ -252,6 +344,9 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
   const [filter, setFilter] = useState<FilterType>(() =>
     request.v !== handledRequest ? request.filter ?? loadFilter() : shownFilter ?? loadFilter())
   const [scope, setScope] = useState<SearchScope>(loadScope)
+  const [order, setOrder] = useState<WorkspaceOrder>(loadOrder)
+  const [iconVariant] = useState<IconVariant>(loadIconVariant)
+  const [usage, setUsage] = useState<Record<string, number>>({})
   const [selected, setSelected] = useState(0)
   const [rowDialog, setRowDialog] = useState<RowDialog | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -278,7 +373,20 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
     () => (scopedToCurrent ? allItems.filter((item) => item.workspaceId === windowWorkspaceId) : allItems),
     [allItems, scopedToCurrent, windowWorkspaceId],
   )
-  const items = useMemo(() => inScope.filter((item) => item.type === filter), [inScope, filter])
+  const isWorkspaces = filter === 'workspace'
+  // Read each time the workspaces are shown: other windows' focus counts too.
+  useEffect(() => {
+    if (!isWorkspaces) return
+    let live = true
+    void (window.electronAPI.getWorkspaceUsage?.() ?? Promise.resolve({}))
+      .then((next) => { if (live) setUsage(next) })
+      .catch((err) => log.warn('search: workspace usage unavailable', { err: String(err) }))
+    return () => { live = false }
+  }, [isWorkspaces])
+  const items = useMemo(() => {
+    const kind = inScope.filter((item) => item.type === filter)
+    return isWorkspaces ? orderWorkspaces(kind, order, usage) : kind
+  }, [inScope, filter, isWorkspaces, order, usage])
 
   /** Each kind's count where it's searched, for the chips. */
   const counts = useMemo(() => {
@@ -372,7 +480,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
     return () => timers.forEach(clearTimeout)
   }, [request.v, request.filter])
 
-  useEffect(() => { setSelected(0) }, [query, filter, scope])
+  useEffect(() => { setSelected(0) }, [query, filter, scope, order])
   useEffect(() => {
     setSelected((i) => Math.min(i, Math.max(results.length - 1, 0)))
   }, [results.length])
@@ -414,13 +522,26 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
     })
   }
 
+  const cycleOrder = (): void => {
+    setOrder((prev) => {
+      const next = WORKSPACE_ORDERS[(WORKSPACE_ORDERS.indexOf(prev) + 1) % WORKSPACE_ORDERS.length]
+      saveOrder(next)
+      return next
+    })
+  }
+  /** Tab: the scope for tabs and groups, the order for workspaces. */
+  const tabSwitch = (): void => {
+    if (scopeApplies) toggleScope()
+    else if (isWorkspaces) cycleOrder()
+  }
+
   /** A key typed in the bar but Enter and Esc. */
   const barKey = (e: AddressFilterKeyEvent): boolean => {
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey
     // Tab flips the scope (this workspace / every one), as in the pickers;
     // the kinds are COMMAND's keys (TYPE_KEYS), not the bar's.
     if (e.key === 'Tab' && plain) {
-      if (scopeApplies) toggleScope()
+      tabSwitch()
       return true
     }
     if (!plain || e.shiftKey) return false
@@ -574,6 +695,8 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
     }))
     : null)
   const hintLabels = useHintLabels()
+  // <C-f> in the bar: the next key is COMMAND's, so its keys show.
+  const oneCommandWaiting = useOneCommand((s) => s.waiting)
 
   usePageKeys({
     intercept: (e) => {
@@ -591,7 +714,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
       if (columnsKey(e)) return true
       // Tab: this workspace or every one.
       if (token === '<Tab>') {
-        if (scopeApplies) toggleScope()
+        tabSwitch()
         return true
       }
       return token === '<CR>' && openAt(selected)
@@ -688,7 +811,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
                         the filter leaves (11/21). */}
                     <span className="tabular-nums opacity-50">{filter === type ? countLabel : counts[type]}</span>
                     {/* Its key, while the keys are COMMAND's. */}
-                    {vimMode === 'command' && <Kbd on="button">{TYPE_KEYS[type]}</Kbd>}
+                    {(vimMode === 'command' || oneCommandWaiting) && <Kbd on="button">{TYPE_KEYS[type]}</Kbd>}
                   </>
                 ),
               }
@@ -703,6 +826,21 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
               className="ml-auto"
             />
           )}
+          {isWorkspaces && (
+            <Segmented size="sm" tabbable={false}
+              label="Order"
+              className="ml-auto shrink-0"
+              value={order}
+              onChange={(next) => { setOrder(next); saveOrder(next) }}
+              options={WORKSPACE_ORDERS.map((value) => ({
+                value,
+                title: value === 'recent'
+                  ? 'Used most and lately first, every profile together (Tab)'
+                  : value === 'stored' ? 'As the profiles list them (Tab)' : 'By name (Tab)',
+                label: WORKSPACE_ORDER_LABELS[value],
+              }))}
+            />
+          )}
           <ColumnsSwitch
             columns={columns}
             onChange={setColumns}
@@ -710,7 +848,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
             many={manyColumns}
             locked={columnsLocked}
             vimMode={vimMode}
-            className={scopeApplies && windowWorkspaceId ? 'ml-2' : 'ml-auto'}
+            className={(scopeApplies && windowWorkspaceId) || isWorkspaces ? 'ml-2' : 'ml-auto'}
           />
       </ListPageHeader>
 
@@ -759,15 +897,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
                       <TabFavicon favicon={item.favicon} />
                     </>
                   ) : (
-                    // Its place's colour of the mode's gradient down the
-                    // list; a group keeps its own colour.
-                    <EntityIcon
-                      icon={TypeIcon}
-                      mode={vimMode}
-                      index={idx}
-                      count={results.length}
-                      style={item.type === 'tabGroup' && item.groupColor ? { color: 'var(--gc-resolved)' } : undefined}
-                    />
+                    <RowIcon icon={TypeIcon} item={item} variant={iconVariant} mode={vimMode} index={idx} count={results.length} />
                   )}
                 </span>
                 {/* Single-cell grid: a profile's path is just its name, so it

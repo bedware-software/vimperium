@@ -31,6 +31,7 @@ import {
   loadWorkspaceBounds,
   saveWorkspaceBounds,
   saveLastUsedWorkspace,
+  recordWorkspaceUse,
   type OpenWindowEntry,
 } from './store'
 import { loadSettings, type ProxySettings, type Settings } from './settings-store'
@@ -2873,10 +2874,13 @@ export function createWorkspaceWindow(profileId: string, workspaceId: string, wo
   // focus event.
   lastActiveWorkspaceId = workspaceId
   saveLastUsedWorkspace(profileId, workspaceId)
+  recordWorkspaceUse(workspaceId)
   win.on('focus', () => {
     // The renderer's own focus can't tell: it loses it to the page's view.
     // The Vim mode edge only moves in the window in use (globals.css).
     if (!win.isDestroyed()) win.webContents.send('window-active', true)
+    // A popup or dialog of the same window refocusing it is no new use.
+    if (lastActiveWorkspaceId !== workspaceId) recordWorkspaceUse(workspaceId)
     lastActiveWorkspaceId = workspaceId
     // Resolve the profile at focus time — it may have been late-bound via
     // bindWebContentsToPartition after this window was created.

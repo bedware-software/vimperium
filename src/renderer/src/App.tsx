@@ -239,6 +239,7 @@ declare global {
       openWorkspaceWindow: (profileId: string, workspaceId: string, workspaceName: string, targetTabId?: string) => Promise<void>
       getOpenWorkspaceWindows: () => Promise<{ profileId: string; workspaceId: string }[]>
       getLastUsedWorkspace: (profileId: string) => Promise<string | null>
+      getWorkspaceUsage: () => Promise<Record<string, number>>
       setWindowTitle: (title: string) => Promise<void>
       setTitleBarOverlay: (options: { color: string; symbolColor: string; height: number }) => Promise<void>
       toggleUiDevTools?: () => Promise<void>
@@ -1766,6 +1767,9 @@ export default function App() {
         return
       case 'help':
         toggleHelpPanel()
+        return
+      // INSERT's (lib/vim-mode.ts): typed in COMMAND it has nothing to do.
+      case 'one-command':
         return
     }
     if (isPageCommand(command)) {
