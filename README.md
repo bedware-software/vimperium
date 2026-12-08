@@ -90,7 +90,7 @@ In COMMAND every row of the Sidebar, of a list page, of the Command Palette and 
 
 ### Sidebar
 
-Tabs and groups in one column, each row with its label. The arrows move a cursor without showing anything and `Enter` shows the row picked; `Shift+↓/↑` pick several rows; `←`/`→` fold and unfold a group; `Ctrl+j`/`Ctrl+k` carry the tab or group up and down; `m` opens the row's menu. `Tab` shows or hides the Sidebar, and it can hide by itself in INSERT. A row shows a speaker on a tab playing sound and the interval on one that reloads by itself.
+Tabs and groups in one column, each row with its label. The arrows move a cursor without showing anything and `Enter` shows the row picked, while `Ctrl+Tab` / `Ctrl+Shift+Tab` show the next or previous tab at once; `Shift+↓/↑` pick several rows; `←`/`→` fold and unfold a group; `Ctrl+j`/`Ctrl+k` carry the tab or group up and down; `m` opens the row's menu. `Tab` shows or hides the Sidebar, and it can hide by itself in INSERT. A row shows a speaker on a tab playing sound and the interval on one that reloads by itself.
 
 ### Tab groups
 
