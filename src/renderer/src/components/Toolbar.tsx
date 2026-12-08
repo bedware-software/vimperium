@@ -253,8 +253,17 @@ function Dropdown(props: DropdownTriggerProps) {
         onClick={(e) => handleToggle(e.detail === 0)}
         className="shrink-0"
       >
-        {/* No colour of their own: the button's, which turns with its plate. */}
-        <Icon size={13} />
+        {/* A profile's colour, its tile as in its menu; else the button's
+            own, which turns with its plate. */}
+        {selected?.color ? (
+          <span
+            data-group-container=""
+            className="flex size-4 items-center justify-center rounded-[3px]"
+            style={{ ['--gc' as string]: selected.color, backgroundColor: 'var(--gc-resolved)', color: 'var(--gc-text)' }}
+          >
+            <Icon size={10} strokeWidth={2.5} />
+          </span>
+        ) : <Icon size={13} />}
         <span className="max-w-[100px] truncate">{selected?.name || label}</span>
         <ChevronDown size={12} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
       </Button>
