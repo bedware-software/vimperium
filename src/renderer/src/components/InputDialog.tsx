@@ -137,7 +137,7 @@ export function InputDialog({ open, title, placeholder, defaultValue = '', confi
             placeholder={placeholder}
           />
           {colors && (
-            <div className="flex flex-wrap items-center gap-1 mt-3" role="radiogroup" aria-label="Colour">
+            <div className="flex flex-wrap items-center gap-1 mt-3" role="radiogroup" aria-label="Color">
               {colors.map((c) => (
                 <ColorSwatch
                   key={c.value}
@@ -171,7 +171,7 @@ export function InputDialog({ open, title, placeholder, defaultValue = '', confi
         <HintBar>
           <Hint label={confirmLabel} keys={['Enter']} />
           {vim.mode === 'command' && <Hint label="Type" keys={vimKeyCaps(vimKeymap, 'insert-mode')} />}
-          {vim.mode === 'command' && colors && <Hint label="Colour" keys={['h', 'l']} />}
+          {vim.mode === 'command' && colors && <Hint label="Color" keys={['h', 'l']} />}
           {vim.mode === 'insert' && <Hint label="Command mode" keys={[LEAVE_INSERT_CAP]} />}
           <Hint label="Cancel" keys={['Esc']} />
         </HintBar>
