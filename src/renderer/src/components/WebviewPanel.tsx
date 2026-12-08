@@ -808,7 +808,7 @@ export function WebviewPanel({ splitPickerKeymap, splitPickerFocusTick, vimKeyma
         <CertWarningOverlay
           url={activeCertError.url}
           code={activeCertError.description || `Error ${activeCertError.code}`}
-          backKey={vimKeyCaps(vimKeymap, 'back')[0]}
+          keys={!!vimKeymap}
           onBack={() => handleCertBack(activeCertError)}
           onContinue={() => handleCertContinue(activeCertError)}
         />
@@ -836,24 +836,23 @@ function UnknownInternalPage({ url }: { url: string }) {
  * Vim's COMMAND keys over an error drawn in the page's place, while the page
  * itself is hidden under it: the window's reload key (r) tries the page
  * again, its back key gets away from it, Enter presses the main button.
- * Shift+Enter presses the other one (past a bad certificate): a chord, so
- * a stray Enter never goes on to an unsafe site.
+ * Past a bad certificate Esc goes back too, and c continues: a letter of
+ * its own, so a stray Enter never goes on to an unsafe site.
  */
-function OverlayKeys({ onEnter, onShiftEnter, onReload, onBack }: {
+function OverlayKeys({ onEnter, onEscape, onContinue, onReload, onBack }: {
   onEnter: () => void
-  onShiftEnter?: () => void
+  onEscape?: () => void
+  onContinue?: () => void
   onReload?: () => void
   onBack?: () => void
 }) {
   usePageKeys({
     intercept: (e) => {
-      if (e.key !== 'Enter' || e.ctrlKey || e.metaKey || e.altKey) return false
-      if (e.shiftKey) {
-        if (!onShiftEnter) return false
-        onShiftEnter()
-        return true
-      }
-      onEnter()
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false
+      if (e.key === 'Enter') onEnter()
+      else if (e.key === 'Escape' && onEscape) onEscape()
+      else if (e.code === 'KeyC' && onContinue) onContinue()
+      else return false
       return true
     },
     command: (command) => {
@@ -869,14 +868,14 @@ function OverlayKeys({ onEnter, onShiftEnter, onReload, onBack }: {
 function CertWarningOverlay({
   url,
   code,
-  backKey,
+  keys,
   onBack,
   onContinue,
 }: {
   url: string
   code: string
-  /** Vim's back key, which goes back to safety too; none with Vim off. */
-  backKey?: string
+  /** Vim mode is on: the buttons show their keys. */
+  keys: boolean
   onBack: () => void
   onContinue: () => void
 }) {
@@ -890,7 +889,7 @@ function CertWarningOverlay({
   }
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-background text-foreground">
-      <OverlayKeys onEnter={onBack} onShiftEnter={onContinue} onBack={onBack} />
+      <OverlayKeys onEnter={onBack} onEscape={onBack} onContinue={onContinue} onBack={onBack} />
       <div className="w-full max-w-[560px] px-8">
         <IconPlate tone="error" size="lg" className="mb-5">
           <ShieldAlert size={26} strokeWidth={1.75} />
@@ -906,14 +905,14 @@ function CertWarningOverlay({
             onClick={onBack}
           >
             Back to safety
-            {backKey && <Kbd on="button">{backKey}</Kbd>}
+            {keys && <Kbd on="button">Enter</Kbd>}
           </Button>
           <span className="flex min-w-0 items-center gap-2">
             {/* The whole host: the link's own ellipsis hid what it goes to. */}
             <LinkButton className="whitespace-normal break-all text-left" onClick={onContinue}>
               Continue to {hostname} (unsafe)
             </LinkButton>
-            {backKey && <Kbd>Shift+Enter</Kbd>}
+            {keys && <Kbd>c</Kbd>}
           </span>
         </div>
       </div>
