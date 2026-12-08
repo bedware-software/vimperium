@@ -1995,12 +1995,21 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       key={id}
                       current={activeTab === id}
                       icon={<Icon size={14} />}
-                      side={vimNav && inNav
-                        ? <RowHint mode={vim.mode} label={navLabels[SETTINGS_SECTIONS.findIndex((section) => section.id === id)]} pending={vim.pending} />
-                        : undefined}
+                      className="relative"
                       onClick={() => setActiveTab(id)}
                     >
                       {label}
+                      {/* Over the icon's top-left corner, where VimFormLabels puts a label. */}
+                      {vimNav && inNav && (
+                        <span aria-hidden="true" className="absolute pointer-events-none" style={{ left: -6, top: -7 }}>
+                          <RowHint
+                            mode={vim.mode}
+                            label={navLabels[SETTINGS_SECTIONS.findIndex((section) => section.id === id)]}
+                            pending={vim.pending}
+                            className="bw-vimlabel"
+                          />
+                        </span>
+                      )}
                     </NavItem>
                   )
                 })}
