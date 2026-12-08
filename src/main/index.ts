@@ -1173,9 +1173,13 @@ function installShortcutInterceptor(source: Electron.WebContents, targetWindow: 
     }
     if (input.type !== 'keyDown' && input.type !== 'rawKeyDown') return
 
+    // Keys injected by remappers (Runwa's SendInput sends wScan 0) arrive
+    // with an empty `code`: Chromium derives it from the scan code. So each
+    // check takes `key` as well; `code` alone keeps Ctrl+[ working in the
+    // Russian layout, where `key` is 'х'.
     // Ctrl+[ — vim's other Esc — leaves INSERT from anywhere, even a page
     // that keeps Esc to itself.
-    if (input.control && !input.meta && !input.alt && !input.shift && input.code === 'BracketLeft') {
+    if (input.control && !input.meta && !input.alt && !input.shift && (input.code === 'BracketLeft' || input.key === '[')) {
       event.preventDefault()
       if (!targetWindow.isDestroyed()) targetWindow.webContents.send('shortcut', 'command-mode')
       return
@@ -1183,7 +1187,7 @@ function installShortcutInterceptor(source: Electron.WebContents, targetWindow: 
     // Ctrl+Tab / Ctrl+Shift+Tab — the next and the previous tab, as in
     // every browser, from the page or the chrome, in any mode. Vim's keymap
     // takes Ctrl only with a letter or a digit, so this one is caught here.
-    if (input.control && !input.meta && !input.alt && input.code === 'Tab') {
+    if (input.control && !input.meta && !input.alt && (input.code === 'Tab' || input.key === 'Tab')) {
       event.preventDefault()
       if (!targetWindow.isDestroyed()) targetWindow.webContents.send('shortcut', input.shift ? 'prev-tab' : 'next-tab')
       return
