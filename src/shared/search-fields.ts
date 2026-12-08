@@ -5,7 +5,8 @@
 // what's typed as it is, not its letters spread about (the two together too). Profiles have a
 // name and nothing else.
 
-export type SearchFieldKind = 'tab' | 'tabGroup' | 'workspace'
+/** `download`: the Downloads page's filter, the same setting's row. */
+export type SearchFieldKind = 'tab' | 'tabGroup' | 'workspace' | 'download'
 
 export interface SearchFieldOption {
   id: string
@@ -20,6 +21,7 @@ export const SEARCH_FIELD_KINDS: ReadonlyArray<{ kind: SearchFieldKind; label: s
   { kind: 'tab', label: 'Tabs' },
   { kind: 'tabGroup', label: 'Tab groups' },
   { kind: 'workspace', label: 'Workspaces' },
+  { kind: 'download', label: 'Downloads page' },
 ]
 
 /** Each kind's fields in the order the search goes by them: the first
@@ -39,6 +41,11 @@ export const SEARCH_FIELD_OPTIONS: Record<SearchFieldKind, readonly SearchFieldO
     { id: 'name', label: 'Name', hint: "The workspace's name", weight: 1 },
     { id: 'path', label: 'Path', hint: "Its profile's name", weight: 0.7 },
   ],
+  download: [
+    { id: 'name', label: 'File name', hint: "The file's name", weight: 1 },
+    { id: 'site', label: 'Site', hint: 'The site it came from (getbb.app, github.com)', weight: 0.7 },
+    { id: 'url', label: 'Address', hint: "The whole download link: a file host's letters match too", weight: 0.5 },
+  ],
 }
 
 export type SearchFields = Record<SearchFieldKind, string[]>
@@ -47,6 +54,9 @@ export const DEFAULT_SEARCH_FIELDS: SearchFields = {
   tab: ['name', 'comment', 'url'],
   tabGroup: ['name', 'path'],
   workspace: ['name', 'path'],
+  // By name only: a link's host (release-assets.githubusercontent.com)
+  // matched what nobody typed it for.
+  download: ['name'],
 }
 
 /** Saved fields with only what exists, in the options' order; a kind with

@@ -14,8 +14,9 @@
 // selected row's menu, w g t p pick the kind searched (workspaces, groups,
 // tabs, profiles — ahead of the keymap's own g… and t… here), Tab flips
 // the scope, and Esc closes the page — back to the tab you were
-// on. Workspaces have an order instead of a scope, Tab cycling it:
-// Recent (frecency from main's store.ts, across profiles), as stored, A–Z.
+// on. Workspaces have a sort instead of a scope, as every page's: s the
+// next — Recent (frecency from main's store.ts, across profiles), as
+// stored, by name — S the other way.
 // Every result wears a label that picks it (lib/hint-labels.ts), the one
 // the Sidebar gives the same tab or group. The kind picked here is the one
 // f opens the page on next time; f, typed here, types in the bar again.
@@ -34,8 +35,8 @@ import { useSearchFields } from '../lib/search-fields'
 import { SEARCH_FIELD_OPTIONS, type SearchFieldKind } from '../../../shared/search-fields'
 import { useHintLabels, useHintTargets, useReservedHintKeys } from '../lib/hint-labels'
 import { ColumnsSwitch, usePageColumns, type Columns } from './ColumnsSwitch'
-import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, WorkspaceOrderSwitch, listBoxClass, listColumnCount } from './ListPage'
-import { ORDER_KEY, orderWorkspaces, useWorkspaceOrder, useWorkspaceUsage } from '../lib/workspace-order'
+import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, SortSwitch, listBoxClass, listColumnCount } from './ListPage'
+import { SORT_NEXT_KEY, SORT_REVERSE_KEY, WORKSPACE_ORDERS, WORKSPACE_ORDER_LABELS, WORKSPACE_ORDER_TITLES, orderWorkspaces, useWorkspaceSort, useWorkspaceUsage } from '../lib/workspace-order'
 import { usePageKeys, useOneCommand } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
 import type { VimKeymap } from '../lib/vim-keymap'
@@ -265,7 +266,8 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
   const [filter, setFilter] = useState<FilterType>(() =>
     request.v !== handledRequest ? request.filter ?? loadFilter() : shownFilter ?? loadFilter())
   const [scope, setScope] = useState<SearchScope>(loadScope)
-  const [order, setOrder, cycleOrder] = useWorkspaceOrder()
+  const wsSort = useWorkspaceSort()
+  const order = wsSort.sort
   const [selected, setSelected] = useState(0)
   const [rowDialog, setRowDialog] = useState<RowDialog | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -421,8 +423,8 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
   /** How many rows a line of the layout holds now. */
   const perLine = (): number => (columns === 1 ? 1 : listColumnCount(boxRef.current))
   // No result's label starts with a kind's key.
-  // s cycles the workspaces' order: no row's label starts with it then.
-  useReservedHintKeys(filter === 'workspace' ? [...TYPE_KEY_LIST, ORDER_KEY] : TYPE_KEY_LIST)
+  // s sorts the workspaces: no row's label starts with it then.
+  useReservedHintKeys(filter === 'workspace' ? [...TYPE_KEY_LIST, SORT_NEXT_KEY] : TYPE_KEY_LIST)
   // The Sidebar's row says what's searched.
   useEffect(() => {
     useAppStore.getState().updateTabTitle(tabId, `Search Everything: ${TYPE_LABELS[filter]}`)
@@ -435,10 +437,9 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
     })
   }
 
-  /** Tab: the scope for tabs and groups, the order for workspaces. */
+  /** Tab: the scope, for tabs and groups. */
   const tabSwitch = (): void => {
     if (scopeApplies) toggleScope()
-    else if (isWorkspaces) cycleOrder()
   }
 
   /** A key typed in the bar but Enter and Esc. */
@@ -603,22 +604,30 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
   const hintLabels = useHintLabels()
   // <C-f> in the bar: the next key is COMMAND's, so its keys show.
   const oneCommandWaiting = useOneCommand((s) => s.waiting)
+  // The sort's keys while they work: COMMAND, or the next key after Ctrl+F.
+  const sortKeysShown = vimMode === 'command' || oneCommandWaiting
 
   usePageKeys({
     intercept: (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false
+      if (e.metaKey || e.ctrlKey || e.altKey) return false
+      const token = keyTokenFromEvent(e)
+      // s S: the workspaces' sort, the next and the other way — every
+      // page's sort's keys.
+      if (isWorkspaces && token === SORT_NEXT_KEY) {
+        wsSort.next()
+        return true
+      }
+      if (isWorkspaces && token === SORT_REVERSE_KEY) {
+        wsSort.reverse()
+        return true
+      }
+      if (e.shiftKey) return false
       // Esc closes the page: the tab you were on shows again.
       if (e.key === 'Escape') return closePage('search')
-      const token = keyTokenFromEvent(e)
       // w g t p: what's searched. Ahead of the keymap's own g… and t… here.
       const kind = FILTER_TYPES.find((type) => TYPE_KEYS[type] === token)
       if (kind) {
         selectFilter(kind)
-        return true
-      }
-      // s: the workspaces' order, as Downloads' sort.
-      if (isWorkspaces && token === ORDER_KEY) {
-        cycleOrder()
         return true
       }
       // c: one column or two.
@@ -738,7 +747,16 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
             />
           )}
           {isWorkspaces && (
-            <WorkspaceOrderSwitch order={order} onChange={setOrder} keyCap={vimMode === 'command' || oneCommandWaiting ? ORDER_KEY : 'Tab'} className="ml-auto" />
+            <SortSwitch
+              keys={WORKSPACE_ORDERS}
+              labels={WORKSPACE_ORDER_LABELS}
+              titles={WORKSPACE_ORDER_TITLES}
+              sort={wsSort.sort}
+              onPick={wsSort.pick}
+              nextKey={sortKeysShown ? SORT_NEXT_KEY : undefined}
+              reverseKey={sortKeysShown ? SORT_REVERSE_KEY : undefined}
+              className="ml-auto"
+            />
           )}
           <ColumnsSwitch
             columns={columns}

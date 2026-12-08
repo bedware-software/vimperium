@@ -14,7 +14,7 @@ import { pageWidthClass, type Columns } from './ColumnsSwitch'
 import type { VimMode } from '../lib/vim-mode'
 import { cn } from '../lib/utils'
 import { Kbd, Segmented, Switch } from '@bedware/ui'
-import { WORKSPACE_ORDERS, WORKSPACE_ORDER_LABELS, WORKSPACE_ORDER_TITLES, type WorkspaceOrder } from '../lib/workspace-order'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide } from 'lucide-react'
 
 /** The page's root: the scroller. */
 export const LIST_PAGE_ROOT = 'absolute inset-0 z-50 overflow-y-auto [scrollbar-gutter:stable] bg-background text-foreground select-none'
@@ -141,38 +141,47 @@ export function ColourTile({ icon: Icon, colour }: {
   )
 }
 
-/** "Sort by" and the key that cycles the sort, ahead of a page's sort
- *  switch — Downloads', the workspaces' order: every page's sort reads
- *  alike. */
-export function SortByLabel({ keyCap }: { keyCap?: string }) {
-  return (
-    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-      Sort by {keyCap && <Kbd>{keyCap}</Kbd>}
-    </span>
-  )
-}
-
-/** The workspaces' order (lib/workspace-order.ts), for a page's controls
- *  row, as Downloads' sort: "Sort by", its key, the switch. `keyCap`: the
- *  key that cycles it now, if any. */
-export function WorkspaceOrderSwitch({ order, onChange, keyCap, className }: {
-  order: WorkspaceOrder
-  onChange: (next: WorkspaceOrder) => void
-  keyCap?: string
+/** A page's sort — Downloads', the workspaces' order (lib/workspace-order.ts):
+ *  every one reads alike. "Sort by" and its key, then the sorts; the one
+ *  in use wears an arrow for its way. Clicking it turns it the other way,
+ *  another switches to that one. `nextKey` / `reverseKey`: COMMAND's keys
+ *  (s, S), shown only while they work. */
+export function SortSwitch<K extends string>({ keys, labels, titles, sort, onPick, nextKey, reverseKey, label = 'Sort by', className }: {
+  keys: readonly K[]
+  labels: Record<K, string>
+  titles?: Partial<Record<K, string>>
+  sort: { key: K; dir: 'asc' | 'desc' }
+  onPick: (key: K) => void
+  nextKey?: string
+  reverseKey?: string
+  label?: string
   className?: string
 }) {
   return (
     <span className={cn('flex shrink-0 items-center gap-2', className)}>
-      <SortByLabel keyCap={keyCap} />
+      <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+        {label} {nextKey && <Kbd>{nextKey}</Kbd>}
+      </span>
       <Segmented size="sm" tabbable={false}
-        label="Sort by"
-        value={order}
-        onChange={onChange}
-        options={WORKSPACE_ORDERS.map((value) => ({
-          value,
-          title: keyCap ? `${WORKSPACE_ORDER_TITLES[value]} (${keyCap} cycles)` : WORKSPACE_ORDER_TITLES[value],
-          label: WORKSPACE_ORDER_LABELS[value],
-        }))}
+        label={label}
+        value={sort.key}
+        onChange={onPick}
+        options={keys.map((key) => {
+          const active = sort.key === key
+          const what = titles?.[key] ?? `Sort by ${labels[key].toLowerCase()}`
+          return {
+            value: key,
+            label: (
+              <>
+                {labels[key]}
+                {active && (sort.dir === 'desc' ? <ArrowDownWideNarrow size={13} /> : <ArrowUpNarrowWide size={13} />)}
+              </>
+            ),
+            title: active
+              ? `The other way${reverseKey ? ` (${reverseKey})` : ''}`
+              : `${what}${nextKey ? ` (${nextKey} for the next)` : ''}`,
+          }
+        })}
       />
     </span>
   )

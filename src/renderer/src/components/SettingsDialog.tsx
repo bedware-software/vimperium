@@ -497,7 +497,7 @@ function normalizeKnownKeybindings(
 /** What each page is about: its header's second line. */
 const PAGE_DESCRIPTIONS: Record<SettingsSection, string> = {
   general: 'What a new tab opens and where the keyboard goes, the search engine and bangs, the default browser, and wiping everything.',
-  search: 'Which fields Search Everything looks through for tabs, groups and workspaces.',
+  search: 'Which fields Search Everything and the Downloads page look through.',
   appearance: 'The theme and its background, how Vim\'s mode is shown, and whether the interface moves.',
   darkPages: 'Vimperium\'s own dark mode for web pages — done by Chromium as the page paints, so it\'s instant on every page, its frames included, and never slows a page down. Changes apply right away.',
   passwords: 'Fill website sign-ins and offer to save changes. Passwords are encrypted with Windows DPAPI or macOS Keychain and stay on this device.',
@@ -2955,8 +2955,8 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
             <div className="space-y-6">
               {/* Search Everything: what its filter goes by. */}
               <div>
-                <SectionTitle title="Search Everything Goes By" description={<>
-                  What the filter of Search Everything looks through, for each kind of thing, in the order it goes by them: a match in an earlier one comes up higher. <span className="font-mono">&gt;</span> first in the filter looks through all of it whatever is picked here; <span className="font-mono">=</span> first finds only what&apos;s typed as it is, not its letters spread about.
+                <SectionTitle title="Search Goes By" description={<>
+                  What the filter of Search Everything (and the Downloads page&apos;s) looks through, for each kind of thing, in the order it goes by them: a match in an earlier one comes up higher. In Search Everything <span className="font-mono">&gt;</span> first in the filter looks through all of it whatever is picked here; <span className="font-mono">=</span> first finds only what&apos;s typed as it is, not its letters spread about.
                 </>} />
                 <div className="flex flex-col gap-2">
                   {SEARCH_FIELD_KINDS.map(({ kind, label }) => (

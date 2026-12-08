@@ -29,11 +29,11 @@ import { usePageKeys, useOneCommand } from '../lib/vim-mode'
 import type { VimMode } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
 import { ColumnsSwitch, usePageColumns } from './ColumnsSwitch'
-import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL_TALL, ListPageHeader, PageScopeSwitch, WorkspaceOrderSwitch, listBoxClass, listColumnCount } from './ListPage'
+import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL_TALL, ListPageHeader, PageScopeSwitch, SortSwitch, listBoxClass, listColumnCount } from './ListPage'
 import { GroupPill } from './GroupPill'
 import { RowCap } from './KeyHints'
 import { Hint, HintBar, Kbd, Segmented } from '@bedware/ui'
-import { ORDER_KEY, orderWorkspaces, useWorkspaceOrder, useWorkspaceUsage } from '../lib/workspace-order'
+import { SORT_NEXT_KEY, SORT_REVERSE_KEY, WORKSPACE_ORDERS, WORKSPACE_ORDER_LABELS, WORKSPACE_ORDER_TITLES, orderWorkspaces, useWorkspaceSort, useWorkspaceUsage } from '../lib/workspace-order'
 import { profileColour } from '../lib/profile-colour'
 
 export interface PlacePageProps {
@@ -267,7 +267,8 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
     : page === 'open-link' && canPassOn ? LINK_KINDS : KINDS
   const shownKind: PlaceKind = kinds.includes(kind) ? kind : 'workspace'
   // Workspaces in Search Everything's order, the one choice for both.
-  const [order, setOrder, cycleOrder] = useWorkspaceOrder()
+  const wsSort = useWorkspaceSort()
+  const order = wsSort.sort
   const orderShown = shownKind === 'workspace'
   const usage = useWorkspaceUsage(has && orderShown, requestV)
   const rows = useMemo(() => {
@@ -279,8 +280,8 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
     for (const row of allRows) out[row.kind]++
     return out
   }, [allRows])
-  // s cycles the workspaces' order: no row's label starts with it then.
-  useReservedHintKeys(orderShown ? [...KIND_KEY_LIST, ORDER_KEY] : KIND_KEY_LIST)
+  // s sorts the workspaces: no row's label starts with it then.
+  useReservedHintKeys(orderShown ? [...KIND_KEY_LIST, SORT_NEXT_KEY] : KIND_KEY_LIST)
 
   const tabCount = request?.kind === 'tabs' ? request.tabIds.length : 0
   const heading = page === 'open-link'
@@ -368,11 +369,9 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
     setScope(next)
     saveScope(scopeFor, next)
   }
-  /** Tab: the scope where there is one, else the workspaces' order — as
-   *  in Search Everything. */
+  /** Tab: the scope, where there is one. */
   const tabSwitch = (): void => {
     if (scopeShown) toggleScope()
-    else if (orderShown) cycleOrder()
   }
 
   // The Sidebar's row says what's asked.
@@ -519,11 +518,23 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
   // Ctrl+F in the bar: the next key is COMMAND's — its keys show, as there.
   const oneCommandWaiting = useOneCommand((st) => st.waiting)
   const keysMode: VimMode | null = oneCommandWaiting ? 'command' : vimMode
+  const sortKeysShown = keysMode === 'command'
 
   usePageKeys({
     intercept: (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return false
       if (e.key === 'Enter') return enter(e)
+      // s S: the workspaces' sort, the next and the other way — every
+      // page's sort's keys.
+      const sortToken = keyTokenFromEvent(e)
+      if (orderShown && sortToken === SORT_NEXT_KEY) {
+        wsSort.next()
+        return true
+      }
+      if (orderShown && sortToken === SORT_REVERSE_KEY) {
+        wsSort.reverse()
+        return true
+      }
       if (e.shiftKey) return false
       if (e.key === 'Escape') {
         giveUp()
@@ -534,11 +545,6 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
       const picked = kinds.find((k) => KIND_KEYS[k] === token)
       if (picked) {
         setKind(picked)
-        return true
-      }
-      // s: the workspaces' order, as Downloads' sort.
-      if (orderShown && token === ORDER_KEY) {
-        cycleOrder()
         return true
       }
       if (columnsKey(e)) return true
@@ -684,12 +690,16 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
           />
         )}
         {orderShown && (
-          <WorkspaceOrderSwitch
-            order={order}
-            onChange={setOrder}
-            keyCap={keysMode === 'command' ? ORDER_KEY : scopeShown ? undefined : 'Tab'}
-            className={scopeShown ? undefined : 'ml-auto'}
-          />
+<SortSwitch
+              keys={WORKSPACE_ORDERS}
+              labels={WORKSPACE_ORDER_LABELS}
+              titles={WORKSPACE_ORDER_TITLES}
+              sort={wsSort.sort}
+              onPick={wsSort.pick}
+              nextKey={sortKeysShown ? SORT_NEXT_KEY : undefined}
+              reverseKey={sortKeysShown ? SORT_REVERSE_KEY : undefined}
+              className={scopeShown ? undefined : 'ml-auto'}
+            />
         )}
         <ColumnsSwitch
           columns={columns}

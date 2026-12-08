@@ -748,7 +748,7 @@ export function WebviewPanel({ splitPickerKeymap, splitPickerFocusTick, vimKeyma
 
       {activeInternalUrl && activeTabId && (() => {
         switch (internalPageOf(activeInternalUrl)) {
-          case 'downloads': return <DownloadsPage />
+          case 'downloads': return <DownloadsPage vimMode={vimMode} />
           case 'bangs': return <BangsPage />
           case 'search':
             return (

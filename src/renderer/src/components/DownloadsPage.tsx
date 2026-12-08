@@ -11,11 +11,13 @@
 // every key the page has no use for — ob, Tab, Ctrl+J/K, ; — is the window's.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { SortByLabel } from './ListPage'
+import { SortSwitch } from './ListPage'
+import type { VimMode } from '../lib/vim-mode'
+import { useSearchFields } from '../lib/search-fields'
 import {
   Download as DownloadIcon, File, FileArchive, FileAudio, FileCode, FileImage, FileText, FileVideo,
   Folder, FolderOpen, Link2, Pause, Play, RotateCw, Trash2, X,
-  ArrowDownWideNarrow, ArrowUpNarrowWide, type LucideIcon,
+  type LucideIcon,
 } from 'lucide-react'
 import type { DownloadEntry } from '../App'
 import { useAppStore } from '../store/app-store'
@@ -66,7 +68,7 @@ type DownloadsAction = ListMove
 export const DOWNLOADS_KEYS: PageKeyTable<DownloadsAction> = {
   ...LIST_MOVES,
   primary: ['<CR>'],
-  showInFolder: ['F', 'f'],
+  showInFolder: ['f', 'F'],
   copy: [cmd('copy-url'), 'c'],
   pause: ['<Space>', 'p'],
   retry: [cmd('reload')],
@@ -243,7 +245,7 @@ type Row =
   | { kind: 'day'; key: string; label: string }
   | { kind: 'item'; key: string; entry: DownloadEntry }
 
-export function DownloadsPage() {
+export function DownloadsPage({ vimMode }: { vimMode: VimMode | null }) {
   const [entries, setEntries] = useState<DownloadEntry[]>([])
   const [loaded, setLoaded] = useState(false)
   const [sort, setSort] = useState<SortState>(loadSort)
@@ -327,13 +329,17 @@ export function DownloadsPage() {
     [entries, hiddenIds],
   )
 
+  // What the filter looks through: Settings → Search, the file's name by
+  // default.
+  const fields = useSearchFields((st) => st.fields.download)
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const has = (value: string | undefined): boolean => !!value && value.toLowerCase().includes(q)
     const matched = q
       ? shown.filter((e) =>
-          e.filename.toLowerCase().includes(q) ||
-          e.url.toLowerCase().includes(q) ||
-          (e.originUrl ?? '').toLowerCase().includes(q))
+          (fields.includes('name') && has(e.filename)) ||
+          (fields.includes('site') && has(hostOf(e.originUrl || e.url))) ||
+          (fields.includes('url') && (has(e.url) || has(e.originUrl))))
       : shown.slice()
     const sign = sort.dir === 'asc' ? 1 : -1
     matched.sort((a, b) => {
@@ -345,7 +351,7 @@ export function DownloadsPage() {
       return cmp !== 0 ? cmp * sign : b.startedAt - a.startedAt
     })
     return matched
-  }, [shown, query, sort])
+  }, [shown, query, sort, fields])
 
   // Date sort reads best under day headings, the way Chrome groups its page.
   const rows = useMemo(() => {
@@ -660,6 +666,9 @@ export function DownloadsPage() {
     },
   })
   const keyOf = pageKeys.key
+  /** An action's key on its button: none while typing in the filter
+   *  (INSERT), where the keys type instead. */
+  const capOf = (action: DownloadsAction): string | undefined => (vimMode === 'insert' ? undefined : keyOf(action))
   /** An action's key for the hint bar; none when the keymap took them all. */
   const hintKeys = (action: DownloadsAction): string[] => {
     const key = keyOf(action)
@@ -713,7 +722,7 @@ export function DownloadsPage() {
             variant="secondary"
             size="sm"
             icon={<Trash2 size={13} />}
-            keys={keyOf('clear')}
+            keys={capOf('clear')}
             onClick={clearFinished}
             disabled={!hasFinished}
             title={`${titleWithKey('Remove every finished download from the list', keyOf('clear'))}. Files stay on disk.`}
@@ -726,32 +735,14 @@ export function DownloadsPage() {
               ? <>Filtered by “<span className="text-foreground">{query.trim()}</span>” · {visible.length} of {shown.length}</>
               : null}
           </span>
-          <div className="flex items-center gap-2">
-            <SortByLabel keyCap={keyOf('sort')} />
-            <Segmented
-              size="sm"
-              label="Sort downloads"
-              value={sort.key}
-              options={SORT_KEYS.map((key) => {
-                const active = sort.key === key
-                return {
-                  value: key,
-                  label: (
-                    <>
-                      {SORT_LABELS[key]}
-                      {active && (sort.dir === 'desc'
-                        ? <ArrowDownWideNarrow size={13} />
-                        : <ArrowUpNarrowWide size={13} />)}
-                    </>
-                  ),
-                  title: active
-                    ? titleWithKey('Reverse the order', keyOf('reverse'))
-                    : `Sort by ${SORT_LABELS[key].toLowerCase()}${keyOf('sort') ? ` (${keyOf('sort')} cycles)` : ''}`,
-                }
-              })}
-              onChange={pickSort}
-            />
-          </div>
+          <SortSwitch
+            keys={SORT_KEYS}
+            labels={SORT_LABELS}
+            sort={sort}
+            onPick={pickSort}
+            nextKey={capOf('sort')}
+            reverseKey={capOf('reverse')}
+          />
         </div>
       </div>
 
@@ -785,7 +776,7 @@ export function DownloadsPage() {
                 selected={row.entry.id === selected?.id}
                 showDate={sort.key !== 'date'}
                 osIcon={osIcons.get(row.entry.id) ?? null}
-                keyOf={keyOf}
+                keyOf={capOf}
                 onSelect={() => { setSelectedId(row.entry.id); focusList() }}
                 onPrimary={() => primary(row.entry)}
                 onOpen={() => open(row.entry)}
@@ -919,17 +910,10 @@ function DownloadRow({
         )}
       </div>
 
-      <div className="w-24 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
-        {!live && <div>{formatBytes(sizeOf(entry))}</div>}
-        <div>{timeLabel(entry.startedAt, showDate)}</div>
-      </div>
-
       {/* Row actions, each with its name and key: always shown on the
           cursor row, on hover elsewhere. Out of the Tab order — the keys
           reach every one of them. */}
-      {/* One width on every row, whatever buttons it has: the size and
-          time stay in one column. */}
-      <div className={`flex w-[26rem] shrink-0 items-center justify-end gap-0.5 ${
+      <div className={`flex shrink-0 items-center justify-end gap-0.5 ${
         selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
       }`}>
         {entry.state === 'progressing' && (
@@ -956,6 +940,13 @@ function DownloadRow({
           keyCap={keyOf('remove')}
           onClick={onRemove}
         />
+      </div>
+
+      {/* After the buttons, at the right edge: size and time in one
+          column down the list. */}
+      <div className="w-24 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
+        {!live && <div>{formatBytes(sizeOf(entry))}</div>}
+        <div>{timeLabel(entry.startedAt, showDate)}</div>
       </div>
     </div>
   )
