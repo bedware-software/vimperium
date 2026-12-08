@@ -217,6 +217,7 @@ export function settingsFor(overrides = {}) {
 export function fixtures({ version }) {
   return {
     version,
+    otherBrowsers: [{ id: 'edge', name: 'Microsoft Edge' }, { id: 'chrome', name: 'Google Chrome' }],
     bangs,
     downloads,
     bookshelf,

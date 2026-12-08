@@ -13,7 +13,8 @@ import type { ComponentType, CSSProperties, ReactNode } from 'react'
 import { pageWidthClass, type Columns } from './ColumnsSwitch'
 import type { VimMode } from '../lib/vim-mode'
 import { cn } from '../lib/utils'
-import { Switch } from '@bedware/ui'
+import { Segmented, Switch } from '@bedware/ui'
+import { WORKSPACE_ORDERS, WORKSPACE_ORDER_LABELS, WORKSPACE_ORDER_TITLES, type WorkspaceOrder } from '../lib/workspace-order'
 
 /** The page's root: the scroller. */
 export const LIST_PAGE_ROOT = 'absolute inset-0 z-50 overflow-y-auto [scrollbar-gutter:stable] bg-background text-foreground select-none'
@@ -110,6 +111,48 @@ export function EntityIcon({ icon: Icon, mode, index, count, size = 16, classNam
       size={size}
       className={cn(!mode && 'text-muted-foreground/60', className)}
       style={{ ...(mode ? { color: gradientColour(mode, count > 1 ? index / (count - 1) : 0) } : null), ...style }}
+    />
+  )
+}
+
+/** A row's icon on a tile of its colour — a profile's (lib/profile-colour.ts)
+ *  or a group's own; none, a plain muted one. The mode's gradient was a
+ *  thin yellow line in light COMMAND, lost on white and on the yellow
+ *  selected row. */
+export function ColourTile({ icon: Icon, colour }: {
+  icon: ComponentType<{ size?: number; strokeWidth?: number }>
+  colour?: string
+}) {
+  return (
+    <span
+      data-group-container={colour ? '' : undefined}
+      className={cn('flex size-6 items-center justify-center rounded-md', !colour && 'bg-muted text-muted-foreground')}
+      style={colour ? { ['--gc' as string]: colour, backgroundColor: 'var(--gc-resolved)', color: 'var(--gc-text)' } : undefined}
+    >
+      <Icon size={14} strokeWidth={2.25} />
+    </span>
+  )
+}
+
+/** The workspaces' order (lib/workspace-order.ts), for a page's controls
+ *  row. `keyCap`: the key that cycles it there, if any. */
+export function WorkspaceOrderSwitch({ order, onChange, keyCap, className }: {
+  order: WorkspaceOrder
+  onChange: (next: WorkspaceOrder) => void
+  keyCap?: string
+  className?: string
+}) {
+  return (
+    <Segmented size="sm" tabbable={false}
+      label="Order"
+      className={cn('shrink-0', className)}
+      value={order}
+      onChange={onChange}
+      options={WORKSPACE_ORDERS.map((value) => ({
+        value,
+        title: keyCap ? `${WORKSPACE_ORDER_TITLES[value]} (${keyCap})` : WORKSPACE_ORDER_TITLES[value],
+        label: WORKSPACE_ORDER_LABELS[value],
+      }))}
     />
   )
 }

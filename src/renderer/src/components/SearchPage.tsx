@@ -34,7 +34,8 @@ import { useSearchFields } from '../lib/search-fields'
 import { SEARCH_FIELD_OPTIONS, type SearchFieldKind } from '../../../shared/search-fields'
 import { useHintLabels, useHintTargets, useReservedHintKeys } from '../lib/hint-labels'
 import { ColumnsSwitch, usePageColumns, type Columns } from './ColumnsSwitch'
-import { LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, listBoxClass, listColumnCount } from './ListPage'
+import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, WorkspaceOrderSwitch, listBoxClass, listColumnCount } from './ListPage'
+import { orderWorkspaces, useWorkspaceOrder, useWorkspaceUsage } from '../lib/workspace-order'
 import { usePageKeys, useOneCommand } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
 import type { VimKeymap } from '../lib/vim-keymap'
@@ -78,21 +79,12 @@ const TYPE_LABELS: Record<FilterType, string> = {
 }
 
 /** A profile's, workspace's or group's icon on a tile of its profile's
- *  colour (a group's own). The mode's gradient was a thin yellow line in
- *  light COMMAND, lost on white and on the yellow selected row. */
-function RowIcon({ icon: Icon, item }: { icon: typeof User; item: SearchableItem }) {
+ *  colour (a group's own). */
+function RowIcon({ icon, item }: { icon: typeof User; item: SearchableItem }) {
   const colour = item.type === 'tabGroup' && item.groupColor
     ? item.groupColor
     : profileColour(useAppStore.getState().profiles, item.profileId)
-  return (
-    <span
-      data-group-container=""
-      className="flex size-6 items-center justify-center rounded-md"
-      style={{ ['--gc' as string]: colour, backgroundColor: 'var(--gc-resolved)', color: 'var(--gc-text)' }}
-    >
-      <Icon size={14} strokeWidth={2.25} />
-    </span>
-  )
+  return <ColourTile icon={icon} colour={colour} />
 }
 
 /** The bar's placeholder: what's searched, and where. */
@@ -104,35 +96,6 @@ function placeholderFor(filter: FilterType, scoped: boolean | null): string {
 
 /** Where tab groups / tabs are searched: every workspace or only the one this window shows. */
 type SearchScope = 'all' | 'current'
-
-/** How workspaces are listed: by use (main's frecency, every profile
- *  together), as the profiles store them, or by name. */
-type WorkspaceOrder = 'recent' | 'stored' | 'name'
-const WORKSPACE_ORDERS: readonly WorkspaceOrder[] = ['recent', 'stored', 'name']
-const WORKSPACE_ORDER_LABELS: Record<WorkspaceOrder, string> = { recent: 'Recent', stored: 'As is', name: 'A–Z' }
-const ORDER_STORAGE_KEY = 'vimperium-search-workspace-order'
-
-function loadOrder(): WorkspaceOrder {
-  try {
-    const raw = localStorage.getItem(ORDER_STORAGE_KEY)
-    if ((WORKSPACE_ORDERS as readonly string[]).includes(raw ?? '')) return raw as WorkspaceOrder
-  } catch { /* no storage: the default */ }
-  return 'recent'
-}
-
-function saveOrder(order: WorkspaceOrder): void {
-  try { localStorage.setItem(ORDER_STORAGE_KEY, order) } catch { /* not remembered */ }
-}
-
-/** Workspaces in `order`; a stable sort, so ties (never used) keep the
- *  stored order, which the fuzzy filter then breaks ties by too. */
-function orderWorkspaces(items: SearchableItem[], order: WorkspaceOrder, usage: Record<string, number>): SearchableItem[] {
-  if (order === 'stored') return items
-  const sorted = [...items]
-  if (order === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }))
-  else sorted.sort((a, b) => (usage[b.id] ?? 0) - (usage[a.id] ?? 0))
-  return sorted
-}
 
 const FILTER_STORAGE_KEY = 'vimperium-search-filter'
 const SCOPE_STORAGE_KEY = 'vimperium-search-scope'
@@ -302,8 +265,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
   const [filter, setFilter] = useState<FilterType>(() =>
     request.v !== handledRequest ? request.filter ?? loadFilter() : shownFilter ?? loadFilter())
   const [scope, setScope] = useState<SearchScope>(loadScope)
-  const [order, setOrder] = useState<WorkspaceOrder>(loadOrder)
-  const [usage, setUsage] = useState<Record<string, number>>({})
+  const [order, setOrder, cycleOrder] = useWorkspaceOrder()
   const [selected, setSelected] = useState(0)
   const [rowDialog, setRowDialog] = useState<RowDialog | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -332,17 +294,10 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
   )
   const isWorkspaces = filter === 'workspace'
   // Read each time the workspaces are shown: other windows' focus counts too.
-  useEffect(() => {
-    if (!isWorkspaces) return
-    let live = true
-    void (window.electronAPI.getWorkspaceUsage?.() ?? Promise.resolve({}))
-      .then((next) => { if (live) setUsage(next) })
-      .catch((err) => log.warn('search: workspace usage unavailable', { err: String(err) }))
-    return () => { live = false }
-  }, [isWorkspaces])
+  const usage = useWorkspaceUsage(isWorkspaces)
   const items = useMemo(() => {
     const kind = inScope.filter((item) => item.type === filter)
-    return isWorkspaces ? orderWorkspaces(kind, order, usage) : kind
+    return isWorkspaces ? orderWorkspaces(kind, order, usage, (item) => item.id, (item) => item.name) : kind
   }, [inScope, filter, isWorkspaces, order, usage])
 
   /** Each kind's count where it's searched, for the chips. */
@@ -479,13 +434,6 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
     })
   }
 
-  const cycleOrder = (): void => {
-    setOrder((prev) => {
-      const next = WORKSPACE_ORDERS[(WORKSPACE_ORDERS.indexOf(prev) + 1) % WORKSPACE_ORDERS.length]
-      saveOrder(next)
-      return next
-    })
-  }
   /** Tab: the scope for tabs and groups, the order for workspaces. */
   const tabSwitch = (): void => {
     if (scopeApplies) toggleScope()
@@ -784,19 +732,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
             />
           )}
           {isWorkspaces && (
-            <Segmented size="sm" tabbable={false}
-              label="Order"
-              className="ml-auto shrink-0"
-              value={order}
-              onChange={(next) => { setOrder(next); saveOrder(next) }}
-              options={WORKSPACE_ORDERS.map((value) => ({
-                value,
-                title: value === 'recent'
-                  ? 'Used most and lately first, every profile together (Tab)'
-                  : value === 'stored' ? 'As the profiles list them (Tab)' : 'By name (Tab)',
-                label: WORKSPACE_ORDER_LABELS[value],
-              }))}
-            />
+            <WorkspaceOrderSwitch order={order} onChange={setOrder} keyCap="Tab" className="ml-auto" />
           )}
           <ColumnsSwitch
             columns={columns}

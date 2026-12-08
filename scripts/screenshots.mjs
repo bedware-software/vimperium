@@ -223,6 +223,13 @@ await frame('window-outline-indicator', { settings: { vimIndicator: 'outline' } 
 // Pages the app draws itself.
 await frame('page-blank', { url: 'about:blank', placeholder: false })
 await frame('page-search', { url: 'vimperium://search' }, keys('f', 'l', 'u'))
+// A link another app handed over: where it opens.
+const openLink = async (page) => {
+  await page.evaluate(() => window.__shots.emit('onOpenExternalUrl', 'https://docs.example.com/guides/getting-started/installation?ref=newsletter&utm_source=mail'))
+  await page.waitForTimeout(600)
+}
+await frame('page-open-link', { placeholder: false }, openLink)
+await frame('page-open-link-light', { placeholder: false, theme: 'light' }, openLink)
 await frame('page-downloads', { url: 'vimperium://downloads' })
 await frame('page-downloads-light', { url: 'vimperium://downloads', theme: 'light' })
 await frame('page-bangs', { url: 'vimperium://bangs' })

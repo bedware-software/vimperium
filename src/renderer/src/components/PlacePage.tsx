@@ -29,10 +29,12 @@ import { usePageKeys } from '../lib/vim-mode'
 import type { VimMode } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
 import { ColumnsSwitch, usePageColumns } from './ColumnsSwitch'
-import { EntityIcon, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, listBoxClass, listColumnCount } from './ListPage'
+import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, WorkspaceOrderSwitch, listBoxClass, listColumnCount } from './ListPage'
 import { GroupPill } from './GroupPill'
 import { RowCap } from './KeyHints'
-import { Button, Kbd, Segmented } from '@bedware/ui'
+import { Hint, HintBar, Kbd, Segmented } from '@bedware/ui'
+import { orderWorkspaces, useWorkspaceOrder, useWorkspaceUsage } from '../lib/workspace-order'
+import { profileColour } from '../lib/profile-colour'
 
 export interface PlacePageProps {
   page: 'move' | 'open-link'
@@ -56,6 +58,9 @@ interface Row {
   pathText: string
   note?: string
   kind: 'workspace' | 'group' | 'browser'
+  /** Its workspace and that one's profile: the order's use, the tile's colour. */
+  workspaceId?: string
+  profileId?: string
 }
 
 type Scope = 'current' | 'all'
@@ -207,6 +212,8 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
             pathText: `${p.name} / ${w.name}`,
             note: `${tabCount} tabs`,
             kind: 'workspace',
+            workspaceId: w.id,
+            profileId: p.id,
           })
         }
       }
@@ -217,12 +224,22 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
     const browserRows: Row[] = page === 'open-link'
       ? browsers.map((b) => ({ id: `browser:${b.id}`, label: b.name, crumbs: [], pathText: '', kind: 'browser' as const }))
       : []
-    let items = buildDestinationItems(profiles, scope, windowWorkspaceId)
+    // Every workspace, as Search Everything lists them; the scope narrows
+    // the groups to this workspace's.
+    let items = buildDestinationItems(profiles, 'all', windowWorkspaceId)
+    if (scope === 'current' && windowWorkspaceId) {
+      items = items.filter((item) => {
+        const target = decodeTarget(item.id)
+        return !target.groupId || target.workspaceId === windowWorkspaceId
+      })
+    }
     // Where every moving tab already is isn't somewhere to move them.
     const sources = new Set(movingTabs.map((t) => encodeTarget(t.workspaceId, t.groupId)))
     if (sources.size === 1) items = items.filter((item) => !sources.has(item.id))
+    const profileOf = new Map(profiles.flatMap((p) => p.workspaces.map((w) => [w.id, p.id] as const)))
     return [...items.map((item) => {
       const path = (item.path ?? []).map((segment) => segment.label)
+      const target = decodeTarget(item.id)
       return {
         id: item.id,
         label: item.label,
@@ -230,7 +247,9 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
         crumbs: path.slice(0, -1),
         pathText: path.join(' / '),
         note: item.trailingNote,
-        kind: decodeTarget(item.id).groupId ? 'group' as const : 'workspace' as const,
+        kind: target.groupId ? 'group' as const : 'workspace' as const,
+        workspaceId: target.workspaceId,
+        profileId: profileOf.get(target.workspaceId),
       }
     }), ...browserRows]
   }, [page, browsers, request, profiles, scope, windowProfileId, windowWorkspaceId, movingGroup, movingTabs])
@@ -240,10 +259,14 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
     ? ['workspace']
     : page === 'open-link' && canPassOn ? LINK_KINDS : KINDS
   const shownKind: PlaceKind = kinds.includes(kind) ? kind : 'workspace'
-  const rows = useMemo(
-    () => allRows.filter((row) => row.kind === shownKind),
-    [allRows, shownKind],
-  )
+  // Workspaces in Search Everything's order, the one choice for both.
+  const [order, setOrder, cycleOrder] = useWorkspaceOrder()
+  const orderShown = shownKind === 'workspace'
+  const usage = useWorkspaceUsage(has && orderShown, requestV)
+  const rows = useMemo(() => {
+    const kindRows = allRows.filter((row) => row.kind === shownKind)
+    return orderShown ? orderWorkspaces(kindRows, order, usage, (row) => row.workspaceId ?? '', (row) => row.label) : kindRows
+  }, [allRows, shownKind, orderShown, order, usage])
   const kindCounts = useMemo(() => {
     const out: Record<PlaceKind, number> = { workspace: 0, group: 0, browser: 0 }
     for (const row of allRows) out[row.kind]++
@@ -258,7 +281,10 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
   const scopeLabels = request?.kind === 'group'
     ? { current: 'This profile', all: 'All profiles' }
     : { current: 'This workspace', all: 'All workspaces' }
-  const scopeShown = shownKind !== 'browser' && (request?.kind === 'group' ? !!windowProfileId : !!windowWorkspaceId)
+  // A group's move: this profile or every one. A tab or a link: the scope
+  // is the groups' — the workspaces are all there, in their order, as in
+  // Search Everything.
+  const scopeShown = request?.kind === 'group' ? !!windowProfileId : shownKind === 'group' && !!windowWorkspaceId
 
   const typed = useAddressFilter(page, has ? {
     label: heading,
@@ -333,6 +359,12 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
     const next: Scope = scope === 'all' ? 'current' : 'all'
     setScope(next)
     saveScope(scopeFor, next)
+  }
+  /** Tab: the scope where there is one, else the workspaces' order — as
+   *  in Search Everything. */
+  const tabSwitch = (): void => {
+    if (scopeShown) toggleScope()
+    else if (orderShown) cycleOrder()
   }
 
   // The Sidebar's row says what's asked.
@@ -458,7 +490,7 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
   const barKey = (e: AddressFilterKeyEvent): boolean => {
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey
     if (e.key === 'Tab' && plain) {
-      toggleScope()
+      tabSwitch()
       return true
     }
     if (!plain || e.shiftKey) return false
@@ -495,7 +527,7 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
       }
       if (columnsKey(e)) return true
       if (token === '<Tab>') {
-        toggleScope()
+        tabSwitch()
         return true
       }
       return false
@@ -531,7 +563,7 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
     else if (e.key === 'ArrowUp') moveBy(-1)
     else if (e.key === 'Enter') enter(e)
     else if (e.key === 'Escape') giveUp()
-    else if (e.key === 'Tab') toggleScope()
+    else if (e.key === 'Tab') tabSwitch()
     else handled = false
     if (handled) e.preventDefault()
   }
@@ -554,14 +586,48 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
           ? <>Moving <span className="font-medium text-foreground">{tabCount} tabs</span></>
           : <>Moving <span className="font-medium text-foreground">{movingTabs[0]?.title ?? ''}</span></>
 
+  // What Enter does, and its company: the page's hint bar at its foot, as
+  // the bar the window shows for a prefix — the header keeps only what
+  // picks the rows.
+  const enterKey = <span className="flex items-center">{enterCap}</span>
+  const actions = shownKind === 'browser'
+    ? [
+        <Hint key="browser" label={failedBrowser ? `${failedBrowser.name} couldn't open it — open in another` : 'Open in that browser'} keys={[enterKey]} />,
+      ]
+    : page === 'move'
+      ? [
+          <Hint key="go" label="Move and go there" keys={[enterKey]} />,
+          <Hint key="stay" label="Move and stay here" keys={[<span key="k" className="flex items-center gap-0.5">⇧{enterCap}</span>]} />,
+        ]
+      : [
+          <Hint key="here" label="Open it there" keys={[enterKey]} />,
+          ...(canPassOn ? [
+            <button
+              key="pass"
+              type="button"
+              tabIndex={-1}
+              onClick={() => { void passOn() }}
+              title={`Pass the link on to another browser (${passOnKeys}); Settings → General changes which`}
+              className="flex items-center gap-1 rounded hover:text-foreground"
+            >
+              <Globe size={12} className="shrink-0" />
+              <Hint
+                label={otherBrowser ? `Open in ${otherBrowser.name}` : 'Other browser'}
+                keys={[<span key="k" className="flex items-center gap-0.5">{isMac ? '⌘' : 'Ctrl+'}{enterCap}</span>]}
+              />
+            </button>,
+          ] : []),
+        ]
+
   return (
     <div ref={listRef} className={LIST_PAGE_ROOT} role="region" aria-label={heading} onMouseDown={keepFocus}>
+      <div className="flex min-h-full flex-col">
       <ListPageHeader
         columns={columns}
         title={(
           <>
             <HeadIcon size={18} className="shrink-0 text-ink" />
-            <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">{heading}</h1>
+            <h1 className="shrink-0 text-lg font-semibold tracking-tight">{heading}</h1>
             {/* What's being placed. */}
             <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{subject}</span>
           </>
@@ -592,51 +658,34 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
             })}
           />
         )}
-        {/* What Enter does, and Shift+Enter: said in full. */}
-        <div className="ml-auto flex shrink-0 items-center gap-3 px-2 text-xs text-muted-foreground">
-          {shownKind === 'browser' ? (
-            <span className="flex items-center gap-1" title={`The browser picked is remembered for ${passOnKeys}; Settings → General changes it`}>
-              {failedBrowser ? `${failedBrowser.name} couldn't open it — open in another` : 'Open in that browser'}
-              <Kbd className="flex items-center font-mono text-[10px]">{enterCap}</Kbd>
-            </span>
-          ) : page === 'move' ? (
-            <>
-              <span className="flex items-center gap-1" title="Enter moves it and shows it in its new place">
-                Move and go there <Kbd className="flex items-center font-mono text-[10px]">{enterCap}</Kbd>
-              </span>
-              <span className="flex items-center gap-1" title="Shift+Enter moves it and leaves you on the tab you were on">
-                Move and stay here <Kbd className="flex items-center gap-0.5 font-mono text-[10px]">⇧{enterCap}</Kbd>
-              </span>
-            </>
-          ) : (
-            <span className="flex items-center gap-1">Open it there <Kbd className="flex items-center font-mono text-[10px]">{enterCap}</Kbd></span>
-          )}
-        </div>
-        {page === 'open-link' && shownKind !== 'browser' && canPassOn && (
-          <Button
-            variant="ghost"
-            tabIndex={-1}
-            icon={<Globe size={13} />}
-            keys={<span className="flex items-center gap-0.5">{isMac ? '⌘' : 'Ctrl+'}{enterCap}</span>}
-            onClick={() => { void passOn() }}
-            title={`Pass the link on to another browser (${passOnKeys})`}
-            className="shrink-0"
-          >
-            {otherBrowser ? `Open in ${otherBrowser.name}` : 'Other browser'}
-          </Button>
-        )}
         {scopeShown && (
           <PageScopeSwitch
             on={scope === 'current'}
             label={scopeLabels[scope]}
             onToggle={toggleScope}
             title="Only where you are, or everywhere (Tab)"
+            className="ml-auto"
           />
         )}
-        <ColumnsSwitch columns={columns} onChange={setColumns} keyFree={columnsKeyFree} many vimMode={vimMode} className="ml-2" />
+        {orderShown && (
+          <WorkspaceOrderSwitch
+            order={order}
+            onChange={setOrder}
+            keyCap={scopeShown ? undefined : 'Tab'}
+            className={scopeShown ? undefined : 'ml-auto'}
+          />
+        )}
+        <ColumnsSwitch
+          columns={columns}
+          onChange={setColumns}
+          keyFree={columnsKeyFree}
+          many
+          vimMode={vimMode}
+          className={scopeShown || orderShown ? 'ml-2' : 'ml-auto'}
+        />
       </ListPageHeader>
 
-      <div>
+      <div className="flex-1">
         <div ref={boxRef} className={listBoxClass(columns, true, true)} role="listbox" aria-label={heading}>
           {results.length === 0 && (
             <p className="col-span-full py-16 text-center text-sm text-muted-foreground">
@@ -660,13 +709,12 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
               }`}
             >
               <RowCap mode={vimMode} label={hintsOn ? hintLabels.get(`place:${row.id}`) : undefined} pending={vimPending} index={idx} />
+              {/* As Search Everything's: a tile in the profile's colour, a
+                  group's in its own. */}
               <span className="flex w-6 shrink-0 items-center">
-                <EntityIcon
+                <ColourTile
                   icon={row.kind === 'group' ? Layers : row.kind === 'browser' ? Globe : Layout}
-                  mode={vimMode}
-                  index={idx}
-                  count={results.length}
-                  style={row.color ? { color: 'var(--gc-resolved)' } : undefined}
+                  colour={row.kind === 'browser' ? undefined : row.color ?? (row.profileId ? profileColour(profiles, row.profileId) : undefined)}
                 />
               </span>
               {/* Single-cell grid: a row with no breadcrumb is as tall as one with. */}
@@ -690,6 +738,13 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
             </div>
           ))}
         </div>
+      </div>
+
+      {/* What Enter does here; COMMAND's prefixes put theirs in the
+          window's own bar below this. */}
+      <HintBar className="sticky bottom-0 z-20">
+        <div className="flex min-w-0 items-center gap-4 overflow-hidden whitespace-nowrap">{actions}</div>
+      </HintBar>
       </div>
     </div>
   )
