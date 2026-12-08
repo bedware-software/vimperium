@@ -25,7 +25,7 @@ import { closePageTab } from '../lib/page-nav'
 import { clearMoveRequest, nextLink, useLinkRequest, useMoveRequest } from '../lib/place-page'
 import { buildDestinationItems, decodeTarget, encodeTarget } from '../lib/tab-destinations'
 import { useHintLabels, useHintTargets, useReservedHintKeys } from '../lib/hint-labels'
-import { usePageKeys } from '../lib/vim-mode'
+import { usePageKeys, useOneCommand } from '../lib/vim-mode'
 import type { VimMode } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
 import { ColumnsSwitch, usePageColumns } from './ColumnsSwitch'
@@ -508,6 +508,9 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
     ? results.map((row) => ({ id: `place:${row.id}`, name: row.label, activate: () => { void place(row, false) } }))
     : null)
   const hintLabels = useHintLabels()
+  // Ctrl+F in the bar: the next key is COMMAND's — its keys show, as there.
+  const oneCommandWaiting = useOneCommand((st) => st.waiting)
+  const keysMode: VimMode | null = oneCommandWaiting ? 'command' : vimMode
 
   usePageKeys({
     intercept: (e) => {
@@ -651,7 +654,7 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
                   <>
                     {KIND_LABELS[k]}
                     <span className="tabular-nums opacity-50">{shownKind === k ? countLabel : kindCounts[k]}</span>
-                    {vimMode === 'command' && kinds.length > 1 && <Kbd on="button">{KIND_KEYS[k]}</Kbd>}
+                    {keysMode === 'command' && kinds.length > 1 && <Kbd on="button">{KIND_KEYS[k]}</Kbd>}
                   </>
                 ),
               }
@@ -680,7 +683,7 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
           onChange={setColumns}
           keyFree={columnsKeyFree}
           many
-          vimMode={vimMode}
+          vimMode={keysMode}
           className={scopeShown || orderShown ? 'ml-2' : 'ml-auto'}
         />
       </ListPageHeader>

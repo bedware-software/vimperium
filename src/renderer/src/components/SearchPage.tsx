@@ -740,7 +740,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
             keyFree={columnsKeyFree}
             many={manyColumns}
             locked={columnsLocked}
-            vimMode={vimMode}
+            vimMode={oneCommandWaiting ? 'command' : vimMode}
             className={(scopeApplies && windowWorkspaceId) || isWorkspaces ? 'ml-2' : 'ml-auto'}
           />
       </ListPageHeader>
