@@ -33,7 +33,7 @@ import { useSearchFields } from '../lib/search-fields'
 import { SEARCH_FIELD_OPTIONS, type SearchFieldKind } from '../../../shared/search-fields'
 import { useHintLabels, useHintTargets, useReservedHintKeys } from '../lib/hint-labels'
 import { ColumnsSwitch, usePageColumns, type Columns } from './ColumnsSwitch'
-import { EntityIcon, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, listBoxClass, listColumnCount } from './ListPage'
+import { LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, listBoxClass, listColumnCount } from './ListPage'
 import { usePageKeys, useOneCommand } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
 import type { VimKeymap } from '../lib/vim-keymap'
@@ -76,17 +76,6 @@ const TYPE_LABELS: Record<FilterType, string> = {
   tab: 'Tabs',
 }
 
-// TEMP icon variants for the owner to pick from (localStorage
-// vimperium-search-icon-variant): tile, profile, ink; else the old one.
-type IconVariant = 'old' | 'tile' | 'profile' | 'ink'
-function loadIconVariant(): IconVariant {
-  try {
-    const raw = localStorage.getItem('vimperium-search-icon-variant')
-    if (raw === 'tile' || raw === 'profile' || raw === 'ink') return raw
-  } catch { /* the old one */ }
-  return 'old'
-}
-
 /** Hues far apart, for the first profiles; more go round again. */
 const PROFILE_HUES = ['#5681B8', '#D08866', '#7FB87F', '#B488C9', '#C4A140', '#7AAFAF']
 
@@ -96,44 +85,19 @@ function profileColour(profileId: string): string {
   return PROFILE_HUES[Math.max(0, at) % PROFILE_HUES.length]
 }
 
-function RowIcon({ icon: Icon, item, variant, mode, index, count }: {
-  icon: typeof User
-  item: SearchableItem
-  variant: IconVariant
-  mode: VimMode | null
-  index: number
-  count: number
-}) {
-  const group = item.type === 'tabGroup' && item.groupColor ? item.groupColor : null
-  if (variant === 'tile') {
-    return (
-      <span className="flex size-6 items-center justify-center rounded-md bg-foreground/10 text-foreground">
-        <Icon size={14} strokeWidth={2.25} style={group ? { color: 'var(--gc-resolved)' } : undefined} />
-      </span>
-    )
-  }
-  if (variant === 'profile') {
-    return (
-      <span
-        data-group-container=""
-        className="flex size-6 items-center justify-center rounded-md"
-        style={{ ['--gc' as string]: group ?? profileColour(item.profileId), backgroundColor: 'var(--gc-resolved)', color: 'var(--gc-text)' }}
-      >
-        <Icon size={14} strokeWidth={2.25} />
-      </span>
-    )
-  }
-  if (variant === 'ink') {
-    return <Icon size={16} strokeWidth={2.25} className="text-foreground/80" style={group ? { color: 'var(--gc-resolved)' } : undefined} />
-  }
+/** A profile's, workspace's or group's icon on a tile of its profile's
+ *  colour (a group's own). The mode's gradient was a thin yellow line in
+ *  light COMMAND, lost on white and on the yellow selected row. */
+function RowIcon({ icon: Icon, item }: { icon: typeof User; item: SearchableItem }) {
+  const colour = item.type === 'tabGroup' && item.groupColor ? item.groupColor : profileColour(item.profileId)
   return (
-    <EntityIcon
-      icon={Icon}
-      mode={mode}
-      index={index}
-      count={count}
-      style={group ? { color: 'var(--gc-resolved)' } : undefined}
-    />
+    <span
+      data-group-container=""
+      className="flex size-6 items-center justify-center rounded-md"
+      style={{ ['--gc' as string]: colour, backgroundColor: 'var(--gc-resolved)', color: 'var(--gc-text)' }}
+    >
+      <Icon size={14} strokeWidth={2.25} />
+    </span>
   )
 }
 
@@ -345,7 +309,6 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
     request.v !== handledRequest ? request.filter ?? loadFilter() : shownFilter ?? loadFilter())
   const [scope, setScope] = useState<SearchScope>(loadScope)
   const [order, setOrder] = useState<WorkspaceOrder>(loadOrder)
-  const [iconVariant] = useState<IconVariant>(loadIconVariant)
   const [usage, setUsage] = useState<Record<string, number>>({})
   const [selected, setSelected] = useState(0)
   const [rowDialog, setRowDialog] = useState<RowDialog | null>(null)
@@ -897,7 +860,7 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
                       <TabFavicon favicon={item.favicon} />
                     </>
                   ) : (
-                    <RowIcon icon={TypeIcon} item={item} variant={iconVariant} mode={vimMode} index={idx} count={results.length} />
+                    <RowIcon icon={TypeIcon} item={item} />
                   )}
                 </span>
                 {/* Single-cell grid: a profile's path is just its name, so it
