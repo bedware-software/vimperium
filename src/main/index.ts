@@ -83,6 +83,7 @@ import {
   onWorkerReady,
 } from './extensions/sw-bridge'
 import { ANY_PARTITION, createWorkerQueue } from './extensions/worker-queue'
+import { initSessionCookies, restoreSessionCookies, trackSessionCookies } from './session-cookies'
 import {
   registerUserScripts,
   unregisterUserScripts,
@@ -2557,6 +2558,7 @@ export function setupPartitionSession(partition: string): void {
   installLoginHandlerOnce()
   const ses = session.fromPartition(partition)
   configureSession(ses, partition)
+  trackSessionCookies(ses, partition)
   // IPC transport to extension service workers (preload realm). Must be
   // wired before extensions load into this session so the bridge sees
   // every worker's 'starting' status.
@@ -3741,6 +3743,8 @@ app.whenReady().then(async () => {
   } catch (err) {
     log.warn('cloud-sync: init failed', String(err))
   }
+  initSessionCookies()
+  await restoreSessionCookies()
   openInitialWindows()
 
   if (BrowserWindow.getAllWindows().length === 0) {

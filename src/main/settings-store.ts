@@ -78,6 +78,9 @@ export interface Settings {
    *  resolved locally from the bang table (bangs-store.ts), whatever the
    *  search engine. */
   bangsEnabled: boolean
+  /** Session cookies (no expiry) survive a quit, as in Chrome with "Continue where you left off";
+   *  Electron drops them. See session-cookies.ts. */
+  keepSessionCookies: boolean
   proxy: ProxySettings
   /** DNS-over-HTTPS mode.
    *  - 'off': use the OS resolver only (system DNS, hosts file, corp VPN's
@@ -355,6 +358,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchSuggestions: true,
   searchFields: DEFAULT_SEARCH_FIELDS,
   bangsEnabled: true,
+  keepSessionCookies: true,
   proxy: {
     mode: 'system',
     proxyRules: '',
@@ -730,6 +734,7 @@ export function loadSettings(): Settings {
     searchSuggestions: saved?.searchSuggestions !== false,
     searchFields: normalizeSearchFields(saved?.searchFields),
     bangsEnabled: saved?.bangsEnabled !== false,
+    keepSessionCookies: saved?.keepSessionCookies !== false,
     dohMode: KNOWN_DOH_MODES.has(saved?.dohMode as string)
       ? (saved!.dohMode as 'off' | 'automatic' | 'secure')
       : DEFAULT_SETTINGS.dohMode,
@@ -791,6 +796,7 @@ export function saveSettings(settings: Settings): void {
     searchSuggestions: settings.searchSuggestions !== false,
     searchFields: normalizeSearchFields(settings.searchFields),
     bangsEnabled: settings.bangsEnabled !== false,
+    keepSessionCookies: settings.keepSessionCookies !== false,
     dohMode: KNOWN_DOH_MODES.has(settings.dohMode as string)
       ? settings.dohMode
       : DEFAULT_SETTINGS.dohMode,

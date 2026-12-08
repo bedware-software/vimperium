@@ -77,6 +77,7 @@ interface Settings {
   searchSuggestions: boolean
   searchFields?: SearchFields
   bangsEnabled: boolean
+  keepSessionCookies?: boolean
   proxy: ProxySettings
   dohMode: 'off' | 'automatic' | 'secure'
   authServerAllowlist: string
@@ -545,6 +546,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   // What Search Everything's filter goes by, per kind.
   const [searchFields, setSearchFields] = useState<SearchFields>(DEFAULT_SEARCH_FIELDS)
   const [bangsEnabled, setBangsEnabled] = useState(true)
+  const [keepSessionCookies, setKeepSessionCookies] = useState(true)
   const [proxy, setProxy] = useState<ProxySettings>({ ...DEFAULT_PROXY_SETTINGS })
   const [dohMode, setDohMode] = useState<'off' | 'automatic' | 'secure'>('automatic')
   const [authServerAllowlist, setAuthServerAllowlist] = useState('')
@@ -1003,6 +1005,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       setSearchSuggestions(settings.searchSuggestions !== false)
       setSearchFields(normalizeSearchFields(settings.searchFields))
       setBangsEnabled(settings.bangsEnabled !== false)
+      setKeepSessionCookies(settings.keepSessionCookies !== false)
       setProxy({ ...DEFAULT_PROXY_SETTINGS, ...settings.proxy })
       setDohMode(
         settings.dohMode === 'off' || settings.dohMode === 'secure' ? settings.dohMode : 'automatic'
@@ -1467,6 +1470,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       searchSuggestions,
       searchFields,
       bangsEnabled,
+      keepSessionCookies,
       proxy: normalizedProxy,
       dohMode,
       authServerAllowlist: authServerAllowlist.trim(),
@@ -2902,6 +2906,19 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                   />
                 </div>
               )}
+
+              <div>
+                <SectionTitle title="Sign-ins After Restart" />
+                <label className="flex items-center justify-between gap-4 cursor-pointer">
+                  <span>
+                    <span className="block text-sm text-foreground">Stay signed in after quitting</span>
+                    <span className="block text-[11px] text-muted-foreground mt-0.5">
+                      Keep the cookies a site sets only until the browser closes, as Chrome does when it continues where you left off — so sign-in pages without “Remember me” don&apos;t ask again after a restart. They are encrypted on this device and never synced; the site still ends its sign-in when its own session runs out. Turned off, they are forgotten at the next quit.
+                    </span>
+                  </span>
+                  <Switch label="Stay signed in after quitting" data-vim-item="general:keep-session-cookies" checked={keepSessionCookies} onChange={setKeepSessionCookies} />
+                </label>
+              </div>
 
               {/* Notifications — checks that the OS shows Vimperium's toasts, the
                   kind extensions (Claude's "needs your attention") send. */}

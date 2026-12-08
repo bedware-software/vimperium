@@ -95,6 +95,7 @@ interface Settings {
   searchFields?: SearchFields
   /** `!w vim` in the address bar — see lib/bangs.ts. */
   bangsEnabled: boolean
+  keepSessionCookies?: boolean
   dohMode: 'off' | 'automatic' | 'secure'
   authServerAllowlist: string
   passwordManager: {
