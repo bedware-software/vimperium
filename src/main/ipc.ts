@@ -3,7 +3,7 @@ import * as tls from 'tls'
 import * as fs from 'fs'
 import * as path from 'path'
 import { spawn } from 'child_process'
-import { loadState, saveState, loadLastUsedWorkspace } from './store'
+import { loadState, saveState, loadLastUsedWorkspace, loadWorkspaceUsage } from './store'
 import { loadSettings, saveSettings, syncedSettingsForSave, type Settings } from './settings-store'
 import { applySyncedDarkPages, getDarkPagesConfig, refreshDarkPagesTheme, registerDarkPagesIpc } from './dark-pages'
 import { setupPartitionSession, createWorkspaceWindow, getOpenWorkspaceWindows, rebuildMenu, applyProxySettingsToAllSessions, addBypassedCertOrigin, getBrowserActionStateForWindow, bindWebContentsToPartition, resolvePermissionRequest, getPartitionForSession, partitionForBrowserWindow } from './index'
@@ -785,6 +785,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('workspace:get-open-windows', () => getOpenWorkspaceWindows())
 
   ipcMain.handle('workspace:get-last-used', (_e, profileId: string) => loadLastUsedWorkspace(profileId))
+  ipcMain.handle('workspace:get-usage', () => loadWorkspaceUsage())
 
   ipcMain.handle('window:set-title', (_e, title: string) => {
     const win = BrowserWindow.fromWebContents(_e.sender)

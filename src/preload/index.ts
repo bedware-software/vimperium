@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('workspace:get-open-windows'),
   getLastUsedWorkspace: (profileId: string): Promise<string | null> =>
     ipcRenderer.invoke('workspace:get-last-used', profileId),
+  getWorkspaceUsage: (): Promise<Record<string, number>> =>
+    ipcRenderer.invoke('workspace:get-usage'),
   setWindowTitle: (title: string): Promise<void> => ipcRenderer.invoke('window:set-title', title),
   setTitleBarOverlay: (options: { color: string; symbolColor: string; height: number }): Promise<void> =>
     ipcRenderer.invoke('window:set-titlebar-overlay', options),

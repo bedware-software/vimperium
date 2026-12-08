@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
 import { useKeySequence as useKeySequenceIn, useVimFormMode as useVimFormModeIn } from '@bedware/ui/vim-form'
-import { COUNT_COMMANDS, isCtrlToken, keyTokenFromEvent, type VimKeymap, type VimKeymapEntries } from '../../../shared/vim-keys'
+import { COUNT_COMMANDS, isCtrlToken, keyTokenFromEvent, matchKeys, type VimKeymap, type VimKeymapEntries } from '../../../shared/vim-keys'
 import type { SidebarCommand } from './vim-keymap'
 import { log } from './log'
 import { sidebarCursorAway, sidebarRowsPicked } from './sidebar-cursor'
@@ -288,6 +289,23 @@ function leavesPageInsert(e: KeyboardEvent): boolean {
   return isOwnKeysForm(target) && !isEditable(target)
 }
 
+// ── One COMMAND key from INSERT ──
+//
+// one-command (<C-f>), typed in the address bar, makes the next key
+// COMMAND's — a page's own key (Search Everything's w g t p) or a keymap
+// sequence — and the bar keeps typing: vim's i_CTRL-O. Only the bar: a web
+// page's fields are its preload's (webview-stealth.ts), which doesn't do it.
+
+export const ONE_COMMAND = 'one-command'
+
+/** Set while one-command waits for its key: pages show their COMMAND key
+ *  hints then. */
+export const useOneCommand = create<{ waiting: boolean }>(() => ({ waiting: false }))
+
+function isAddressBar(target: EventTarget | null): boolean {
+  return target instanceof HTMLInputElement && target.id === 'url-bar'
+}
+
 // ── The main window's mode ──
 
 interface Options {
@@ -361,7 +379,11 @@ export function useVimMode({ enabled, keymap, onCommand, focusPage, isActiveTab 
   // An unfinished sequence typed in the active page, which runs COMMAND's
   // keys itself.
   const [pagePending, setPagePending] = useState('')
-  const pending = chromePending || pagePending
+  // one-command's keys so far ('' while it waits for the first), null when
+  // it isn't waiting.
+  const oneTokensRef = useRef<string[] | null>(null)
+  const [onePending, setOnePending] = useState<string | null>(null)
+  const pending = chromePending || pagePending || (onePending === null ? '' : `<C-f>${onePending}`)
   const pendingRef = useRef(chromePending)
   pendingRef.current = chromePending
   const focusPageRef = useRef(focusPage)
@@ -400,6 +422,9 @@ export function useVimMode({ enabled, keymap, onCommand, focusPage, isActiveTab 
       log.event('vim:mode', next ?? 'off', why)
       // A prefix typed in one mode isn't the next one's to finish.
       reset()
+      oneTokensRef.current = null
+      setOnePending(null)
+      useOneCommand.setState({ waiting: false })
     }
     modeRef.current = next
     insertInChromeRef.current = next === 'insert' && inChrome
@@ -473,15 +498,74 @@ export function useVimMode({ enabled, keymap, onCommand, focusPage, isActiveTab 
   }, [enabled, setMode, reset])
 
   // Pages run COMMAND's keys themselves.
+  const keymapRef = useRef(keymap)
+  keymapRef.current = keymap
   useEffect(() => {
-    keymapEntriesRef.current = [...keymap]
+    // one-command is the chrome's alone: a page in COMMAND keeps its Ctrl+F.
+    keymapEntriesRef.current = [...keymap].filter(([, command]) => command !== ONE_COMMAND)
     pushState()
   }, [keymap, pushState])
 
   useEffect(() => {
     if (!enabled) return
 
+    const endOneCommand = (): void => {
+      oneTokensRef.current = null
+      setOnePending(null)
+      useOneCommand.setState({ waiting: false })
+    }
+
+    /** one-command in the address bar: true when the key was its. */
+    const oneCommandKey = (e: KeyboardEvent): boolean => {
+      if (!isAddressBar(e.target)) {
+        if (oneTokensRef.current) endOneCommand()
+        return false
+      }
+      const token = keyTokenFromEvent(e)
+      const tokens = oneTokensRef.current
+      if (!tokens) {
+        if (!token) return false
+        const match = matchKeys(keymapRef.current, [token])
+        if (match.kind !== 'command' || match.command !== ONE_COMMAND) return false
+        oneTokensRef.current = []
+        setOnePending('')
+        useOneCommand.setState({ waiting: true })
+        log.event('vim:one-command', 'wait')
+        return true
+      }
+      // A modifier alone waits on.
+      if (!token) return false
+      if (token === '<Esc>') {
+        endOneCommand()
+        return true
+      }
+      // The page's own key first (Search Everything's kinds), as COMMAND has
+      // it; Shift too, since a page's capital is its own.
+      if (tokens.length === 0 && interceptPageKey(e)) {
+        endOneCommand()
+        return true
+      }
+      const next = [...tokens, token]
+      const match = matchKeys(keymapRef.current, next)
+      if (match.kind === 'pending') {
+        oneTokensRef.current = next
+        setOnePending(next.join(''))
+        return true
+      }
+      endOneCommand()
+      if (match.kind === 'command' && match.command !== ONE_COMMAND) {
+        log.event('vim:one-command', match.command)
+        onCommandRef.current(match.command)
+      }
+      return true
+    }
+
     const onKeyDown = (e: KeyboardEvent): void => {
+      if (modeRef.current === 'insert' && oneCommandKey(e)) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
       // Ctrl+C in the address bar or on the bang form: COMMAND.
       if (modeRef.current === 'insert' && leavesPageInsert(e)) {
         e.preventDefault()
@@ -598,6 +682,8 @@ export function useVimMode({ enabled, keymap, onCommand, focusPage, isActiveTab 
     // another app — drops it, and the which-key strip with it.
     window.addEventListener('blur', reset)
     document.addEventListener('mousedown', reset, true)
+    window.addEventListener('blur', endOneCommand)
+    document.addEventListener('mousedown', endOneCommand, true)
     return () => {
       cleanupTabEvents?.()
       cleanupCtrl?.()
@@ -606,6 +692,8 @@ export function useVimMode({ enabled, keymap, onCommand, focusPage, isActiveTab 
       window.removeEventListener('focus', onWindowFocus)
       window.removeEventListener('blur', reset)
       document.removeEventListener('mousedown', reset, true)
+      window.removeEventListener('blur', endOneCommand)
+      document.removeEventListener('mousedown', endOneCommand, true)
       document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('focusout', onFocusOut)
     }

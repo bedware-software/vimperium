@@ -49,7 +49,10 @@ export const DEFAULT_VIM_KEYMAP = `" Vim mode keys.
 " actual size. ]] and [[ follow the page's own next and previous links
 " (a results page's Next, a rel=next); <C-a> and <C-x> add one to the last
 " number in the address and take one off — page 3 to page 4. <C-v> hands
-" the next key to the page, for a site with shortcuts of its own.
+"" the next key to the page, for a site with shortcuts of its own.
+" one-command (<C-f>), typed in the address bar, makes the next key
+" COMMAND's and keeps you typing (vim's Ctrl+O in INSERT): in Search
+" Everything <C-f>w shows workspaces, <C-f>t tabs, <C-f><Tab> its switch.
 scroll-down         j
 scroll-up           k
 half-page-down      <C-d>
@@ -64,6 +67,7 @@ increment-url       <C-a>
 decrement-url       <C-x>
 pass-key            <C-v>
 insert-mode         i
+one-command         <C-f>
 focus-input         gi
 help                ?
 zoom-in             +
@@ -556,6 +560,9 @@ const NEW_IN_V23 = new Set(['auto-reload'])
 /** Commands v24 added. Their keys yield to an owner's as v12's do. */
 const NEW_IN_V24 = new Set(['go'])
 
+/** Commands v26 added. Their keys yield to an owner's as v12's do. */
+const NEW_IN_V26 = new Set(['one-command'])
+
 /** v17 defaults of the commands v18 rebound: Search Everything's filters,
  *  back on p w g t. */
 const V17_DEFAULT_KEYS: Record<string, string> = {
@@ -682,7 +689,7 @@ function sameKeys(a: string, b: string): boolean {
  */
 export function migrateVimKeymap(
   saved: string,
-  fromVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24,
+  fromVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25,
   log: (message: string) => void = () => {},
 ): string | null {
   // What the owner had, by the old name.
@@ -719,7 +726,7 @@ export function migrateVimKeymap(
   // Whether the saved keymap's version had the command: one it lacks isn't
   // missing because its owner unbound it.
   const existed = (command: string): boolean =>
-    (fromVersion <= 23 && NEW_IN_V24.has(command)) || (fromVersion <= 22 && NEW_IN_V23.has(command)) || (fromVersion <= 21 && NEW_IN_V22.has(command)) || (fromVersion <= 19 && NEW_IN_V20.has(command)) || (fromVersion <= 12 && NEW_IN_V13.has(command)) || (fromVersion <= 11 && NEW_IN_V12.has(command)) || (fromVersion <= 10 && NEW_IN_V11.has(command)) || (fromVersion <= 7 && NEW_IN_V8.has(command)) || (fromVersion <= 6 && NEW_IN_V7.has(command)) || (fromVersion <= 5 && NEW_IN_V6.has(command)) ? false
+    (fromVersion <= 25 && NEW_IN_V26.has(command)) || (fromVersion <= 23 && NEW_IN_V24.has(command)) || (fromVersion <= 22 && NEW_IN_V23.has(command)) || (fromVersion <= 21 && NEW_IN_V22.has(command)) || (fromVersion <= 19 && NEW_IN_V20.has(command)) || (fromVersion <= 12 && NEW_IN_V13.has(command)) || (fromVersion <= 11 && NEW_IN_V12.has(command)) || (fromVersion <= 10 && NEW_IN_V11.has(command)) || (fromVersion <= 7 && NEW_IN_V8.has(command)) || (fromVersion <= 6 && NEW_IN_V7.has(command)) || (fromVersion <= 5 && NEW_IN_V6.has(command)) ? false
     : fromVersion >= 3
       ? !(command in RENAMED_IN_V3)
       : !NEW_IN_V3.has(command) && !(fromVersion === 1 && NEW_IN_V2.has(command))
@@ -834,6 +841,7 @@ export function migrateVimKeymap(
     ...(fromVersion <= 22 ? NEW_IN_V23 : []),
     ...(fromVersion <= 23 ? NEW_IN_V24 : []),
     ...(fromVersion <= 24 ? Object.keys(V24_DEFAULT_KEYS) : []),
+    ...(fromVersion <= 25 ? NEW_IN_V26 : []),
   ])
   // Commands that lost every key that way, with what took them ("dd (your
   // d, half-page-down)").

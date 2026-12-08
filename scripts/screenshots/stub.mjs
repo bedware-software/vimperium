@@ -36,6 +36,7 @@ export function installStub(data) {
     getAppPaths: async () => data.paths,
     getOpenWorkspaceWindows: async () => data.openWindows,
     getLastUsedWorkspace: async () => null,
+    getWorkspaceUsage: async () => data.workspaceUsage ?? {},
     bangsList: async () => data.bangs,
     bangsSave: async (bangs) => bangs,
     downloadsList: async () => data.downloads,
