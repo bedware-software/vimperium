@@ -610,8 +610,8 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
   // arrives before vimActive does.
   const { runMenu } = useVimSidebar(vimKeymap !== null, (cmd) => handleVimCommand(cmd))
   // COMMAND's labels on the rows while the Sidebar is shown (lib/
-  // hint-labels.ts), after the group page's and the Bookshelf's: typing one
-  // shows that row — a tab's page, or a group's tabs — as stepping onto it
+  // hint-labels.ts), a set apart from the page's: typing one shows that row
+  // — a tab's page, or a group's tabs — as stepping onto it
   // (cursor-down-show / cursor-up-show) would.
   useHintTargets('sidebar', 2, visible && hintsOn && vimMode === 'command' && workspace
     ? visibleRowIds.map((id) => ({
@@ -622,8 +622,8 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
         else setActiveTab(id)
       },
     }))
-    : null)
-  const hintLabels = useHintLabels()
+    : null, 'sidebar')
+  const hintLabels = useHintLabels('sidebar')
   const rowLabel = (rowId: string): string | undefined => hintLabels.get(hintId(rowId, groupRowIds.has(rowId)))
   /** The row's label cap, in the column down the Sidebar's left edge — a
    *  tab's, a group's and a nested tab's in one line, out of the row's flow
