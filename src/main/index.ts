@@ -152,6 +152,10 @@ app.commandLine.appendSwitch(
   'UserAgentClientHint,UserAgentClientHintFullVersionList,GreaseUACH,CriticalClientHint'
 )
 
+// Windows with "Animation effects" off makes Chromium scroll in jumps everywhere (it reads
+// SPI_GETCLIENTAREAANIMATION); the owner wants smooth wheel scrolling regardless.
+if (process.platform === 'win32') app.commandLine.appendSwitch('enable-smooth-scrolling')
+
 // Always-on Chromium remote debugging. This lets the developer attach
 // DevTools to extension service workers (and any other Chromium target)
 // from a separate Chrome via chrome://inspect/#devices → Configure →
