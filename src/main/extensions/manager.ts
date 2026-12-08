@@ -1983,6 +1983,14 @@ export function getExtensionEntry(
   return { id: extensionId, path: e.path, enabled: e.enabled ?? true }
 }
 
+export function getExtensionInstallInfo(
+  extensionId: string,
+): { version: string; installedAt: number } | null {
+  const e = (store.get('extensions') as Record<string, Partial<PersistedEntry>>)[extensionId]
+  if (!e || typeof e.version !== 'string') return null
+  return { version: e.version, installedAt: e.installedAt ?? 0 }
+}
+
 /** Idempotently load an extension into a specific session. Returns true if
  *  the session already had it at the right path (or we successfully loaded
  *  it), false on error.

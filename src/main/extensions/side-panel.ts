@@ -26,7 +26,7 @@ import { BrowserWindow, Menu, WebContentsView, ipcMain, session } from 'electron
 import { join } from 'node:path'
 import { log } from '../log'
 import { registerExtensionApiHandler } from './api-ipc'
-import { sendToExtensionWorkers, setHelloExtras } from './sw-bridge'
+import { addHelloExtras, sendToExtensionWorkers } from './sw-bridge'
 import { ensureExtensionInSession, getSidePanelDefaultPath } from './manager'
 import { setupPartitionSession, shouldDropExtConsoleMessage } from '../index'
 import {
@@ -443,7 +443,7 @@ export function registerSidePanelIpc(): void {
   )
   // A (re)starting worker gets the current list with its hello reply;
   // later changes are pushed.
-  setHelloExtras(() => ({ nonTabViewIds: panelWebContentsIds() }))
+  addHelloExtras(() => ({ nonTabViewIds: panelWebContentsIds() }))
 
   ipcMain.on('sidepanel:bounds', (e, bounds: Rect) => {
     const win = BrowserWindow.fromWebContents(e.sender)

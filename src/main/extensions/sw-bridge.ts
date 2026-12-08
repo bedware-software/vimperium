@@ -253,9 +253,9 @@ export function wireServiceWorkerBridge(ses: Session, partition: string): void {
  *  handles its first event, which can arrive before any later invoke
  *  could return (the event that woke the worker is dispatched as soon as
  *  its script has run). */
-let helloExtras: () => Record<string, unknown> = () => ({})
-export function setHelloExtras(fn: () => Record<string, unknown>): void {
-  helloExtras = fn
+const helloExtras: Array<(ctx: SwBridgeContext) => Record<string, unknown>> = []
+export function addHelloExtras(fn: (ctx: SwBridgeContext) => Record<string, unknown>): void {
+  helloExtras.push(fn)
 }
 
 // Handshake: proves preload realm + IPC round-trip for a worker and
@@ -283,7 +283,15 @@ registerSwInvokeHandler('hello', (ctx, payload) => {
     versionId: ctx.versionId,
     payload,
   })
-  return { ...helloExtras(), partition: ctx.partition, extensionId: ctx.extensionId, ts: Date.now() }
+  const extras: Record<string, unknown> = {}
+  for (const fn of helloExtras) {
+    try {
+      Object.assign(extras, fn(ctx))
+    } catch (err) {
+      log.warn('sw-bridge: hello extras threw', { extensionId: ctx.extensionId, err: String(err) })
+    }
+  }
+  return { ...extras, partition: ctx.partition, extensionId: ctx.extensionId, ts: Date.now() }
 })
 
 // Diagnostics from the SW shim (replaces the sw-shim-error HTTP beacon).
