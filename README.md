@@ -154,7 +154,7 @@ The address bar has no frame, only a line under it. `e` types in it with the add
 
 ### Dark pages
 
-A built-in dark mode for web pages: Chromium darkens each page as it paints — no white flash, frames included — and a site with a dark theme of its own shows it. `D` switches it for the site; the moon in the address bar sets brightness, contrast and warmth, and Settings keeps the per-site rules.
+A built-in dark mode for web pages: Chromium darkens each page as it paints — no white flash, frames included — and a site with a dark theme of its own shows it. `D` switches it for the site. The moon in the address bar (`oD`) sets brightness, contrast, warmth and mono — for all pages, or for this site alone over them — each with its own key; Settings keeps the per-site rules.
 
 ### Themes
 

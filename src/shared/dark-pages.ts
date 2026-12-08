@@ -8,7 +8,8 @@
 // (prefers-color-scheme: dark); in the 'smart' style — and on a site the user
 // marked Dark — Chromium also darkens whatever the site paints light, at
 // paint time, so there's nothing to parse and nothing to flash. The comfort
-// sliders tone dark pages down with one filter on the page's root.
+// sliders tone dark pages down with one filter on the page's root: one set
+// for every page, and a site can have its own, slider by slider.
 
 import { PSEUDO_FULLSCREEN_ROOT_ATTR } from './page-markers'
 
@@ -27,14 +28,25 @@ export interface DarkPagesConfig {
   contrast: number
   /** Sepia, 0–100. */
   warmth: number
+  /** Greyscale, 0–100: how much colour is taken out. */
+  mono: number
   /** Per-site rules by host (`github.com` covers its subdomains too). */
   sites: Record<string, DarkPagesRule>
+  /** Per-site comfort, by host as `sites`: the sliders a site sets for
+   *  itself; the rest it takes from the ones above. Apart from `sites` so a
+   *  device still on the old shape keeps the rules it understands. */
+  siteComfort: Record<string, Partial<DarkPagesComfort>>
 }
+
+export const COMFORT_KEYS = ['brightness', 'contrast', 'warmth', 'mono'] as const
+export type ComfortKey = (typeof COMFORT_KEYS)[number]
+export type DarkPagesComfort = Pick<DarkPagesConfig, ComfortKey>
 
 export const DARK_PAGES_LIMITS = {
   brightness: { min: 50, max: 150, default: 100 },
   contrast: { min: 50, max: 150, default: 100 },
   warmth: { min: 0, max: 100, default: 0 },
+  mono: { min: 0, max: 100, default: 0 },
 } as const
 
 export const DEFAULT_DARK_PAGES: DarkPagesConfig = {
@@ -43,7 +55,9 @@ export const DEFAULT_DARK_PAGES: DarkPagesConfig = {
   brightness: DARK_PAGES_LIMITS.brightness.default,
   contrast: DARK_PAGES_LIMITS.contrast.default,
   warmth: DARK_PAGES_LIMITS.warmth.default,
+  mono: DARK_PAGES_LIMITS.mono.default,
   sites: {},
+  siteComfort: {},
 }
 
 const MAX_SITES = 2000
@@ -83,14 +97,36 @@ export function normalizeDarkPages(raw: unknown): DarkPagesConfig {
       if (host && (rule === 'dark' || rule === 'light')) sites[host] = rule
     }
   }
+  const siteComfort: Record<string, Partial<DarkPagesComfort>> = {}
+  if (r.siteComfort && typeof r.siteComfort === 'object') {
+    for (const [key, raw] of Object.entries(r.siteComfort as Record<string, unknown>)) {
+      if (Object.keys(siteComfort).length >= MAX_SITES) break
+      const host = normalizeSiteKey(key)
+      const own = normalizeComfortPatch(raw)
+      if (host && own) siteComfort[host] = own
+    }
+  }
   return {
     mode: r.mode === 'on' || r.mode === 'theme' ? r.mode : 'off',
     style: r.style === 'native' ? 'native' : 'smart',
     brightness: clampPercent(r.brightness, DARK_PAGES_LIMITS.brightness),
     contrast: clampPercent(r.contrast, DARK_PAGES_LIMITS.contrast),
     warmth: clampPercent(r.warmth, DARK_PAGES_LIMITS.warmth),
+    mono: clampPercent(r.mono, DARK_PAGES_LIMITS.mono),
     sites,
+    siteComfort,
   }
+}
+
+/** The sliders a patch sets, each clamped; null when it sets none. */
+export function normalizeComfortPatch(raw: unknown): Partial<DarkPagesComfort> | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const out: Partial<DarkPagesComfort> = {}
+  for (const key of COMFORT_KEYS) {
+    if (typeof r[key] === 'number' && Number.isFinite(r[key])) out[key] = clampPercent(r[key], DARK_PAGES_LIMITS[key])
+  }
+  return Object.keys(out).length > 0 ? out : null
 }
 
 /** Schemes whose pages Dark pages leaves alone: DevTools, Chromium's own and
@@ -117,22 +153,45 @@ export function siteKeyOf(url: string): string | null {
   }
 }
 
+/** The host and its parent domains, closest first: where a site's setting
+ *  is looked for. */
+function sitesUp(host: string): string[] {
+  if (host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host)) return [host]
+  const labels = host.split('.')
+  return labels.map((_, i) => labels.slice(i).join('.'))
+}
+
 /** The rule that applies to a page — its host's, or the closest parent
  *  domain's — and the key it's stored under. */
 export function siteRuleFor(config: DarkPagesConfig, url: string): { site: string; rule: DarkPagesRule } | null {
   const host = siteKeyOf(url)
   if (!host) return null
-  if (host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host)) {
-    const rule = config.sites[host]
-    return rule ? { site: host, rule } : null
-  }
-  const labels = host.split('.')
-  for (let i = 0; i < labels.length; i++) {
-    const site = labels.slice(i).join('.')
+  for (const site of sitesUp(host)) {
     const rule = config.sites[site]
     if (rule) return { site, rule }
   }
   return null
+}
+
+/** The site comfort that applies to a page — its host's, or the closest
+ *  parent domain's — and the key it's stored under. */
+export function siteComfortFor(config: DarkPagesConfig, url: string): { site: string; comfort: Partial<DarkPagesComfort> } | null {
+  const host = siteKeyOf(url)
+  if (!host) return null
+  for (const site of sitesUp(host)) {
+    const comfort = config.siteComfort[site]
+    if (comfort) return { site, comfort }
+  }
+  return null
+}
+
+/** The comfort a page at this address gets: its site's own sliders over the
+ *  ones for every page. */
+export function comfortAt(config: DarkPagesConfig, url: string | null): DarkPagesComfort {
+  const own = url ? siteComfortFor(config, url)?.comfort : undefined
+  const out = {} as DarkPagesComfort
+  for (const key of COMFORT_KEYS) out[key] = own?.[key] ?? config[key]
+  return out
 }
 
 /** Dark pages switched on for every page right now (sites' rules aside). */
@@ -163,17 +222,25 @@ export function darkPagesInUse(config: DarkPagesConfig, appDark: boolean): boole
   return darkPagesGloballyOn(config, appDark) || Object.values(config.sites).includes('dark')
 }
 
-/** The comfort filter (brightness, contrast, warmth) as CSS, or '' when the
- *  sliders are all at rest. It goes on the root — the whole page, its canvas
- *  and its frames — but not while a video plays in Vimperium's stand-in
- *  fullscreen (src/preload/webview-stealth.ts), nor on paper. */
-export function comfortCss(config: DarkPagesConfig): string {
+/** The comfort sliders as a CSS filter value, or '' when all are at rest.
+ *  Mono goes before warmth, so the tint is still there on grey. */
+export function comfortFilter(c: DarkPagesComfort): string {
   const parts: string[] = []
-  if (config.brightness !== 100) parts.push(`brightness(${config.brightness / 100})`)
-  if (config.contrast !== 100) parts.push(`contrast(${config.contrast / 100})`)
-  if (config.warmth !== 0) parts.push(`sepia(${config.warmth / 100})`)
-  if (parts.length === 0) return ''
-  return `@media screen { html:not([${PSEUDO_FULLSCREEN_ROOT_ATTR}]) { filter: ${parts.join(' ')} !important; } }`
+  if (c.brightness !== 100) parts.push(`brightness(${c.brightness / 100})`)
+  if (c.contrast !== 100) parts.push(`contrast(${c.contrast / 100})`)
+  if (c.mono !== 0) parts.push(`grayscale(${c.mono / 100})`)
+  if (c.warmth !== 0) parts.push(`sepia(${c.warmth / 100})`)
+  return parts.join(' ')
+}
+
+/** The comfort filter as CSS, or '' when the sliders are all at rest. It
+ *  goes on the root — the whole page, its canvas and its frames — but not
+ *  while a video plays in Vimperium's stand-in fullscreen
+ *  (src/preload/webview-stealth.ts), nor on paper. */
+export function comfortCss(c: DarkPagesComfort): string {
+  const filter = comfortFilter(c)
+  if (!filter) return ''
+  return `@media screen { html:not([${PSEUDO_FULLSCREEN_ROOT_ATTR}]) { filter: ${filter} !important; } }`
 }
 
 /** The media feature main's session emulates on every page it looks after
@@ -188,11 +255,11 @@ export const SESSION_MARKER = { name: 'color-gamut', value: 'rec2020' } as const
  *  moment. The marker goes with the session, and without it the guard turns
  *  the page black instead, in the same frame. Same specificity as the comfort
  *  rule, and after it, so it wins. */
-export function darkPageCss(config: DarkPagesConfig, look: DarkPageLook): string {
+export function darkPageCss(config: DarkPagesConfig, look: DarkPageLook, url: string): string {
   if (!look.dark) return ''
   const guard = `@media screen and (not (${SESSION_MARKER.name}: ${SESSION_MARKER.value})) { `
     + `html:not([${PSEUDO_FULLSCREEN_ROOT_ATTR}]), html[${PSEUDO_FULLSCREEN_ROOT_ATTR}] { filter: brightness(0.07) !important; } }`
-  return [comfortCss(config), guard].filter(Boolean).join('\n')
+  return [comfortCss(comfortAt(config, url)), guard].filter(Boolean).join('\n')
 }
 
 /** The site rule that toggles a page: Dark where it's light now, Light where

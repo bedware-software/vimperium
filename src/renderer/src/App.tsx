@@ -452,6 +452,7 @@ declare global {
       darkPagesGet?: () => Promise<unknown>
       darkPagesSet?: (patch: unknown) => Promise<unknown>
       darkPagesSetSite?: (site: string, rule: 'dark' | 'light' | null) => Promise<unknown>
+      darkPagesSetSiteComfort?: (site: string, patch: Record<string, number | null> | null) => Promise<unknown>
       darkPagesSetPage?: (url: string, dark: boolean) => Promise<unknown>
       darkPagesToggle?: () => Promise<unknown>
       darkPagesToggleSite?: (url: string) => Promise<unknown>

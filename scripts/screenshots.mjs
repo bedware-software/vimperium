@@ -242,6 +242,9 @@ await frame('popup-command-palette-labels', {}, inPopup(['Control+p'], 'Control+
 await frame('popup-go', {}, inPopup(['Space']))
 await frame('popup-go-query', {}, inPopup(['Space'], 'd', 'o', 'c', 's'))
 await frame('popup-address-editor', {}, inPopup(['e']))
+// Dark pages from the moon (oD): this site, one of its sliders its own; then all pages.
+await frame('popup-dark-pages', {}, inPopup(['o', 'Shift+D'], 'b', 'h', 'h', 'm', 'Shift+L'))
+await frame('popup-dark-pages-all', {}, inPopup(['o', 'Shift+D'], 'Tab'))
 // Settings: a frame a page, in the navigation's order (J steps on to the next).
 const SETTINGS_PAGES = ['general', 'search', 'appearance', 'dark-pages', 'passwords', 'network', 'enterprise', 'shortcuts', 'extensions', 'permissions', 'sync', 'about']
 const settingsPage = (name) => inPopup([','], ...Array(SETTINGS_PAGES.indexOf(name)).fill('Shift+J'))

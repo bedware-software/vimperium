@@ -1,6 +1,7 @@
 // Dark pages' controls, shared by the address bar's popover
 // (DarkPagesButton) and Settings → Dark pages (DarkPagesSettings): the
-// Off / On / With-theme switch, the comfort sliders and a small toggle.
+// Off / On / With-theme switch and the comfort sliders (every page's, or a
+// site's own).
 // The hex colours in DarkPagePreview are the sample page's own, as a site
 // would have them — not the app's, so not tokens.
 
@@ -8,8 +9,8 @@ import type { ReactNode } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { darkPagesActions, useDarkPages } from '../lib/dark-pages'
-import { DARK_PAGES_LIMITS, type DarkPagesMode } from '../../../shared/dark-pages'
-import { Button, Segmented, Switch, Slider } from '@bedware/ui'
+import { COMFORT_KEYS, DARK_PAGES_LIMITS, comfortAt, comfortFilter, type ComfortKey, type DarkPagesMode } from '../../../shared/dark-pages'
+import { Button, Kbd, Segmented, Slider } from '@bedware/ui'
 
 const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
 
@@ -25,12 +26,7 @@ export function acceleratorCaps(accelerator: string): string[] {
             : part)
 }
 
-/** An accelerator as one cap's text: ⌥⇧D on a Mac, Alt+Shift+D elsewhere. */
-export function acceleratorChord(accelerator: string): string {
-  return acceleratorCaps(accelerator).join(isMac ? '' : '+')
-}
-
-const MODES: { id: DarkPagesMode; label: string; short: string; hint: string }[] = [
+export const MODES: { id: DarkPagesMode; label: string; short: string; hint: string }[] = [
   { id: 'off', label: 'Off', short: 'Off', hint: 'Pages look as their sites made them (sites you made always dark aside).' },
   { id: 'on', label: 'On', short: 'On', hint: 'Every page is dark (sites you made never dark aside).' },
   { id: 'theme', label: "With Vimperium's theme", short: 'Auto', hint: "Pages are dark while Vimperium's own theme is — Settings → Appearance; under System, as the OS switches." },
@@ -53,45 +49,73 @@ export function DarkPagesModeSwitch({ compact = false, className, vimItem }: { c
   )
 }
 
-export function ToggleSwitch({ on, onToggle, title, label }: { on: boolean; onToggle: () => void; title?: string; label: string }) {
-  return <Switch checked={on} onChange={() => onToggle()} title={title} label={label} />
-}
-
-type ComfortKey = 'brightness' | 'contrast' | 'warmth'
-
-const SLIDERS: { key: ComfortKey; label: string; hint: string }[] = [
-  { key: 'brightness', label: 'Brightness', hint: 'How bright dark pages are, text and pictures alike' },
-  { key: 'contrast', label: 'Contrast', hint: 'Lower softens white text on black' },
-  { key: 'warmth', label: 'Warmth', hint: 'A warm, sepia tint — easier on the eyes at night' },
+const SLIDERS: { key: ComfortKey; label: string; letter: string; hint: string }[] = [
+  { key: 'brightness', label: 'Brightness', letter: 'b', hint: 'How bright dark pages are, text and pictures alike' },
+  { key: 'contrast', label: 'Contrast', letter: 'c', hint: 'Lower softens white text on black' },
+  { key: 'warmth', label: 'Warmth', letter: 'w', hint: 'A warm, sepia tint — easier on the eyes at night' },
+  { key: 'mono', label: 'Mono', letter: 'm', hint: 'Takes the colour out, up to shades of grey' },
 ]
 
-/** Brightness, contrast and warmth of dark pages: live as they move.
- *  Double-click a slider to put it back. `vimItems`: each control has its
- *  id for Vim's form keys (Settings), dark:brightness and so on. */
-export function ComfortSliders({ compact = false, disabled = false, vimItems = false }: { compact?: boolean; disabled?: boolean; vimItems?: boolean }) {
+/** The letter that picks each comfort slider in the popover. */
+export const COMFORT_LETTERS: Record<string, ComfortKey> = Object.fromEntries(SLIDERS.map((s) => [s.letter, s.key]))
+
+/** Brightness, contrast, warmth and mono of dark pages: live as they move.
+ *  With `site`, they're that site's own — a slider it hasn't set shows the
+ *  one for every page, and its tick marks where that is; without, they're
+ *  the ones for every page. Double-click a slider to put it back. `letters`:
+ *  each wears the key that picks it (the popover). `vimItems`: each control
+ *  has its id for Vim's form keys (Settings), dark:brightness and so on. */
+export function ComfortSliders({ compact = false, disabled = false, vimItems = false, letters = false, site = null }: {
+  compact?: boolean
+  disabled?: boolean
+  vimItems?: boolean
+  letters?: boolean
+  site?: { key: string; url: string } | null
+}) {
   const { config } = useDarkPages()
+  const values = site ? comfortAt(config, site.url) : config
+  const own = site ? config.siteComfort[site.key] ?? {} : null
   const atRest = SLIDERS.every(({ key }) => config[key] === DARK_PAGES_LIMITS[key].default)
   return (
     <div className={cn('flex flex-col', compact ? 'gap-1.5' : 'gap-3')}>
-      {SLIDERS.map(({ key, label, hint }) => {
+      {SLIDERS.map(({ key, label, letter, hint }) => {
         const { min, max, default: rest } = DARK_PAGES_LIMITS[key]
-        const value = config[key]
+        const value = values[key]
+        const isOwn = own ? own[key] !== undefined : false
+        const back = site ? config[key] : rest
         return (
-          <label key={key} className="flex items-center gap-3" title={`${hint}. Double-click to reset.`}>
-            <span className={cn('shrink-0 text-muted-foreground', compact ? 'w-[68px] text-[11px]' : 'w-24 text-xs')}>{label}</span>
+          <label
+            key={key}
+            className="flex items-center gap-3"
+            title={site
+              ? `${hint}. ${isOwn ? `${site.key}'s own — double-click to use the one for every page (${back}%)` : 'As on every page — move it to give this site its own'}.`
+              : `${hint}. Double-click to reset.`}
+          >
+            <span className={cn('flex shrink-0 items-center gap-1.5 text-muted-foreground', compact ? 'w-[84px] text-[11px]' : 'w-24 text-xs')}>
+              {letters && <Kbd>{letter}</Kbd>}
+              {label}
+            </span>
             <Slider
               data-vim-item={vimItems ? `dark:${key}` : undefined}
+              data-comfort={key}
               label={label}
               boxClassName="min-w-0 flex-1"
               min={min}
               max={max}
               value={value}
-              mark={rest}
+              mark={back}
               disabled={disabled}
-              onChange={(v) => darkPagesActions.set({ [key]: v })}
-              onDoubleClick={() => darkPagesActions.set({ [key]: rest })}
+              onChange={(v) => (site ? darkPagesActions.setSiteComfort(site.key, { [key]: v }) : darkPagesActions.set({ [key]: v }))}
+              onDoubleClick={() => (site ? darkPagesActions.setSiteComfort(site.key, { [key]: null }) : darkPagesActions.set({ [key]: rest }))}
             />
-            <span className={cn('shrink-0 text-right tabular-nums text-foreground', compact ? 'w-9 text-[11px]' : 'w-10 text-xs')}>
+            <span
+              className={cn(
+                'shrink-0 text-right tabular-nums',
+                compact ? 'w-9 text-[11px]' : 'w-10 text-xs',
+                site && !isOwn ? 'text-muted-foreground' : 'text-foreground',
+                isOwn && 'font-semibold text-ink',
+              )}
+            >
               {value}%
             </span>
           </label>
@@ -104,7 +128,7 @@ export function ComfortSliders({ compact = false, disabled = false, vimItems = f
             icon={<RotateCcw size={12} />}
             data-vim-item={vimItems ? 'dark:reset' : undefined}
             disabled={atRest || disabled}
-            onClick={() => darkPagesActions.set({ brightness: 100, contrast: 100, warmth: 0 })}
+            onClick={() => darkPagesActions.set(Object.fromEntries(COMFORT_KEYS.map((k) => [k, DARK_PAGES_LIMITS[k].default])))}
           >
             Reset
           </Button>
@@ -119,11 +143,7 @@ export function ComfortSliders({ compact = false, disabled = false, vimItems = f
  *  sliders by when no page is in sight. */
 export function DarkPagePreview({ className, children }: { className?: string; children?: ReactNode }) {
   const { config } = useDarkPages()
-  const filter = [
-    config.brightness !== 100 && `brightness(${config.brightness / 100})`,
-    config.contrast !== 100 && `contrast(${config.contrast / 100})`,
-    config.warmth !== 0 && `sepia(${config.warmth / 100})`,
-  ].filter(Boolean).join(' ') || 'none'
+  const filter = comfortFilter(config) || 'none'
   return (
     <div
       aria-hidden="true"

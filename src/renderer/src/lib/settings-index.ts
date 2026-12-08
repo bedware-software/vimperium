@@ -82,6 +82,7 @@ const STATIC: SettingsIndexEntry[] = [
   { section: 'darkPages', item: 'dark:brightness', title: 'Brightness', keywords: 'dark pages comfort' },
   { section: 'darkPages', item: 'dark:contrast', title: 'Contrast', keywords: 'dark pages comfort' },
   { section: 'darkPages', item: 'dark:warmth', title: 'Warmth', keywords: 'dark pages comfort sepia night' },
+  { section: 'darkPages', item: 'dark:mono', title: 'Mono', keywords: 'dark pages comfort grayscale greyscale black white monochrome' },
   { section: 'darkPages', item: 'dark:site-input', title: 'Dark pages sites', keywords: 'always never dark rule site' },
   // Passwords
   { section: 'passwords', item: 'pw:enabled', title: 'Use Vimperium password manager', keywords: 'passwords fill save' },

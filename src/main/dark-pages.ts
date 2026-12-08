@@ -21,7 +21,8 @@
 // Out-of-process iframes (a cross-site embed) are their own targets: the
 // session attaches to each as it appears and gives it the page's look.
 //
-// The comfort sliders (brightness, contrast, warmth) are a CSS filter on the
+// The comfort sliders (brightness, contrast, warmth, mono — for every page,
+// and a site's own over them) are a CSS filter on the
 // page's root that the tab preload (src/preload/webview-stealth.ts) asks for
 // as the document starts, before it paints.
 
@@ -38,12 +39,15 @@ import {
   darkPageLook,
   darkPagesGloballyOn,
   darkPagesInUse,
+  COMFORT_KEYS,
+  normalizeComfortPatch,
   normalizeDarkPages,
   normalizeSiteKey,
   siteKeyOf,
   siteRuleGiving,
   toggledSiteRule,
   type DarkPageLook,
+  type DarkPagesComfort,
   type DarkPagesConfig,
   type DarkPagesRule,
 } from '../shared/dark-pages'
@@ -225,7 +229,7 @@ function paint(page: Page): void {
 }
 
 function pushComfort(page: Page): void {
-  const css = darkPageCss(config, page.held && page.applied ? page.applied : NEUTRAL)
+  const css = darkPageCss(config, page.held && page.applied ? page.applied : NEUTRAL, page.url)
   if (css === page.css || page.wc.isDestroyed()) return
   page.css = css
   try { page.wc.send('vimperium-dark-pages-css', css) } catch { /* page gone */ }
@@ -402,7 +406,7 @@ function comfortFor(wc: WebContents, url: string): string {
   const page = pages.get(wc.id)
   if (!page) return ''
   const live = page.held && !page.releaseTimer && darkPagesInUse(config, appDark)
-  const css = live ? darkPageCss(config, darkPageLook(config, url, appDark)) : ''
+  const css = live ? darkPageCss(config, darkPageLook(config, url, appDark), url) : ''
   page.css = css
   return css
 }
@@ -449,6 +453,23 @@ function setSiteRule(site: string, rule: DarkPagesRule | null): DarkPagesConfig 
   return commit({ ...config, sites }, `site ${key}: ${rule ?? 'follows the switch'}`)
 }
 
+/** A site's own comfort: `patch` sets sliders (a number) or hands them back
+ *  to the ones for every page (null); `patch` null drops them all. */
+function setSiteComfort(site: string, patch: Record<string, unknown> | null): DarkPagesConfig {
+  const key = normalizeSiteKey(site)
+  if (!key) return config
+  const siteComfort = { ...config.siteComfort }
+  if (patch) {
+    const own: Partial<DarkPagesComfort> = { ...(siteComfort[key] ?? {}), ...(normalizeComfortPatch(patch) ?? {}) }
+    for (const k of COMFORT_KEYS) if (patch[k] === null) delete own[k]
+    if (Object.keys(own).length > 0) siteComfort[key] = own
+    else delete siteComfort[key]
+  } else {
+    delete siteComfort[key]
+  }
+  return commit({ ...config, siteComfort }, `site ${key}: comfort`)
+}
+
 export function registerDarkPagesIpc(): void {
   appDark = computeAppDark()
   nativeTheme.on('updated', refreshDarkPagesTheme)
@@ -466,11 +487,13 @@ export function registerDarkPagesIpc(): void {
   ipcMain.handle('dark-pages:set', (_e, patch: unknown) => {
     const p = (patch && typeof patch === 'object' ? patch : {}) as Partial<DarkPagesConfig>
     // Sites go through set-site: a stale copy must not undo a toggle.
-    const { sites: _sites, ...rest } = p
+    const { sites: _sites, siteComfort: _siteComfort, ...rest } = p
     return commit({ ...config, ...rest }, 'settings')
   })
   ipcMain.handle('dark-pages:set-site', (_e, site: unknown, rule: unknown) =>
     setSiteRule(String(site ?? ''), rule === 'dark' || rule === 'light' ? rule : null))
+  ipcMain.handle('dark-pages:set-site-comfort', (_e, site: unknown, patch: unknown) =>
+    setSiteComfort(String(site ?? ''), patch && typeof patch === 'object' ? patch as Record<string, unknown> : null))
   ipcMain.handle('dark-pages:set-page', (_e, url: unknown, dark: unknown) => {
     const u = String(url ?? '')
     const site = siteKeyOf(u)
@@ -483,7 +506,7 @@ export function registerDarkPagesIpc(): void {
   })
   ipcMain.handle('dark-pages:toggle', () =>
     commit({ ...config, mode: darkPagesGloballyOn(config, appDark) ? 'off' : 'on' }, 'toggle'))
-  ipcMain.handle('dark-pages:reset-sites', () => commit({ ...config, sites: {} }, 'sites reset'))
+  ipcMain.handle('dark-pages:reset-sites', () => commit({ ...config, sites: {}, siteComfort: {} }, 'sites reset'))
 
   // The tab preload, as a document starts: its comfort filter, if any.
   ipcMain.on('dark-pages:comfort-css', (event, url: unknown) => {

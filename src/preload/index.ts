@@ -383,6 +383,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   darkPagesSet: (patch: unknown): Promise<unknown> => ipcRenderer.invoke('dark-pages:set', patch),
   darkPagesSetSite: (site: string, rule: 'dark' | 'light' | null): Promise<unknown> =>
     ipcRenderer.invoke('dark-pages:set-site', site, rule),
+  darkPagesSetSiteComfort: (site: string, patch: Record<string, number | null> | null): Promise<unknown> =>
+    ipcRenderer.invoke('dark-pages:set-site-comfort', site, patch),
   darkPagesSetPage: (url: string, dark: boolean): Promise<unknown> => ipcRenderer.invoke('dark-pages:set-page', url, dark),
   darkPagesToggle: (): Promise<unknown> => ipcRenderer.invoke('dark-pages:toggle'),
   darkPagesToggleSite: (url: string): Promise<unknown> => ipcRenderer.invoke('dark-pages:toggle-site', url),

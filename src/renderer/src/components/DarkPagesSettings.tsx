@@ -9,7 +9,9 @@ import { cn } from '../lib/utils'
 import { darkPagesActions, useDarkPages } from '../lib/dark-pages'
 import { actionHint, type HintSettings } from '../lib/shortcut-hints'
 import { ComfortSliders, DarkPagePreview, DarkPagesModeSwitch, acceleratorCaps } from './DarkPagesControls'
-import { darkPagesGloballyOn, normalizeSiteKey, type DarkPagesRule, type DarkPagesStyle } from '../../../shared/dark-pages'
+import { COMFORT_KEYS, darkPagesGloballyOn, normalizeSiteKey, type ComfortKey, type DarkPagesRule, type DarkPagesStyle } from '../../../shared/dark-pages'
+
+const COMFORT_LABELS: Record<ComfortKey, string> = { brightness: 'Brightness', contrast: 'Contrast', warmth: 'Warmth', mono: 'Mono' }
 import { Button, ChoiceCards, Kbd, Panel, PanelRow, InputField as TextField, IconButton, Segmented, SectionTitle, Tag } from '@bedware/ui'
 
 const STYLES: { id: DarkPagesStyle; title: string; icon: typeof Sparkles; body: string }[] = [
@@ -27,16 +29,17 @@ const STYLES: { id: DarkPagesStyle; title: string; icon: typeof Sparkles; body: 
   },
 ]
 
-/** A site's rule. Its two choices are its row's first two buttons for Vim's
- *  form keys (h / l between them, Enter picks): each wears data-vim-cell. */
-function RulePicker({ rule, onPick, site }: { rule: DarkPagesRule; onPick: (rule: DarkPagesRule) => void; site: string }) {
+/** A site's rule. Its choices are its row's first buttons for Vim's form
+ *  keys (h / l between them, Enter picks): each wears data-vim-cell. */
+function RulePicker({ rule, onPick, site }: { rule: DarkPagesRule | null; onPick: (rule: DarkPagesRule | null) => void; site: string }) {
   return (
     <Segmented
       size="sm"
       label={`Rule for ${site}`}
-      value={rule}
-      onChange={onPick}
+      value={rule ?? 'follow'}
+      onChange={(v) => onPick(v === 'follow' ? null : v)}
       options={[
+        { value: 'follow', label: 'As all', title: `${site} follows the switch`, attrs: { 'data-vim-cell': 'follow' } },
         {
           value: 'dark',
           label: 'Always dark',
@@ -66,8 +69,8 @@ export function DarkPagesSettings({ hintSettings }: { hintSettings: HintSettings
   const [error, setError] = useState<string | null>(null)
   const on = darkPagesGloballyOn(config, dp.appDark)
   const sites = useMemo(
-    () => Object.entries(config.sites).sort(([a], [b]) => a.localeCompare(b)),
-    [config.sites],
+    () => [...new Set([...Object.keys(config.sites), ...Object.keys(config.siteComfort)])].sort((a, b) => a.localeCompare(b)),
+    [config.sites, config.siteComfort],
   )
 
   const status =
@@ -117,7 +120,7 @@ export function DarkPagesSettings({ hintSettings }: { hintSettings: HintSettings
       </div>
 
       <div>
-        <SectionTitle title="Comfort" description="Tone dark pages down — brightness, contrast, a warm tint for the night. Double-click a slider to put it back." />
+        <SectionTitle title="Comfort" description="Tone dark pages down — brightness, contrast, a warm tint for the night, colour taken out. For every page; a site can keep its own, from the moon in the address bar. Double-click a slider to put it back." />
         <div className="flex items-start gap-5">
           <DarkPagePreview className="w-[248px] shrink-0" />
           <div className="min-w-0 flex-1 pt-1">
@@ -142,8 +145,9 @@ export function DarkPagesSettings({ hintSettings }: { hintSettings: HintSettings
           )}
         </div>
         <p className="mb-3 text-[11px] text-muted-foreground">
-          A site's rule beats the switch above, and covers its subdomains too. Set one for the site you're on with the
-          moon in the address bar, or <Caps keys={keysFor('dark-pages-site', 'Alt+Shift+A')} />.
+          A site's rule beats the switch above, its own sliders the ones for every page; both cover its subdomains
+          too. Set them for the site you're on with the moon in the address bar (This site), or toggle the rule
+          with <Caps keys={keysFor('dark-pages-site', 'Alt+Shift+A')} />.
         </p>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <TextField
@@ -166,26 +170,47 @@ export function DarkPagesSettings({ hintSettings }: { hintSettings: HintSettings
         {error && <p className="-mt-1 mb-3 text-[11px] text-destructive">{error}</p>}
         {sites.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-            No site rules yet — every page follows the switch.
+            No sites of their own yet — every page follows the switch and the sliders.
           </p>
         ) : (
           <Panel>
-            {sites.map(([site, rule]) => (
+            {sites.map((site) => {
+              const own = config.siteComfort[site]
+              const ownText = own ? COMFORT_KEYS.filter((k) => own[k] !== undefined).map((k) => `${COMFORT_LABELS[k]} ${own[k]}%`).join(' · ') : ''
+              return (
               <PanelRow key={site} data-vim-item={`dark-site:${site}`} data-vim-kind="row">
                 {/* Not PanelRow's title: that one doesn't truncate, and a long address would push the buttons out. */}
-                <span className="min-w-0 flex-1 truncate text-sm text-foreground">{site}</span>
-                <RulePicker site={site} rule={rule} onPick={(r) => darkPagesActions.setSite(site, r)} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm text-foreground">{site}</span>
+                  {own && <span className="truncate text-[11px] text-muted-foreground" title={ownText}>Own sliders: {ownText}</span>}
+                </span>
+                {own && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-vim-cell="comfort"
+                    onClick={() => darkPagesActions.setSiteComfort(site, null)}
+                    title={`${site} takes the sliders for every page again`}
+                  >
+                    Sliders as all
+                  </Button>
+                )}
+                <RulePicker site={site} rule={config.sites[site] ?? null} onPick={(r) => darkPagesActions.setSite(site, r)} />
                 <IconButton
                   danger
                   data-vim-cell="remove"
-                  onClick={() => darkPagesActions.setSite(site, null)}
-                  title={`Drop the rule: ${site} follows the switch`}
+                  onClick={() => {
+                    darkPagesActions.setSite(site, null)
+                    if (own) darkPagesActions.setSiteComfort(site, null)
+                  }}
+                  title={`Forget ${site}: it follows the switch and the sliders for every page`}
                   label={`Remove ${site}`}
                 >
                   <X size={14} />
                 </IconButton>
               </PanelRow>
-            ))}
+              )
+            })}
           </Panel>
         )}
       </div>

@@ -1,38 +1,32 @@
 // The address bar's moon: whether the page is dark (filled, pressed) or not
 // (outlined), and a square in the corner saying the same in colour — green
-// dark, red not. A click opens the
-// Dark pages popover — the switch, this site, the comfort sliders — over the
-// page; the shortcuts toggle without it. Vim's oD opens it from the keys,
-// its first control focused; in it j/k (or ↓/↑) go from control to control,
-// h/l (or ←/→) move a slider or along the mode switch, Enter or Space
-// presses, Esc closes.
+// dark, red not. A click opens the Dark pages popover over the page: All
+// pages (the switch and the sliders for every page) or This site (its rule
+// and its own sliders, over the ones for every page). The shortcuts toggle
+// without it. Vim's oD opens it from the keys; in it each thing has its key,
+// on it: Tab — all pages / this site, d / D — the rule's next / previous
+// choice, b c w m — a slider, h / l (or ←/→) move it (H / L by one),
+// j / k (or ↓/↑) go from control to control, r — reset (forget the site),
+// s — Settings, Enter or Space presses, Esc closes.
 
 import { useEffect, useRef, useState } from 'react'
 import { log } from '../lib/log'
-import { Moon, Settings2 } from 'lucide-react'
+import { Moon, RotateCcw, Settings2 } from 'lucide-react'
 import { DetachedWindow, type PopupPlacement } from './DetachedWindow'
 import { useHeaderHint } from './HeaderHint'
-import { ComfortSliders, DarkPagesModeSwitch, ToggleSwitch, acceleratorChord } from './DarkPagesControls'
+import { COMFORT_LETTERS, ComfortSliders, DarkPagesModeSwitch, MODES } from './DarkPagesControls'
 import { darkPagesActions, pageLook, useDarkPages } from '../lib/dark-pages'
 import { isInternalUrl } from '../lib/internal-pages'
-import { actionHint, type HintSettings } from '../lib/shortcut-hints'
-import { darkPagesApplies, darkPagesGloballyOn } from '../../../shared/dark-pages'
-import { Button, GroupTitle, Hint, HintBar, IconButton, LinkButton } from '@bedware/ui'
+import { COMFORT_KEYS, DARK_PAGES_LIMITS, darkPagesApplies, darkPagesGloballyOn } from '../../../shared/dark-pages'
+import { Button, GroupTitle, Hint, HintBar, IconButton, Kbd, Segmented } from '@bedware/ui'
 
-const WIDTH = 356
-const HEIGHT = 270
+const WIDTH = 392
+const HEIGHT = 316
 // A click on the moon right after the popover lost the focus to it is the
 // click that closed it, not one to open it again.
 const REOPEN_GUARD_MS = 250
 // How far h/l move a comfort slider, in its percent.
 const SLIDER_STEP = 5
-
-/** The action's key as one cap — a chord too, so the bar stays short. */
-function keyCap(settings: HintSettings | null, action: string, fallback: string): string[] {
-  const hint = actionHint(settings, action, fallback)
-  if (!hint) return []
-  return [hint.kind === 'vim' ? hint.keys : acceleratorChord(hint.accelerator)]
-}
 
 export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSettings: () => void }) {
   const dp = useDarkPages()
@@ -144,12 +138,60 @@ function popoverControls(root: ParentNode): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>('button, input')].filter((el) => !el.matches(':disabled'))
 }
 
-/** j/k, h/l in the popover (see the top of the file). Elements are of the
- *  popup's own window, so they go by tag and role, not instanceof. */
-function onPopoverKey(e: KeyboardEvent, doc: Document): void {
+type Scope = 'everywhere' | 'site'
+const SCOPE_KEY = 'vimperium-dark-pages-scope'
+type SiteChoice = 'follow' | 'dark' | 'light'
+const SITE_CHOICES: { value: SiteChoice; label: string }[] = [
+  { value: 'follow', label: 'As all' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
+]
+
+function storedScope(): Scope {
+  try { return localStorage.getItem(SCOPE_KEY) === 'everywhere' ? 'everywhere' : 'site' } catch { return 'site' }
+}
+
+/** What the popover's own keys do — see the top of the file. */
+interface PopoverKeys {
+  scope: () => void
+  rule: (dir: 1 | -1) => void
+  reset: () => void
+  settings: () => void
+}
+
+/** j/k, h/l and the letters in the popover (see the top of the file).
+ *  Elements are of the popup's own window, so they go by tag and role, not
+ *  instanceof. */
+function onPopoverKey(e: KeyboardEvent, doc: Document, keys: PopoverKeys): void {
   if (e.metaKey || e.ctrlKey || e.altKey) return
-  const move = /^Key[JKHL]$/.test(e.code) && !e.shiftKey ? e.code.slice(3).toLowerCase() : e.key
+  if (e.key === 'Tab') {
+    e.preventDefault()
+    keys.scope()
+    return
+  }
+  const letter = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : null
   const focused = doc.activeElement as HTMLElement | null
+  if (letter === 'd') {
+    e.preventDefault()
+    keys.rule(e.shiftKey ? -1 : 1)
+    return
+  }
+  if (letter && !e.shiftKey && COMFORT_LETTERS[letter]) {
+    e.preventDefault()
+    doc.querySelector<HTMLElement>(`[data-comfort="${COMFORT_LETTERS[letter]}"]`)?.focus()
+    return
+  }
+  if (letter === 'r' && !e.shiftKey) {
+    e.preventDefault()
+    keys.reset()
+    return
+  }
+  if (letter === 's' && !e.shiftKey) {
+    e.preventDefault()
+    keys.settings()
+    return
+  }
+  const move = letter && 'jkhl'.includes(letter) ? letter : e.key
   const controls = popoverControls(doc)
   if (move === 'j' || move === 'k' || move === 'ArrowDown' || move === 'ArrowUp') {
     if (controls.length === 0) return
@@ -166,7 +208,9 @@ function onPopoverKey(e: KeyboardEvent, doc: Document): void {
   if (focused.tagName === 'INPUT' && (focused as HTMLInputElement).type === 'range') {
     e.preventDefault()
     const input = focused as HTMLInputElement
-    for (let i = 0; i < SLIDER_STEP; i++) {
+    // H / L: a step of one, for the last touch.
+    const steps = e.shiftKey ? 1 : SLIDER_STEP
+    for (let i = 0; i < steps; i++) {
       if (dir === 1) input.stepUp()
       else input.stepDown()
     }
@@ -185,6 +229,12 @@ function onPopoverKey(e: KeyboardEvent, doc: Document): void {
   }
 }
 
+/** A step along a list of choices, round. */
+function stepAround<T>(list: readonly T[], at: T, dir: 1 | -1): T {
+  const i = list.indexOf(at)
+  return list[(i + dir + list.length) % list.length]
+}
+
 function DarkPagesPopover({ url, placement, byKeys, onClose, onOpenSettings }: {
   url: string
   placement: PopupPlacement
@@ -194,42 +244,79 @@ function DarkPagesPopover({ url, placement, byKeys, onClose, onOpenSettings }: {
   onOpenSettings: () => void
 }) {
   const dp = useDarkPages()
-  const [hintSettings, setHintSettings] = useState<HintSettings | null>(null)
   const [popup, setPopup] = useState<Window | null>(null)
-  useEffect(() => {
-    window.electronAPI.loadSettings()
-      .then((s) => setHintSettings(s as HintSettings))
-      .catch((err: unknown) => log.warn('dark pages popover: settings unreadable, no key hints', err))
-  }, [])
+  const look = pageLook(dp, url)
+  const [scopeWanted, setScopeWanted] = useState<Scope>(storedScope)
+  const scope: Scope = look.site ? scopeWanted : 'everywhere'
+  const globallyOn = darkPagesGloballyOn(dp.config, dp.appDark)
+  const own = look.comfortSite ? dp.config.siteComfort[look.comfortSite] : undefined
+  const siteChoice: SiteChoice = look.rule ?? 'follow'
+  // A rule set on a parent domain (github.com for gist.github.com) is the
+  // one the switch changes.
+  const ruleSite = look.ruleSite ?? look.site
+
+  const pickScope = (next: Scope): void => {
+    setScopeWanted(next)
+    try { localStorage.setItem(SCOPE_KEY, next) } catch { /* not kept */ }
+  }
+  const pickSiteChoice = (choice: SiteChoice): void => {
+    if (ruleSite) darkPagesActions.setSite(ruleSite, choice === 'follow' ? null : choice)
+  }
+  const reset = (): void => {
+    if (scope === 'site') {
+      if (look.ruleSite) darkPagesActions.setSite(look.ruleSite, null)
+      if (look.comfortSite && own) darkPagesActions.setSiteComfort(look.comfortSite, null)
+    } else {
+      darkPagesActions.set(Object.fromEntries(COMFORT_KEYS.map((k) => [k, DARK_PAGES_LIMITS[k].default])))
+    }
+  }
+  const siteHasOwn = !!look.ruleSite || !!own
+  const everywhereAtRest = COMFORT_KEYS.every((k) => dp.config[k] === DARK_PAGES_LIMITS[k].default)
+  const canReset = scope === 'site' ? siteHasOwn : !everywhereAtRest
+
+  const keysRef = useRef<PopoverKeys>({ scope: () => {}, rule: () => {}, reset: () => {}, settings: () => {} })
+  keysRef.current = {
+    scope: () => { if (look.site) pickScope(scope === 'site' ? 'everywhere' : 'site') },
+    rule: (dir) => {
+      if (scope === 'site') pickSiteChoice(stepAround(SITE_CHOICES.map((c) => c.value), siteChoice, dir))
+      else darkPagesActions.set({ mode: stepAround(MODES.map((m) => m.id), dp.config.mode, dir) })
+    },
+    reset,
+    settings: onOpenSettings,
+  }
 
   useEffect(() => {
     if (!popup) return
     const doc = popup.document
-    const onKey = (e: KeyboardEvent): void => onPopoverKey(e, doc)
+    const onKey = (e: KeyboardEvent): void => onPopoverKey(e, doc, keysRef.current)
     doc.addEventListener('keydown', onKey)
     return () => doc.removeEventListener('keydown', onKey)
   }, [popup])
-  // From the keys, the first control (the mode switch's current choice)
-  // takes the focus once the popup has painted.
+  // From the keys, the rule's current choice takes the focus once the popup
+  // has painted.
   useEffect(() => {
     if (!popup || !byKeys) return
     const id = popup.requestAnimationFrame(() => {
       const doc = popup.document
-      const current = doc.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+      const current = doc.querySelector<HTMLElement>('[data-rule] [role="radio"][aria-checked="true"]')
       ;(current ?? popoverControls(doc)[0])?.focus()
     })
     return () => popup.cancelAnimationFrame(id)
   }, [popup, byKeys])
 
-  const look = pageLook(dp, url)
-  const ownRule = look.rule && look.ruleSite === look.site
-  const status = look.rule
-    ? ownRule
-      ? look.rule === 'dark' ? 'Always dark here' : 'Never dark here'
-      : `${look.rule === 'dark' ? 'Always' : 'Never'} dark on ${look.ruleSite}`
-    : look.dark
-      ? look.repaint ? 'Dark — following the switch' : "Its own dark theme, if it has one"
-      : 'Not dark — following the switch'
+  const pageState = look.dark ? (look.repaint ? 'dark' : 'in its own dark theme, if it has one') : 'not dark'
+  const status = scope === 'site'
+    ? look.rule
+      ? `${look.rule === 'dark' ? 'Always dark' : 'Never dark'}${look.ruleSite !== look.site ? ` — the rule of ${look.ruleSite}` : ''}`
+      : `As all pages: ${pageState}`
+    : dp.config.mode === 'theme'
+      ? `With Vimperium's theme — ${globallyOn ? 'dark now' : 'light now'}`
+      : globallyOn ? 'Every page is dark, but for its own rules' : 'Pages as their sites made them'
+  const comfortNote = scope === 'site'
+    ? own
+      ? `${look.comfortSite}'s own, the rest as on all pages`
+      : 'As on all pages — move one to keep it for this site'
+    : 'For every page, but where a site has its own'
 
   return (
     <DetachedWindow
@@ -249,56 +336,77 @@ function DarkPagesPopover({ url, placement, byKeys, onClose, onOpenSettings }: {
             <Moon size={14} fill="currentColor" />
           </span>
           <span className="text-sm font-semibold text-foreground">Dark pages</span>
-          <span className="ml-auto">
-            <DarkPagesModeSwitch compact />
-          </span>
-        </div>
-
-        <div className="mx-3.5 flex min-h-[54px] items-center gap-3 rounded-lg bg-secondary/60 px-3 py-2">
-          {look.site ? (
-            <>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium text-foreground">{look.site}</div>
-                <div className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
-                  <span className="truncate">{status}</span>
-                  {look.rule && (
-                    <LinkButton
-                      onClick={() => darkPagesActions.setSite(look.ruleSite!, null)}
-                      className="shrink-0"
-                      title={`Drop the rule for ${look.ruleSite}: it follows the switch again`}
-                    >
-                      Reset
-                    </LinkButton>
-                  )}
-                </div>
-              </div>
-              <ToggleSwitch
-                on={look.dark}
-                label={`Dark on ${look.site}`}
-                title={look.dark ? `Turn Dark pages off for ${look.site}` : `Turn Dark pages on for ${look.site}`}
-                onToggle={() => darkPagesActions.setPage(url, !look.dark)}
+          {look.site && (
+            <span className="ml-auto flex items-center gap-1.5">
+              <Kbd>Tab</Kbd>
+              <Segmented
+                size="sm"
+                label="Settings for"
+                value={scope}
+                onChange={pickScope}
+                options={[
+                  { value: 'everywhere', label: 'All pages', title: 'The rule and sliders for every page' },
+                  { value: 'site', label: 'This site', title: `What ${look.site} does its own way` },
+                ]}
               />
-            </>
-          ) : (
-            <div className="text-[11px] leading-snug text-muted-foreground">
-              This page has no site of its own — it follows the switch above.
-            </div>
+            </span>
           )}
         </div>
 
-        <div className="flex-1 px-3.5 pt-1.5 pb-2">
-          <GroupTitle className="mb-1">Comfort</GroupTitle>
-          <ComfortSliders compact />
+        <div data-rule className="mx-3.5 flex min-h-[54px] items-center gap-3 rounded-lg bg-secondary/60 px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xs font-medium text-foreground">{scope === 'site' ? look.site : 'All pages'}</div>
+            <div className="truncate text-[11px] text-muted-foreground" title={status}>{status}</div>
+          </div>
+          <Kbd>d</Kbd>
+          {scope === 'site' ? (
+            <Segmented
+              size="sm"
+              label={`Dark on ${look.site}`}
+              value={siteChoice}
+              onChange={pickSiteChoice}
+              options={SITE_CHOICES.map((c) => ({
+                value: c.value,
+                label: c.label,
+                title: c.value === 'follow' ? 'As all pages are' : c.value === 'dark' ? `${look.site} is always dark` : `${look.site} is never darkened`,
+              }))}
+            />
+          ) : (
+            <DarkPagesModeSwitch compact />
+          )}
+        </div>
+
+        <div className="flex-1 px-3.5 pt-2 pb-2">
+          <div className="mb-1 flex items-baseline gap-2">
+            <GroupTitle className="mb-0">Comfort</GroupTitle>
+            <span className="min-w-0 truncate text-[11px] text-muted-foreground" title={comfortNote}>{comfortNote}</span>
+          </div>
+          <ComfortSliders
+            compact
+            letters
+            site={scope === 'site' && look.comfortSite ? { key: look.comfortSite, url } : null}
+          />
         </div>
 
         <HintBar className="justify-between gap-x-3 px-3.5">
-          <span className="flex items-center gap-3">
-            <Hint label="This site" keys={keyCap(hintSettings, 'dark-pages-site', 'Alt+Shift+A')} />
-            <Hint label="Everywhere" keys={keyCap(hintSettings, 'dark-pages', 'Alt+Shift+D')} />
+          <span className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<RotateCcw size={12} />}
+              keys={['r']}
+              disabled={!canReset}
+              onClick={reset}
+              title={scope === 'site' ? `Forget what ${look.site} does its own way` : 'Sliders back to where they start'}
+              className="-ml-2"
+            >
+              {scope === 'site' ? 'Forget site' : 'Reset'}
+            </Button>
+            <Button variant="ghost" size="sm" icon={<Settings2 size={12} />} keys={['s']} onClick={onOpenSettings}>
+              Settings
+            </Button>
           </span>
-          <Button variant="ghost" icon={<Settings2 size={12} />} onClick={onOpenSettings} className="-mr-3">
-            Settings
-          </Button>
+          <Hint label="Close" keys={['Esc']} />
         </HintBar>
       </div>
     </DetachedWindow>
