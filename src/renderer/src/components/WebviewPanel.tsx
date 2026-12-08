@@ -21,7 +21,7 @@ import { SearchPage } from './SearchPage'
 import { KeysPage } from './KeysPage'
 import { PlacePage } from './PlacePage'
 import { BookshelfPage } from './BookshelfPage'
-import { Button, Kbd, LinkButton, IconPlate } from '@bedware/ui'
+import { Button, Kbd, IconPlate } from '@bedware/ui'
 
 // Tab rendering lives in the main process now, as a WebContentsView per tab
 // attached to the window's root contentView. This component is a thin layout
@@ -901,19 +901,14 @@ function CertWarningOverlay({
         </p>
         <p className="mb-7 font-mono text-xs text-muted-foreground">{code}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <Button variant="primary"
-            onClick={onBack}
-          >
+          <Button variant="primary" onClick={onBack} keys={keys ? 'Enter' : undefined}>
             Back to safety
-            {keys && <Kbd on="button">Enter</Kbd>}
           </Button>
-          <span className="flex min-w-0 items-center gap-2">
-            {/* The whole host: the link's own ellipsis hid what it goes to. */}
-            <LinkButton className="whitespace-normal break-all text-left" onClick={onContinue}>
-              Continue to {hostname} (unsafe)
-            </LinkButton>
-            {keys && <Kbd>c</Kbd>}
-          </span>
+          {/* The design system's danger button, as Delete is: the host is
+              named in the text above, so the button stays short. */}
+          <Button variant="danger" onClick={onContinue} keys={keys ? 'c' : undefined} title={`Continue to ${hostname}, unsafe`}>
+            Continue (unsafe)
+          </Button>
         </div>
       </div>
     </div>
