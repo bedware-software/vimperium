@@ -648,7 +648,27 @@ export function WebviewPanel({ splitPickerKeymap, splitPickerFocusTick, vimKeyma
       window.dispatchEvent(new CustomEvent('vimperium-tab-hide'))
       // Not a user action: only while this window is the one in use.
       window.electronAPI.reclaimWindowRendererFocus?.()
-      return () => { window.dispatchEvent(new CustomEvent('vimperium-tab-show')) }
+      // The window in the background when the page failed (another app's,
+      // another workspace's window in front), then brought up: the OS hands
+      // the keyboard back to the hidden view, where no key goes anywhere
+      // until a click. Each time it comes up, the overlay's keys are the
+      // window's again — and once more a moment later, should the OS hand
+      // it to the view after the focus event.
+      const timers: ReturnType<typeof setTimeout>[] = []
+      const offActive = window.electronAPI.onWindowActive?.((active) => {
+        if (!active) return
+        window.electronAPI.reclaimWindowRendererFocus?.()
+        for (const delay of [60, 180]) {
+          timers.push(setTimeout(() => {
+            if (!document.hasFocus()) window.electronAPI.reclaimWindowRendererFocus?.()
+          }, delay))
+        }
+      })
+      return () => {
+        offActive?.()
+        timers.forEach(clearTimeout)
+        window.dispatchEvent(new CustomEvent('vimperium-tab-show'))
+      }
     }
     return
   }, [showError, showCertError])
