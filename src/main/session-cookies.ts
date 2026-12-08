@@ -23,7 +23,10 @@ const FILE = (): string => path.join(app.getPath('userData'), 'vimperium-session
 const SAVE_DELAY_MS = 2000
 const QUIT_WAIT_MS = 2500
 
+// Snapshotted: listened-to partitions plus restored ones not opened this run, so their cookies aren't
+// dropped at the next save. Listening is separate: a restored partition still needs its listener.
 const tracked = new Set<string>()
+const listening = new Set<string>()
 let saveTimer: NodeJS.Timeout | null = null
 let dirty = false
 let saving: Promise<void> | null = null
@@ -88,7 +91,8 @@ function schedule(): void {
 
 /** Called for every tab partition; in-memory (incognito) partitions are never written. */
 export function trackSessionCookies(ses: Electron.Session, partition: string): void {
-  if (!partition.startsWith('persist:') || tracked.has(partition)) return
+  if (!partition.startsWith('persist:') || listening.has(partition)) return
+  listening.add(partition)
   tracked.add(partition)
   ses.cookies.on('changed', (_e, cookie) => { if (cookie.session) schedule() })
 }
