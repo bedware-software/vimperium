@@ -20,8 +20,8 @@ import { isInternalUrl } from '../lib/internal-pages'
 import { COMFORT_KEYS, DARK_PAGES_LIMITS, darkPagesApplies, darkPagesGloballyOn } from '../../../shared/dark-pages'
 import { Button, GroupTitle, Hint, HintBar, IconButton, Kbd, Segmented } from '@bedware/ui'
 
-const WIDTH = 392
-const HEIGHT = 316
+const WIDTH = 460
+const HEIGHT = 326
 // A click on the moon right after the popover lost the focus to it is the
 // click that closed it, not one to open it again.
 const REOPEN_GUARD_MS = 250
@@ -142,9 +142,9 @@ type Scope = 'everywhere' | 'site'
 const SCOPE_KEY = 'vimperium-dark-pages-scope'
 type SiteChoice = 'follow' | 'dark' | 'light'
 const SITE_CHOICES: { value: SiteChoice; label: string }[] = [
-  { value: 'follow', label: 'As all' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'light', label: 'Light' },
+  { value: 'follow', label: 'Inherit' },
+  { value: 'dark', label: 'Always dark' },
+  { value: 'light', label: 'Never dark' },
 ]
 
 function storedScope(): Scope {
@@ -308,14 +308,14 @@ function DarkPagesPopover({ url, placement, byKeys, onClose, onOpenSettings }: {
   const status = scope === 'site'
     ? look.rule
       ? `${look.rule === 'dark' ? 'Always dark' : 'Never dark'}${look.ruleSite !== look.site ? ` — the rule of ${look.ruleSite}` : ''}`
-      : `As all pages: ${pageState}`
+      : `Inherits All pages: ${pageState}`
     : dp.config.mode === 'theme'
       ? `With Vimperium's theme — ${globallyOn ? 'dark now' : 'light now'}`
       : globallyOn ? 'Every page is dark, but for its own rules' : 'Pages as their sites made them'
   const comfortNote = scope === 'site'
     ? own
       ? `${look.comfortSite}'s own, the rest as on all pages`
-      : 'As on all pages — move one to keep it for this site'
+      : 'Inherited from All pages — move one to keep it for this site'
     : 'For every page, but where a site has its own'
 
   return (
@@ -353,27 +353,27 @@ function DarkPagesPopover({ url, placement, byKeys, onClose, onOpenSettings }: {
           )}
         </div>
 
-        <div data-rule className="mx-3.5 flex min-h-[54px] items-center gap-3 rounded-lg bg-secondary/60 px-3 py-2">
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-medium text-foreground">{scope === 'site' ? look.site : 'All pages'}</div>
-            <div className="truncate text-[11px] text-muted-foreground" title={status}>{status}</div>
+        <div data-rule className="bg-secondary/60 px-3.5 py-2">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{scope === 'site' ? look.site : 'All pages'}</div>
+            <Kbd>d</Kbd>
+            {scope === 'site' ? (
+              <Segmented
+                size="sm"
+                label={`Dark on ${look.site}`}
+                value={siteChoice}
+                onChange={pickSiteChoice}
+                options={SITE_CHOICES.map((c) => ({
+                  value: c.value,
+                  label: c.label,
+                  title: c.value === 'follow' ? 'Whatever All pages say' : c.value === 'dark' ? `${look.site} is always dark` : `${look.site} is never darkened`,
+                }))}
+              />
+            ) : (
+              <DarkPagesModeSwitch compact />
+            )}
           </div>
-          <Kbd>d</Kbd>
-          {scope === 'site' ? (
-            <Segmented
-              size="sm"
-              label={`Dark on ${look.site}`}
-              value={siteChoice}
-              onChange={pickSiteChoice}
-              options={SITE_CHOICES.map((c) => ({
-                value: c.value,
-                label: c.label,
-                title: c.value === 'follow' ? 'As all pages are' : c.value === 'dark' ? `${look.site} is always dark` : `${look.site} is never darkened`,
-              }))}
-            />
-          ) : (
-            <DarkPagesModeSwitch compact />
-          )}
+          <div className="mt-1 text-[11px] leading-snug text-muted-foreground">{status}</div>
         </div>
 
         <div className="flex-1 px-3.5 pt-2 pb-2">
@@ -398,7 +398,6 @@ function DarkPagesPopover({ url, placement, byKeys, onClose, onOpenSettings }: {
               disabled={!canReset}
               onClick={reset}
               title={scope === 'site' ? `Forget what ${look.site} does its own way` : 'Sliders back to where they start'}
-              className="-ml-2"
             >
               {scope === 'site' ? 'Forget site' : 'Reset'}
             </Button>

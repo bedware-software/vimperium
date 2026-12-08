@@ -39,7 +39,7 @@ function RulePicker({ rule, onPick, site }: { rule: DarkPagesRule | null; onPick
       value={rule ?? 'follow'}
       onChange={(v) => onPick(v === 'follow' ? null : v)}
       options={[
-        { value: 'follow', label: 'As all', title: `${site} follows the switch`, attrs: { 'data-vim-cell': 'follow' } },
+        { value: 'follow', label: 'Inherit', title: `${site} follows All pages`, attrs: { 'data-vim-cell': 'follow' } },
         {
           value: 'dark',
           label: 'Always dark',
@@ -192,7 +192,7 @@ export function DarkPagesSettings({ hintSettings }: { hintSettings: HintSettings
                     onClick={() => darkPagesActions.setSiteComfort(site, null)}
                     title={`${site} takes the sliders for every page again`}
                   >
-                    Sliders as all
+                    Inherit sliders
                   </Button>
                 )}
                 <RulePicker site={site} rule={config.sites[site] ?? null} onPick={(r) => darkPagesActions.setSite(site, r)} />
