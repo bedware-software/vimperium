@@ -523,6 +523,8 @@ function patchManifest(extDir: string, publicKey: Buffer | null): boolean {
   // (which would inject a userscript manager's bootstraps twice).
   if (adoptLegacyBootstrapEntries(manifest)) modified = true
 
+  if (dropStaleScriptingBootstraps(manifest)) modified = true
+
   // Patch 6: prepend the content-script chrome.storage polyfill to the
   // extension's own declared content_scripts (Vimium, NotebookLM, etc.).
   if (prependCsStoragePolyfill(manifest, extDir)) modified = true
@@ -594,6 +596,21 @@ function adoptLegacyBootstrapEntries(manifest: Record<string, unknown>): boolean
     changed = true
   }
   return changed
+}
+
+/** Bootstraps in an extension with chrome.scripting but no userScripts came
+ *  from the SW shim's old scripting fallback (Bitwarden's fido2 scripts, as
+ *  ISOLATED). Electron's own chrome.scripting now serves it and registers them
+ *  itself, so the entry would run them twice: two fido2 content scripts answer
+ *  every passkey request. */
+function dropStaleScriptingBootstraps(manifest: Record<string, unknown>): boolean {
+  const entries = manifest.content_scripts
+  const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : []
+  if (!Array.isArray(entries) || !permissions.includes('scripting') || permissions.includes('userScripts')) return false
+  const kept = (entries as Array<Record<string, unknown>>).filter((e) => !isOurBootstrapEntry(e))
+  if (kept.length === entries.length) return false
+  manifest.content_scripts = kept
+  return true
 }
 
 /** Add our IPC scheme + host to the manifest's `extension_pages` CSP

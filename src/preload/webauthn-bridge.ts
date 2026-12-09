@@ -1,4 +1,5 @@
-// Page side of Vimperium's passkeys (main/webauthn.ts), macOS only.
+// Page side of Vimperium's passkeys (main/webauthn.ts) on macOS; elsewhere only
+// holdConditionalGet below.
 //
 // Replaces navigator.credentials.create / get for publicKey requests in the
 // page's main world and carries them to main over IPC. Main derives the
@@ -12,7 +13,6 @@ import { contextBridge, ipcRenderer } from 'electron'
 const bridgeGlobal = globalThis as typeof globalThis & { __vimperiumWebAuthnInstalled?: boolean }
 
 export function installWebAuthnBridge(): void {
-  if (process.platform !== 'darwin') return
   if (location.protocol !== 'https:' && location.protocol !== 'http:') return
   // The preload can run twice in one frame (webPreferences + session).
   if (bridgeGlobal.__vimperiumWebAuthnInstalled) return
@@ -20,6 +20,15 @@ export function installWebAuthnBridge(): void {
 
   const cb = contextBridge as typeof contextBridge & {
     executeInMainWorld?: (spec: { func: (...a: never[]) => void; args?: unknown[] }) => void
+  }
+  if (process.platform !== 'darwin') {
+    try {
+      cb.executeInMainWorld?.({ func: holdConditionalGet })
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.log('[vimperium-webauthn] conditional hold failed:', err)
+    }
+    return
   }
   if (typeof cb.executeInMainWorld !== 'function') {
     // eslint-disable-next-line no-console
@@ -47,6 +56,34 @@ export function installWebAuthnBridge(): void {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// SERIALIZED into the page's main world — self-contained.
+// Electron has no passkey autofill UI: Chromium hands a conditional get (sent by
+// sign-in pages on load) to Windows, whose modal passkey picker pops up at once.
+// Hold it instead, as an autofill nobody picks from would. Bitwarden races its
+// own conditional handling against this get and binds it at document_start, so
+// this must land before content scripts (preload time does).
+function holdConditionalGet(): void {
+  const w = window as any
+  const Container = w.CredentialsContainer
+  if (typeof Container !== 'function') return
+  const proto = Container.prototype
+  const nativeGet = proto.get
+  if (typeof nativeGet !== 'function') return
+  proto.get = new Proxy(nativeGet, {
+    apply: (target, self, args) => {
+      const options = args[0]
+      if (!options || !options.publicKey || options.mediation !== 'conditional') return Reflect.apply(target, self, args)
+      const signal = options.signal
+      return new Promise((_resolve, reject) => {
+        if (!signal) return
+        const reason = () => signal.reason !== undefined ? signal.reason : new DOMException('The operation was aborted.', 'AbortError')
+        if (signal.aborted) reject(reason())
+        else signal.addEventListener('abort', () => reject(reason()), { once: true })
+      })
+    },
+  })
+}
+
 // SERIALIZED into the page's main world — must stay self-contained (no
 // references to anything outside its own body).
 function mainWorldWebAuthn(
