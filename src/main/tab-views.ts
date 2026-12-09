@@ -118,6 +118,10 @@ interface TabRecord {
   view: WebContentsView
   /** Fixed at creation (extension pages are); its window.open popups must match it. */
   sandboxed: boolean
+  /** Opened by a page's window.open, which holds a handle to it and may close it. */
+  openedByPage?: boolean
+  /** Read at creation: a destroyed webContents throws on .id. */
+  wcId: number
   activated: boolean
   /** The last bounds assigned by the renderer. Cached so we can
    *  restore them when re-activating after hide (width=0 trick). */
@@ -665,7 +669,14 @@ function wireEvents(rec: TabRecord): void {
     log.info('tab wc destroyed', {
       tabId: rec.tabId,
       windowId: rec.windowId,
+      openedByPage: !!rec.openedByPage,
     })
+    // A script-opened tab closes when its opener or its page says so, as in Chrome: Chromium
+    // destroys the contents outright, without 'close'.
+    if (rec.openedByPage && tabs.get(rec.tabId) === rec) {
+      destroyTab(rec.tabId)
+      sendToWindowRenderer(rec.windowId, 'extension-closed-tab', rec.tabId)
+    }
   })
   // A page holding unsaved work (its beforeunload — Confluence's comment
   // editor) gets Chrome's question. Left alone, Electron cancels the reload
@@ -955,8 +966,31 @@ function wireEvents(rec: TabRecord): void {
       ? 'open-url-as-tab-background'
       : 'open-url-as-tab'
     log.info('tab window-open: routing as new tab', { tabId: rec.tabId, url, disposition, channel })
-    sendToWindowRenderer(rec.windowId, channel, url)
-    return { action: 'deny' }
+    // Chromium makes the tab's contents so window.open returns a live handle, as in Chrome. Denied,
+    // the page got null, took it for a popup blocker and retried: Check Point's VPN sign-in
+    // opened a tab every 5 s. The renderer then places the tab and createTab adopts the view.
+    return {
+      action: 'allow',
+      outlivesOpener: true,
+      overrideBrowserWindowOptions: {
+        webPreferences: {
+          partition: rec.partition,
+          session: session.fromPartition(rec.partition),
+          preload: WEBVIEW_STEALTH_PRELOAD,
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: rec.sandboxed,
+          focusOnNavigation: false,
+        },
+      },
+      createWindow: (options) => {
+        const guest = (options as { webContents?: WebContents }).webContents
+        const view = new WebContentsView(guest ? { webContents: guest } : { webPreferences: options.webPreferences })
+        holdPageOpenedView(rec.windowId, url, view, rec.sandboxed)
+        sendToWindowRenderer(rec.windowId, channel, url)
+        return view.webContents
+      },
+    }
   })
 
   // Track popups created from this tab so nested window.open calls inside
@@ -1077,7 +1111,8 @@ export function createTab(opts: {
   setupPartitionSession(opts.partition)
 
   const ses: Session = session.fromPartition(opts.partition)
-  const view = new WebContentsView({
+  const opened = takePageOpenedView(opts.windowId, opts.url)
+  const view = opened?.view ?? new WebContentsView({
     webPreferences: {
       partition: opts.partition,
       session: ses,
@@ -1127,8 +1162,11 @@ export function createTab(opts: {
     windowId: opts.windowId,
     partition: opts.partition,
     view,
-    sandboxed: opts.url.startsWith('chrome-extension://'),
-    activated: false,
+    sandboxed: opened?.sandboxed ?? opts.url.startsWith('chrome-extension://'),
+    openedByPage: !!opened,
+    wcId: view.webContents.id,
+    // Chromium already navigates an opened page: loadIfNeeded must not load it again.
+    activated: !!opened,
     lastBounds: HIDDEN_BOUNDS,
     restingBackground: TAB_BG_TRANSPARENT,
     navSeq: 0,
@@ -1470,7 +1508,7 @@ export function destroyTab(tabId: string): void {
   if (!rec) return
   tabSetAutoReload(tabId, 0)
   if (keyOwnerByWindow.get(rec.windowId) === tabId) keyOwnerByWindow.delete(rec.windowId)
-  const wcId = rec.view.webContents.id
+  const wcId = rec.wcId
   // Notify electron-chrome-extensions so chrome.tabs.onRemoved fires
   // and any cached state about this tab is cleaned up. Done before we
   // tear down the WebContentsView — once the webContents is destroyed
@@ -3134,6 +3172,34 @@ export function destroyTabByWebContents(wc: WebContents): void {
   if (!rec) return
   destroyTab(rec.tabId)
   sendToWindowRenderer(rec.windowId, 'extension-closed-tab', rec.tabId)
+}
+
+/** Views Chromium made for a page's window.open, waiting for the renderer to place their tab, by
+ *  window and URL, oldest first. One the renderer never places (it refused the URL) is closed. */
+const pageOpenedViews = new Map<string, Array<{ view: WebContentsView; sandboxed: boolean }>>()
+const PAGE_OPENED_VIEW_TIMEOUT_MS = 10_000
+
+function holdPageOpenedView(windowId: number, url: string, view: WebContentsView, sandboxed: boolean): void {
+  const key = pendingExtTabKey(windowId, url)
+  const entry = { view, sandboxed }
+  pageOpenedViews.set(key, [...(pageOpenedViews.get(key) ?? []), entry])
+  setTimeout(() => {
+    const list = pageOpenedViews.get(key)
+    const idx = list?.indexOf(entry) ?? -1
+    if (!list || idx === -1) return
+    list.splice(idx, 1)
+    if (list.length === 0) pageOpenedViews.delete(key)
+    log.warn('tab window-open: renderer never placed the tab, closing it', { windowId })
+    try { if (!view.webContents.isDestroyed()) view.webContents.close() } catch { /* gone */ }
+  }, PAGE_OPENED_VIEW_TIMEOUT_MS)
+}
+
+function takePageOpenedView(windowId: number, url: string): { view: WebContentsView; sandboxed: boolean } | undefined {
+  const key = pendingExtTabKey(windowId, url)
+  const list = pageOpenedViews.get(key)
+  const entry = list?.shift()
+  if (list && list.length === 0) pageOpenedViews.delete(key)
+  return entry && !entry.view.webContents.isDestroyed() ? entry : undefined
 }
 
 /** chrome.tabs.create requests waiting for the renderer to open the tab, by window and URL, oldest
