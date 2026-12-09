@@ -103,6 +103,8 @@ interface Settings {
     enabled: boolean
     offerToSave: boolean
     autofill: 'automatic' | 'on-focus' | 'off'
+    bitwardenPasskeyPick?: 'off' | 'sites' | 'all'
+    bitwardenPasskeySites?: string[]
   }
   /** Each action accepts up to two accelerator strings. Pre-dual-binding
    *  saves are migrated to one-element arrays in the main process. */

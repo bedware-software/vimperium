@@ -5,6 +5,7 @@
 import { BrowserWindow, dialog, nativeTheme, screen, type Session } from 'electron'
 import { log } from '../log'
 import { installFrameStorageBridge } from '../tab-views'
+import { attachBitwardenPasskeyPicker } from './bitwarden-passkeys'
 import type { PopupWindowDetails } from '../chrome-extensions-bridge'
 
 const DEFAULT_WIDTH = 400
@@ -94,6 +95,7 @@ export function createExtensionPopupWindow(
       msg: String(detail.message ?? '').slice(0, 400),
     })
   })
+  attachBitwardenPasskeyPicker(win, url)
   wc.loadURL(url).catch((err) => log.warn('extension window: load failed', { extensionId, url, err: String(err) }))
   log.info('extensions: popup window opened', { extensionId, width, height })
   return win

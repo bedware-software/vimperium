@@ -121,6 +121,9 @@ export interface PasswordManagerSettings {
   enabled: boolean
   offerToSave: boolean
   autofill: 'automatic' | 'on-focus' | 'off'
+  /** Bitwarden passkey sign-in: pick the only passkey without asking, on `sites` (hosts) or everywhere. */
+  bitwardenPasskeyPick: 'off' | 'sites' | 'all'
+  bitwardenPasskeySites: string[]
 }
 
 export const MAX_BINDINGS_PER_ACTION = 2
@@ -148,6 +151,17 @@ function urlEditorMode(value: unknown, key: UrlEditorModeKey): 'insert' | 'comma
 }
 const KNOWN_DOH_MODES = new Set(['off', 'automatic', 'secure'])
 const KNOWN_PASSWORD_AUTOFILL = new Set(['automatic', 'on-focus', 'off'])
+const KNOWN_PASSKEY_PICK = new Set(['off', 'sites', 'all'])
+
+function normalizePasskeyPick(pm: Partial<PasswordManagerSettings> | undefined): Pick<PasswordManagerSettings, 'bitwardenPasskeyPick' | 'bitwardenPasskeySites'> {
+  const sites = Array.isArray(pm?.bitwardenPasskeySites)
+    ? [...new Set(pm!.bitwardenPasskeySites.filter((h): h is string => typeof h === 'string').map((h) => h.trim().toLowerCase()).filter(Boolean))]
+    : []
+  return {
+    bitwardenPasskeyPick: KNOWN_PASSKEY_PICK.has(pm?.bitwardenPasskeyPick as string) ? pm!.bitwardenPasskeyPick! : 'sites',
+    bitwardenPasskeySites: sites,
+  }
+}
 const KNOWN_PERMISSION_POLICIES = new Set<PermissionPolicy>(['ask', 'allow', 'block'])
 // Generous cap on the Vim keymap text; the default is ~3 KB.
 const MAX_VIM_KEYMAP_LENGTH = 64 * 1024
@@ -370,6 +384,8 @@ export const DEFAULT_SETTINGS: Settings = {
     enabled: true,
     offerToSave: true,
     autofill: 'automatic',
+    bitwardenPasskeyPick: 'sites',
+    bitwardenPasskeySites: [],
   },
   keybindings: cloneDefaultKeybindings(),
   permissionDefaults: buildDefaultPermissionDefaults(),
@@ -747,6 +763,7 @@ export function loadSettings(): Settings {
       autofill: KNOWN_PASSWORD_AUTOFILL.has(saved?.passwordManager?.autofill as string)
         ? saved!.passwordManager.autofill
         : DEFAULT_SETTINGS.passwordManager.autofill,
+      ...normalizePasskeyPick(saved?.passwordManager),
     },
     proxy: {
       ...DEFAULT_SETTINGS.proxy,
@@ -809,6 +826,7 @@ export function saveSettings(settings: Settings): void {
       autofill: KNOWN_PASSWORD_AUTOFILL.has(settings.passwordManager?.autofill as string)
         ? settings.passwordManager.autofill
         : DEFAULT_SETTINGS.passwordManager.autofill,
+      ...normalizePasskeyPick(settings.passwordManager),
     },
     proxy: {
       ...DEFAULT_SETTINGS.proxy,

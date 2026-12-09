@@ -83,6 +83,7 @@ const STATIC: SettingsIndexEntry[] = [
   { section: 'passwords', item: 'pw:enabled', title: 'Use Vimperium password manager', keywords: 'passwords fill save' },
   { section: 'passwords', item: 'pw:offer', title: 'Offer to save passwords', keywords: 'prompt sign-in' },
   { section: 'passwords', item: 'pw:autofill', title: 'Autofill behavior', keywords: 'fill automatically focus never' },
+  { section: 'passwords', item: 'pw:passkey-pick', title: 'Pick the only passkey', keywords: 'bitwarden passkey sign-in remember site', fallback: 'pw:autofill' },
   { section: 'passwords', item: 'pw:profile', title: 'Saved passwords', keywords: 'profile vault' },
   { section: 'passwords', item: 'pw:add', title: 'Add password', keywords: 'new entry' },
   { section: 'passwords', item: 'pw:import-csv', title: 'Import passwords from CSV', keywords: 'import file' },

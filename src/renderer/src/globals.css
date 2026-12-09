@@ -868,3 +868,8 @@ button, [role="button"], a, select, label[for], summary, [onclick] {
   font-family: var(--font-sans);
   font-weight: 500;
 }
+
+/* OverrideNote reused as "Vimperium extends <extension>": accent instead of the warning tone and triangle. */
+.bw-override.vimp-extends { background: color-mix(in srgb, var(--bw-accent) 9%, transparent); }
+.bw-override.vimp-extends::before { background: var(--bw-accent); }
+.bw-override.vimp-extends .bw-override__icon { display: none; }

@@ -88,6 +88,8 @@ interface Settings {
     enabled: boolean
     offerToSave: boolean
     autofill: 'automatic' | 'on-focus' | 'off'
+    bitwardenPasskeyPick?: 'off' | 'sites' | 'all'
+    bitwardenPasskeySites?: string[]
   }
   /** Each action accepts up to {@link MAX_BINDINGS_PER_ACTION} accelerators. */
   keybindings: Record<string, string[]>
@@ -244,6 +246,19 @@ interface Props {
   /** The window's parsed Vim keymap, as saved; null (the beat at launch
    *  before the window's Vim starts) gives Settings no Vim keys. */
   vimKeymap?: ParsedVimKeymap | null
+}
+
+// Bitwarden from the Chrome Web Store and from Edge Add-ons.
+const BITWARDEN_EXTENSION_IDS = new Set(['nngceckbapebfimnlniiiahkandclblb', 'jbkfoedolllekgbhcbcoahefnbanhhlh'])
+
+function siteHostOf(input: string): string {
+  const text = input.trim().toLowerCase()
+  if (!text) return ''
+  try {
+    return new URL(text.includes('://') ? text : `https://${text}`).hostname
+  } catch {
+    return ''
+  }
 }
 
 function originHost(origin: string): string {
@@ -611,6 +626,9 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   // (Bitwarden as default password manager): the switch shows its value.
   const [saveController, setSaveController] = useState<{ extensionId: string; name: string; value: boolean | string } | null>(null)
   const [passwordAutofill, setPasswordAutofill] = useState<'automatic' | 'on-focus' | 'off'>('automatic')
+  const [passkeyPick, setPasskeyPick] = useState<'off' | 'sites' | 'all'>('sites')
+  const [passkeySites, setPasskeySites] = useState<string[]>([])
+  const [passkeySiteInput, setPasskeySiteInput] = useState('')
   const [keybindings, setKeybindings] = useState<Record<string, string[]>>(() => cloneDefaultKeybindings())
   const [permissionDefaults, setPermissionDefaults] = useState<Record<PermissionKind, PermissionPolicy>>(
     () => buildDefaultPermissionDefaults(),
@@ -696,6 +714,12 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       {saveController.name}
     </OverrideNote>
   )
+  const bitwarden = extensions.find((e) => e.enabled && BITWARDEN_EXTENSION_IDS.has(e.id)) ?? null
+  const addPasskeySite = (): void => {
+    const host = siteHostOf(passkeySiteInput)
+    if (host && !passkeySites.includes(host)) setPasskeySites([...passkeySites, host])
+    setPasskeySiteInput('')
+  }
   const [extInput, setExtInput] = useState('')
   // Rows showing their permissions & shortcuts.
   const [expandedExtensions, setExpandedExtensions] = useState<Set<string>>(new Set())
@@ -1073,6 +1097,9 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
           ? settings.passwordManager.autofill
           : 'automatic',
       )
+      const pick = settings.passwordManager?.bitwardenPasskeyPick
+      setPasskeyPick(pick === 'off' || pick === 'all' ? pick : 'sites')
+      setPasskeySites(Array.isArray(settings.passwordManager?.bitwardenPasskeySites) ? settings.passwordManager.bitwardenPasskeySites : [])
       setKeybindings(normalizeKnownKeybindings(settings.keybindings))
       setPermissionDefaults({
         ...buildDefaultPermissionDefaults(),
@@ -1591,6 +1618,8 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
         enabled: passwordManagerEnabled,
         offerToSave: passwordOfferToSave,
         autofill: passwordAutofill,
+        bitwardenPasskeyPick: passkeyPick,
+        bitwardenPasskeySites: passkeySites,
       },
       keybindings: normalizeKnownKeybindings(keybindings),
       permissionDefaults,
@@ -2150,6 +2179,80 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       className="shrink-0"
                     />
                   </div>
+                  {bitwarden && (
+                    <div className="py-3">
+                      <div className="flex items-center justify-between gap-4">
+                        <span>
+                          <span className="block text-sm text-foreground">Pick the only passkey</span>
+                          <span className="block text-[11px] text-muted-foreground mt-0.5">
+                            After you start a passkey sign-in, Vimperium picks Bitwarden's only passkey for the site instead of asking.
+                          </span>
+                        </span>
+                        <Segmented
+                          label="Pick the only passkey"
+                          data-vim-item="pw:passkey-pick"
+                          value={passkeyPick}
+                          onChange={(id) => setPasskeyPick(id as 'off' | 'sites' | 'all')}
+                          options={[
+                            { value: 'off', label: 'Off', title: 'Always choose in Bitwarden' },
+                            { value: 'sites', label: 'Chosen sites', title: 'The sites listed below' },
+                            { value: 'all', label: 'All sites', title: 'Every site with a single passkey' },
+                          ]}
+                        />
+                      </div>
+                      {passkeyPick === 'sites' && (
+                        <div className="mt-3 space-y-2">
+                          {passkeySites.length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground">
+                              No sites yet. Add one here, or tick "Remember for this site" in Bitwarden's passkey window.
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5">
+                              {passkeySites.map((host) => (
+                                <span key={host} className="inline-flex items-center gap-1 rounded bg-secondary pl-2 pr-1 py-0.5 text-xs text-foreground">
+                                  {host}
+                                  <IconButton
+                                    label={`Remove ${host}`}
+                                    size={20}
+                                    bare
+                                    danger
+                                    onClick={() => setPasskeySites(passkeySites.filter((h) => h !== host))}
+                                  >
+                                    <X size={12} />
+                                  </IconButton>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <div className="flex items-center gap-2">
+                            <TextField
+                              data-vim-item="pw:passkey-site"
+                              size="sm"
+                              type="text"
+                              value={passkeySiteInput}
+                              onChange={(event) => setPasskeySiteInput(event.target.value)}
+                              onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addPasskeySite() } }}
+                              placeholder="example.com"
+                              spellCheck={false}
+                              boxClassName="max-w-64"
+                            />
+                            <Button size="sm" variant="secondary" disabled={!siteHostOf(passkeySiteInput)} onClick={addPasskeySite}>
+                              Add site
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                      <OverrideNote
+                        by="Vimperium"
+                        label="Vimperium extends"
+                        className="vimp-extends mt-3 -mb-3"
+                        icon={bitwarden.iconUrl ? <img src={bitwarden.iconUrl} alt="" /> : <Puzzle />}
+                        title="Vimperium adds this to Bitwarden's passkey sign-in."
+                      >
+                        {bitwarden.name}
+                      </OverrideNote>
+                    </div>
+                  )}
                 </div>
               </div>
 

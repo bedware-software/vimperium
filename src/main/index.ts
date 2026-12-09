@@ -84,6 +84,7 @@ import {
 } from './extensions/sw-bridge'
 import { ANY_PARTITION, createWorkerQueue } from './extensions/worker-queue'
 import { initSessionCookies, restoreSessionCookies, trackSessionCookies } from './session-cookies'
+import { trackTabInputForPasskeys } from './extensions/bitwarden-passkeys'
 import {
   registerUserScripts,
   unregisterUserScripts,
@@ -3760,6 +3761,7 @@ app.whenReady().then(async () => {
     log.warn('cloud-sync: init failed', String(err))
   }
   initSessionCookies()
+  trackTabInputForPasskeys()
   await restoreSessionCookies()
   openInitialWindows()
 
