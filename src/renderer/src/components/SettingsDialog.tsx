@@ -462,6 +462,8 @@ export interface SettingsTabRequest {
   /** With the Extensions pane: the extension whose details (permissions,
    *  keyboard shortcuts) open, scrolled to. */
   extensionId?: string
+  /** A place in the pane to scroll to the top: its data-settings-anchor. */
+  anchor?: string
   v: number
 }
 
@@ -924,6 +926,17 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     setActiveTab('extensions')
     setExpandedExtensions((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
   }, [])
+
+  // A request for a place in a pane (the keys page's s: the keymap), at the top.
+  useEffect(() => {
+    const anchor = tabRequest?.anchor
+    if (!open || !anchor || !contentEl) return
+    const timer = setTimeout(() => {
+      contentEl.querySelector(`[data-settings-anchor="${anchor}"]`)?.scrollIntoView({ block: 'start' })
+    }, 250)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, tabRequest?.v, contentEl])
 
   // A request for one extension's keyboard shortcuts (its menu's entry in
   // the toolbar): its details open, in sight.
@@ -3699,7 +3712,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                 </label>
               </div>
 
-              <div>
+              <div data-settings-anchor="vim-keymap" className="scroll-mt-2">
                 <SectionTitle title="Keymap" />
                 <div className="flex items-center justify-between gap-4 mb-2">
                   <p className="text-sm text-muted-foreground">

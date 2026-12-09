@@ -5,9 +5,10 @@
 // listing what a key does and the keys, as the user's keymap has them; two
 // columns of them once the page is wide enough.
 //
-// The filter is the address bar (lib/address-filter.ts): it finds a key by
-// what it does, by the keys, by the command or by its section — what matches
-// stays under its section's heading, counted. ? on an empty filter closes
+// The filter is the address bar (lib/address-filter.ts): it finds a key as
+// Settings → Keyboard Shortcuts does (lib/key-filter.ts) — by the key, as
+// written or as shown (Ctrl+D), then by what it does, the command or its
+// section — what matches stays under its section's heading, counted. ? on an empty filter closes
 // the page, as ? opened it, and so does Esc, typing or not, as on every page
 // this window draws; Ctrl+C leaves the filter for COMMAND, where j/k,
 // Ctrl+D/U and gg/G scroll the page and i (or gi) types in the filter again.
@@ -15,7 +16,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { Keyboard } from 'lucide-react'
-import { fuzzyFilter } from '../lib/fuzzy'
+import { filterByKeyOrName } from '../lib/key-filter'
 import { helpSections, type HelpContext, type HelpSection } from '../lib/help-sections'
 import { closeHelpPanel } from '../lib/help-panel'
 import { focusAddressFilter, useAddressFilter, type AddressFilterKeyEvent } from '../lib/address-filter'
@@ -45,9 +46,9 @@ export interface KeysPageProps {
 const SETTINGS_KEY = 's'
 const SETTINGS_KEYS = [SETTINGS_KEY] as const
 
-/** Settings, on Vim mode (App.tsx listens). */
+/** Settings, at Vim mode's keymap (App.tsx listens). */
 function openKeySettings(): void {
-  window.dispatchEvent(new CustomEvent('vimperium-open-settings', { detail: 'vim' }))
+  window.dispatchEvent(new CustomEvent('vimperium-open-settings', { detail: { tab: 'vim', anchor: 'vim-keymap' } }))
 }
 
 /** A line of j/k, as a web page's (VIM_SCROLL_STEP in the preload). */
@@ -162,10 +163,9 @@ export function KeysPage({ keymap, vimPending, vimMode = null }: KeysPageProps) 
           keys: keysFor(map, command),
         }))
         .filter((row) => row.keys.length > 0)
-      const matching = fuzzyFilter(query, rows, (row) => [
+      const matching = filterByKeyOrName(query, rows, (row) => row.keys, (row) => [
         { value: row.label, weight: 1 },
-        { value: row.keys.join(' '), weight: 0.9 },
-        { value: row.command, weight: 0.6 },
+        { value: row.command, weight: 0.7 },
         { value: section.title, weight: 0.5 },
       ])
       return { section, rows: matching, total: rows.length }

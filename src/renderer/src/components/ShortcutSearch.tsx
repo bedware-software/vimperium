@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { InputField as TextField, Kbd } from '@bedware/ui'
-import { fuzzyFilter } from '../lib/fuzzy'
+import { filterByKeyOrName } from '../lib/key-filter'
 import { helpSections, type HelpContext } from '../lib/help-sections'
 import {
   displayKeySequence, keysFor, parseVimKeymap, settingsCommandLabel, settingsCommandsInOrder, settingsKeymap, vimCommandLabel,
@@ -39,22 +39,6 @@ const FIXED_ROWS: Row[] = [
 function acceleratorCaps(accel: string): string {
   const mac = navigator.platform.includes('Mac')
   return accel.replace(/CmdOrCtrl|CommandOrControl/g, mac ? '⌘' : 'Ctrl')
-}
-
-/** How much a row's keys are `query` itself: typing a key finds what's on
- *  it before what merely spells like it. */
-function keyMatch(query: string, row: Row): number {
-  const q = query.trim()
-  if (!q) return 0
-  const lower = q.toLowerCase()
-  let best = 0
-  for (const key of row.keys) {
-    const shown = displayKeySequence(key)
-    if (key === q || shown === q) return 2
-    if (key.toLowerCase() === lower || shown.toLowerCase() === lower) best = Math.max(best, 1.5)
-    else if (shown.toLowerCase().startsWith(lower) || key.toLowerCase().startsWith(lower)) best = Math.max(best, 1)
-  }
-  return best
 }
 
 export function ShortcutSearch({ keymapText, extensions }: {
@@ -97,16 +81,11 @@ export function ShortcutSearch({ keymapText, extensions }: {
   }, [keymapText, extensions])
 
   const shown = useMemo((): Row[] => {
-    const q = query.trim()
-    if (!q) return rows
-    const byKey = rows.filter((row) => keyMatch(q, row) > 0).sort((a, b) => keyMatch(q, b) - keyMatch(q, a))
-    const seen = new Set(byKey.map((row) => row.id))
-    const byName = fuzzyFilter(q, rows.filter((row) => !seen.has(row.id)), (row) => [
+    return filterByKeyOrName(query, rows, (row) => row.keys, (row) => [
       { value: row.label, weight: 1 },
       { value: row.command, weight: 0.7 },
       { value: row.section, weight: 0.5 },
     ])
-    return [...byKey, ...byName]
   }, [rows, query])
 
   const unbound = rows.filter((row) => row.keys.length === 0).length

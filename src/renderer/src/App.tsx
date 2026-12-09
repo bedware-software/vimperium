@@ -649,11 +649,13 @@ export default function App() {
   const [ready, setReady] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTabRequest, setSettingsTabRequest] = useState<SettingsTabRequest | null>(null)
-  // A page asking for Settings on one of its panes (the keys' help: Vim mode).
+  // A page asking for Settings on one of its panes, or a place in it (the
+  // keys' help: Vim mode's keymap).
   useEffect(() => {
     const onOpen = (e: Event): void => {
-      const tab = (e as CustomEvent<SettingsTabRequest['tab']>).detail
-      if (tab) setSettingsTabRequest({ tab, v: Date.now() })
+      const detail = (e as CustomEvent<SettingsTabRequest['tab'] | Omit<SettingsTabRequest, 'v'>>).detail
+      if (typeof detail === 'string') setSettingsTabRequest({ tab: detail, v: Date.now() })
+      else if (detail) setSettingsTabRequest({ ...detail, v: Date.now() })
       setSettingsOpen(true)
     }
     window.addEventListener('vimperium-open-settings', onOpen)
