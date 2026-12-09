@@ -111,6 +111,23 @@ function saveScope(what: ScopeFor, scope: Scope): void {
   try { localStorage.setItem(`vimperium-place-scope-${what}`, scope) } catch { /* not remembered */ }
 }
 
+/** The kind picked last, apart as the scope is; before any, a tab goes into
+ *  a group, a link opens where it came from. Other Browsers isn't kept: its
+ *  rows come only once ⌘↵ has asked for them. */
+function loadKind(what: ScopeFor, fromGroup: boolean): PlaceKind {
+  const fallback: PlaceKind = what === 'tabs' || (what === 'link' && fromGroup) ? 'group' : 'workspace'
+  try {
+    const saved = localStorage.getItem(`vimperium-place-kind-${what}`)
+    return saved === 'workspace' || saved === 'group' ? saved : fallback
+  } catch {
+    return fallback
+  }
+}
+function saveKind(what: ScopeFor, kind: PlaceKind): void {
+  if (kind === 'browser') return
+  try { localStorage.setItem(`vimperium-place-kind-${what}`, kind) } catch { /* not remembered */ }
+}
+
 // The page is mounted while its tab is the active one: the request already
 // answered isn't taken for a new one when it's shown again.
 let handledMove = useMoveRequest.getState().v
@@ -135,10 +152,11 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
   // Another thing asked about (a group after a tab): its own.
   useEffect(() => { setScope(loadScope(scopeFor)) }, [scopeFor])
   const [selected, setSelected] = useState(0)
-  // A tab usually goes into a group; a link opens where you were — in that
-  // group, or at the workspace's top level.
-  const [kind, setKind] = useState<PlaceKind>(() =>
-    page === 'move' ? (move.request?.kind === 'group' ? 'workspace' : 'group') : link.fromGroupId ? 'group' : 'workspace')
+  const [kind, setKind] = useState<PlaceKind>(() => loadKind(scopeFor, !!link.fromGroupId))
+  const pickKind = (picked: PlaceKind): void => {
+    setKind(picked)
+    saveKind(scopeFor, picked)
+  }
   // The browser ⌘↵ passes the link on to, once chosen; and, while the rows
   // are browsers to choose from, those.
   const [otherBrowser, setOtherBrowser] = useState<OtherBrowser | null>(null)
@@ -320,9 +338,8 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
     if (page === 'move') handledMove = requestV
     else handledLink = requestV
     setFailedBrowser(null)
-    setKind(page === 'move'
-      ? (useMoveRequest.getState().request?.kind === 'group' ? 'workspace' : 'group')
-      : useLinkRequest.getState().fromGroupId ? 'group' : 'workspace')
+    const what: ScopeFor = page === 'open-link' ? 'link' : useMoveRequest.getState().request?.kind === 'group' ? 'group' : 'tabs'
+    setKind(loadKind(what, !!useLinkRequest.getState().fromGroupId))
     const timers = [0, 80].map((ms) => setTimeout(() => {
       if (document.activeElement?.id !== 'url-bar') focusAddressFilter()
     }, ms))
@@ -544,7 +561,7 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
       const token = keyTokenFromEvent(e)
       const picked = kinds.find((k) => KIND_KEYS[k] === token)
       if (picked) {
-        setKind(picked)
+        pickKind(picked)
         return true
       }
       if (columnsKey(e)) return true
@@ -662,7 +679,7 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
             label="Where to"
             className="shrink-0"
             value={shownKind}
-            onChange={setKind}
+            onChange={pickKind}
             options={kinds.map((k) => {
               const Icon = KIND_ICONS[k]
               return {
