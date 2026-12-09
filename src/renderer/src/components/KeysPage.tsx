@@ -294,12 +294,15 @@ export function KeysPage({ keymap, vimPending, vimMode = null }: KeysPageProps) 
             <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
               {query ? `${found} of ${total}` : total}
             </span>
-            <span className="ml-auto hidden truncate text-xs text-muted-foreground sm:block">
-              Esc or ? closes ·{' '}
-              <LinkButton tabIndex={-1} onClick={openKeySettings} className="align-bottom">
-                Settings → Vim mode edits them
-              </LinkButton>
-              {vimMode === 'command' && <Kbd className="ml-1.5 font-mono">{SETTINGS_KEY}</Kbd>}
+            {/* The key stays out of the truncated text: its frame was clipped at the edge. */}
+            <span className="ml-auto hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground sm:flex">
+              <span className="truncate">
+                Esc or ? closes ·{' '}
+                <LinkButton tabIndex={-1} onClick={openKeySettings} className="align-bottom">
+                  Settings → Vim mode edits them
+                </LinkButton>
+              </span>
+              {vimMode === 'command' && <Kbd className="shrink-0 font-mono">{SETTINGS_KEY}</Kbd>}
             </span>
           </div>
         </div>
