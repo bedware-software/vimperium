@@ -612,6 +612,8 @@ export interface BootstrapContentScript {
   matches: string[]
   runAt: 'document_start' | 'document_end' | 'document_idle' | string
   allFrames: boolean
+  /** The page's own world: a script that must replace page globals (Bitwarden's navigator.credentials). */
+  world?: 'MAIN'
 }
 
 /** Marker so we can tell OUR injected content_scripts entries apart from
@@ -627,7 +629,7 @@ const VIMPERIUM_BOOTSTRAP_MARKER = '__vimperium_bootstrap__'
 const capturedBootstraps = new Map<string, Map<string, BootstrapContentScript>>()
 
 function bootstrapSignature(b: BootstrapContentScript): string {
-  return JSON.stringify([b.js, b.matches, b.runAt, b.allFrames])
+  return JSON.stringify([b.js, b.matches, b.runAt, b.allFrames, b.world ?? ''])
 }
 
 /** Declare a userscript manager's file-based bootstraps as native
@@ -669,6 +671,7 @@ export async function declareBootstrapContentScripts(
       matches: b.matches,
       runAt: b.runAt,
       allFrames: b.allFrames,
+      ...(b.world ? { world: b.world } : {}),
     }
     union.set(bootstrapSignature(norm), norm)
   }
@@ -699,11 +702,15 @@ export async function declareBootstrapContentScripts(
   } catch (err) {
     log.warn('extensions: cs-storage polyfill write (bootstrap) failed', { extensionId, err: String(err) })
   }
+  // A MAIN-world script has no chrome.* to polyfill.
   const nextOurs: Array<Record<string, unknown>> = Array.from(union.values()).map((b) => ({
     matches: b.matches,
-    js: [CS_STORAGE_POLYFILL_FILENAME, ...b.js.filter((f) => f !== CS_STORAGE_POLYFILL_FILENAME)],
+    js: b.world === 'MAIN'
+      ? b.js.filter((f) => f !== CS_STORAGE_POLYFILL_FILENAME)
+      : [CS_STORAGE_POLYFILL_FILENAME, ...b.js.filter((f) => f !== CS_STORAGE_POLYFILL_FILENAME)],
     run_at: b.runAt,
     all_frames: b.allFrames,
+    ...(b.world ? { world: b.world } : {}),
     [VIMPERIUM_BOOTSTRAP_MARKER]: true,
   }))
 

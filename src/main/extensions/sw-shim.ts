@@ -15,7 +15,7 @@ import {
   LEGACY_SW_SHIM_V1_MAGIC,
 } from './legacy-names'
 
-export const SW_SHIM_MAGIC = '// __VIMPERIUM_SW_SHIM_V53__'
+export const SW_SHIM_MAGIC = '// __VIMPERIUM_SW_SHIM_V54__'
 export const SW_SHIM_FOOTER = '// __VIMPERIUM_SW_SHIM_END__'
 // Module service workers get the shim as a sibling module imported first
 // (see injectSwShim) instead of prepended inline.
@@ -1973,7 +1973,9 @@ const SW_SHIM_TEMPLATE = `${SW_SHIM_MAGIC}
             js: js,
             matches: (s && s.matches) || ['<all_urls>'],
             runAt: (s && s.runAt) || 'document_start',
-            world: (s && s.world) || 'USER_SCRIPT',
+            // chrome.scripting's default world is ISOLATED; its MAIN is kept (Bitwarden's passkey page script).
+            world: (s && s.world) || 'ISOLATED',
+            fromScripting: true,
             allFrames: !(s && s.allFrames === false),
           };
         });

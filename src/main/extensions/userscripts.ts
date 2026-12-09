@@ -49,7 +49,9 @@ export interface RegisteredUserScript {
   /** 'USER_SCRIPT' (isolated) | 'MAIN' (page world). We always inject
    *  into MAIN because Electron's executeJavaScript only addresses the
    *  main world; treat USER_SCRIPT as an alias. */
-  world?: 'USER_SCRIPT' | 'MAIN'
+  world?: 'USER_SCRIPT' | 'MAIN' | 'ISOLATED'
+  /** Came from chrome.scripting.registerContentScripts, whose world is honoured (see bootstraps). */
+  fromScripting?: boolean
   js?: UserScriptJsSource[]
 }
 
@@ -158,6 +160,8 @@ export function registerUserScripts(
       matches: Array.isArray(s.matches) && s.matches.length > 0 ? s.matches.slice() : ['<all_urls>'],
       runAt: s.runAt ?? 'document_start',
       allFrames: s.allFrames !== false,
+      // Only chrome.scripting's MAIN: a userscript manager's page.js must stay beside its content.js.
+      ...(s.fromScripting && s.world === 'MAIN' ? { world: 'MAIN' as const } : {}),
     })
   }
   if (bootstraps.length > 0) {
