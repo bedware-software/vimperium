@@ -248,7 +248,7 @@ export function usePageKeys(keys: PageKeys, options: PageKeysOptions = {}): void
 // @bedware/ui's (its vim-form entry), with the app's own sets of what repeats:
 // the package's defaults are a form's, where a count moves the cursor (5j).
 
-const SEQUENCE_OPTIONS = { repeatable: REPEATABLE, countable: COUNT_COMMANDS } as const
+export const SEQUENCE_OPTIONS = { repeatable: REPEATABLE, countable: COUNT_COMMANDS } as const
 
 /** Key tokens into sequences against `keymap`: see the package's. */
 export function useKeySequence(

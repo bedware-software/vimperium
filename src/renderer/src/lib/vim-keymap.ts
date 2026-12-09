@@ -11,7 +11,7 @@
 // Page, `url-` in the address editor, anything else in COMMAND mode.
 
 import { ACTION_LABELS } from './action-labels'
-import { bindKeys as bind, createVimKeymap, parseKeySequence } from '@bedware/ui/vim-form'
+import { bindKeys as bind, createVimKeymap, parseKeySequence, vimSettingsListKeymap, type VimKeyBinding } from '@bedware/ui/vim-form'
 import { SEQUENCE_JOIN, type VimKeymap } from '../../../shared/vim-keys'
 import { DEFAULT_VIM_KEYMAP, contextOf, renamedVimCommand, type VimContext } from '../../../shared/vim-default-keymap'
 
@@ -296,7 +296,7 @@ const SETTINGS_FROM_MAIN: Record<string, string> = {
 
 /** Settings' own keys. `fallback`: only while the user's map gives the
  *  command no key of its own here. */
-const SETTINGS_FIXED: Array<{ keys: string; command: string; fallback?: boolean }> = [
+const SETTINGS_FIXED: VimKeyBinding[] = [
   { keys: '<CR>', command: 'activate' },
   { keys: '<Space>', command: 'toggle' },
   { keys: 'J', command: 'section-next' },
@@ -330,15 +330,8 @@ const SETTINGS_NAV_FROM_MAIN: Record<string, string> = {
   help: 'help',
 }
 
-const SETTINGS_NAV_FIXED: Array<{ keys: string; command: string; fallback?: boolean }> = [
-  { keys: '<Down>', command: 'section-next' },
-  { keys: '<Up>', command: 'section-prev' },
-  { keys: 'J', command: 'section-next' },
-  { keys: 'K', command: 'section-prev' },
-  { keys: '<CR>', command: 'section-open' },
-  { keys: '<Right>', command: 'section-open' },
-  { keys: '<Tab>', command: 'section-open' },
-  { keys: '<Space>', command: 'section-open' },
+// On top of the package's list keys (↓/↑ J/K step, Enter → Tab Space go in, ? help).
+const SETTINGS_NAV_EXTRA: VimKeyBinding[] = [
   { keys: 'ZZ', command: 'save' },
   { keys: '<C-s>', command: 'save' },
   { keys: 'ZQ', command: 'discard' },
@@ -400,7 +393,7 @@ export function settingsNavCommandsInOrder(): string[] {
   return Object.keys(SETTINGS_NAV_COMMAND_LABELS)
 }
 
-function settingsMap(parsed: ParsedVimKeymap, fromMainTable: Record<string, string>, fixed: typeof SETTINGS_FIXED): VimKeymap {
+function keysFromMain(parsed: ParsedVimKeymap, fromMainTable: Record<string, string>): VimKeymap {
   const fromMain = new Map<string, string[]>()
   for (const [settings, main] of Object.entries(fromMainTable)) {
     fromMain.set(main, [...(fromMain.get(main) ?? []), settings])
@@ -409,19 +402,19 @@ function settingsMap(parsed: ParsedVimKeymap, fromMainTable: Record<string, stri
   for (const [seq, command] of parsed.main) {
     for (const settings of fromMain.get(command) ?? []) bind(base, seq.split(SEQUENCE_JOIN), settings)
   }
-  // Not vimFormKeymap: the package's default keys (gg, dd, y, e…) are the
-  // user's map's to give here. A fixed key that map took stays unbound.
-  return createVimKeymap(fixed, base)
+  return base
 }
 
 /** Settings' COMMAND keys in a section, from the main window's map (see above). */
 export function settingsKeymap(parsed: ParsedVimKeymap): VimKeymap {
-  return settingsMap(parsed, SETTINGS_FROM_MAIN, SETTINGS_FIXED)
+  // Not vimSettingsSectionKeymap: the package's default keys (gg, dd, y, e…)
+  // are the user's map's to give here. A fixed key that map took stays unbound.
+  return createVimKeymap(SETTINGS_FIXED, keysFromMain(parsed, SETTINGS_FROM_MAIN))
 }
 
 /** Settings' COMMAND keys on the section list. */
 export function settingsNavKeymap(parsed: ParsedVimKeymap): VimKeymap {
-  return settingsMap(parsed, SETTINGS_NAV_FROM_MAIN, SETTINGS_NAV_FIXED)
+  return vimSettingsListKeymap({ extra: SETTINGS_NAV_EXTRA, base: keysFromMain(parsed, SETTINGS_NAV_FROM_MAIN) })
 }
 
 /** `map` with Enter showing the row the Sidebar's cursor is on — for while
