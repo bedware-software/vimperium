@@ -2,7 +2,7 @@
 // Bitwarden's "Pop out to a new window". Registered with the library as a
 // one-tab window in chrome-extensions-bridge.ts.
 
-import { BrowserWindow, nativeTheme, screen, type Session } from 'electron'
+import { BrowserWindow, dialog, nativeTheme, screen, type Session } from 'electron'
 import { log } from '../log'
 import { installFrameStorageBridge } from '../tab-views'
 import type { PopupWindowDetails } from '../chrome-extensions-bridge'
@@ -42,7 +42,28 @@ export function createExtensionPopupWindow(
   })
   const wc = win.webContents
   const extensionId = /^chrome-extension:\/\/([a-p]{32})\//i.exec(url)?.[1] ?? 'unknown'
-  win.once('ready-to-show', () => (details.focused === false ? win.showInactive() : win.show()))
+  win.once('ready-to-show', () => {
+    if (details.focused === false) return win.showInactive()
+    win.show()
+    // Opened from a page's inline menu, a bare show() left it behind the workspace window.
+    win.moveTop()
+    win.focus()
+  })
+  // Bitwarden's popout holds a beforeunload; Electron then cancels the close
+  // without a word, so the X did nothing. Ask as Chrome does.
+  wc.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'question',
+      title: 'Leave site?',
+      message: 'Leave site?',
+      detail: 'Changes that you made may not be saved.',
+      buttons: ['Leave', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    })
+    if (choice === 0) event.preventDefault()
+  })
   wc.setWindowOpenHandler(({ url: target }) => {
     openInWorkspace(target)
     return { action: 'deny' }
