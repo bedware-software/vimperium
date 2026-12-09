@@ -33,7 +33,7 @@ import { closePage, closePageTab, useSearchPageRequest, type SearchFilter } from
 import { internalPageOf } from '../lib/internal-pages'
 import { useSearchFields } from '../lib/search-fields'
 import { SEARCH_FIELD_OPTIONS, type SearchFieldKind } from '../../../shared/search-fields'
-import { useHintLabels, useHintTargets, useReservedHintKeys } from '../lib/hint-labels'
+import { useHintLabels, useHintTargets, useReservedHintKeys, SEARCH_HINTS } from '../lib/hint-labels'
 import { ColumnsSwitch, usePageColumns, type Columns } from './ColumnsSwitch'
 import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, SortSwitch, listBoxClass, listColumnCount } from './ListPage'
 import { SORT_NEXT_KEY, SORT_REVERSE_KEY, WORKSPACE_ORDERS, WORKSPACE_ORDER_LABELS, WORKSPACE_ORDER_TITLES, orderWorkspaces, useWorkspaceSort, useWorkspaceUsage } from '../lib/workspace-order'
@@ -600,8 +600,8 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
       name: item.name || item.url,
       activate: () => { void pick(item) },
     }))
-    : null)
-  const hintLabels = useHintLabels()
+    : null, SEARCH_HINTS)
+  const hintLabels = useHintLabels(SEARCH_HINTS)
   // <C-f> in the bar: the next key is COMMAND's, so its keys show.
   const oneCommandWaiting = useOneCommand((s) => s.waiting)
   // The sort's keys while they work: COMMAND, or the next key after Ctrl+F.

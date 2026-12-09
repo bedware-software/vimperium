@@ -24,7 +24,7 @@ import { focusAddressFilter, useAddressFilter, type AddressFilterKeyEvent } from
 import { closePageTab } from '../lib/page-nav'
 import { clearMoveRequest, nextLink, useLinkRequest, useMoveRequest } from '../lib/place-page'
 import { buildDestinationItems, decodeTarget, encodeTarget } from '../lib/tab-destinations'
-import { useHintLabels, useHintTargets, useReservedHintKeys } from '../lib/hint-labels'
+import { useHintLabels, useHintTargets, useReservedHintKeys, OPEN_LINK_HINTS } from '../lib/hint-labels'
 import { usePageKeys, useOneCommand } from '../lib/vim-mode'
 import type { VimMode } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
@@ -513,8 +513,8 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
   // ── Vim COMMAND ──
   useHintTargets('place-page', 0, vimMode === 'command' && hintsOn
     ? results.map((row) => ({ id: `place:${row.id}`, name: row.label, activate: () => { void place(row, false) } }))
-    : null)
-  const hintLabels = useHintLabels()
+    : null, OPEN_LINK_HINTS)
+  const hintLabels = useHintLabels(OPEN_LINK_HINTS)
   // Ctrl+F in the bar: the next key is COMMAND's — its keys show, as there.
   const oneCommandWaiting = useOneCommand((st) => st.waiting)
   const keysMode: VimMode | null = oneCommandWaiting ? 'command' : vimMode

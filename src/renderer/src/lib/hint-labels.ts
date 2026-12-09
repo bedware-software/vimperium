@@ -9,9 +9,10 @@
 //
 // In the main window the Sidebar and the page in the page area (group page,
 // Search Everything…) register their rows here with useHintTargets; App
-// labels them (useHintKeymap) and runs the picked one. The two get labels of
-// their own: the Sidebar's as short as its rows allow, the page's behind g
-// (gf, gw…), so a tab in both wears one label in each.
+// labels them (useHintKeymap) and runs the picked one. Each gets labels of
+// its own: the Sidebar's as short as its rows allow, a page's behind its
+// letter (a group's tabs gf, Open link's rows of, Search Everything's af),
+// so a tab in both wears one label in each.
 //
 // A label says what it names where it can: drawn from the row's name —
 // "work" w, "fun" f, "Ubuntu" ub, "Тестовое собеседование" ts — from the
@@ -59,8 +60,17 @@ export function useReservedHintKeys(keys: readonly string[]): void {
 
 // ── The main window's hint targets ──
 
-/** Whose rows: the Sidebar's, or the page's in the page area. */
-export type HintSpace = 'sidebar' | 'page'
+/** Whose rows: the Sidebar's, or a page's — named by the letter its labels
+ *  start with. */
+export type HintSpace = 'sidebar' | `page:${string}`
+
+/** A group's tabs (and the Bookshelf's rows). */
+export const GROUP_PAGE_HINTS: HintSpace = 'page:g'
+/** Open link's places. */
+export const OPEN_LINK_HINTS: HintSpace = 'page:o'
+/** Search Everything's results: a for all, as s sorts there and its kinds
+ *  take w g t p. */
+export const SEARCH_HINTS: HintSpace = 'page:a'
 
 export interface HintTarget {
   /** One per thing in its space: the same thing listed twice there wears one label. */
@@ -76,15 +86,13 @@ interface Provider {
   targets: HintTarget[]
 }
 
-interface TargetSnapshot {
-  sidebar: HintTarget[]
-  page: HintTarget[]
-}
+type TargetSnapshot = ReadonlyMap<HintSpace, HintTarget[]>
 
 const providers = new Map<string, Provider>()
-let snapshot: TargetSnapshot = { sidebar: [], page: [] }
+let snapshot: TargetSnapshot = new Map()
 const targetListeners = new Set<() => void>()
-let labelsBySpace: Record<HintSpace, ReadonlyMap<string, string>> = { sidebar: new Map(), page: new Map() }
+const NO_LABELS: ReadonlyMap<string, string> = new Map()
+let labelsBySpace: ReadonlyMap<HintSpace, ReadonlyMap<string, string>> = new Map()
 const labelListeners = new Set<() => void>()
 
 function dedupe(targets: HintTarget[]): HintTarget[] {
@@ -98,8 +106,10 @@ function dedupe(targets: HintTarget[]): HintTarget[] {
 
 function rebuildTargets(): void {
   const shown = [...providers.values()].sort((a, b) => a.order - b.order)
-  const of = (space: HintSpace): HintTarget[] => dedupe(shown.filter((p) => p.space === space).flatMap((p) => p.targets))
-  snapshot = { sidebar: of('sidebar'), page: of('page') }
+  const next = new Map<HintSpace, HintTarget[]>()
+  for (const p of shown) next.set(p.space, [...(next.get(p.space) ?? []), ...p.targets])
+  for (const [space, targets] of next) next.set(space, dedupe(targets))
+  snapshot = next
   targetListeners.forEach((l) => l())
 }
 
@@ -108,7 +118,7 @@ function rebuildTargets(): void {
  * `space`, ahead of providers with a higher `order`. Only a change of which
  * rows (their ids) renumbers; the rows' actions are kept current without one.
  */
-export function useHintTargets(name: string, order: number, targets: HintTarget[] | null, space: HintSpace = 'page'): void {
+export function useHintTargets(name: string, order: number, targets: HintTarget[] | null, space: HintSpace = GROUP_PAGE_HINTS): void {
   const ids = targets ? targets.map((t) => `${t.id}\t${t.name ?? ''}`).join('\n') : null
   const targetsRef = useRef(targets)
   targetsRef.current = targets
@@ -139,17 +149,15 @@ function useTargetSnapshot(): TargetSnapshot {
   )
 }
 
-const PAGE_PREFIX = 'g'
-
-/** The letters that may follow g in a page's label: those no binding
- *  continues g with (gg, gi). Null when g can't lead one: bound alone, or a
- *  page's own key (Search Everything's g picks groups). */
-function pageAlphabet(keymap: VimKeymap, reserved: string): string[] | null {
-  if (reserved.includes(PAGE_PREFIX)) return null
+/** The letters that may follow `prefix` in a page's label: those no binding
+ *  continues it with (gg, gi). Null when it can't lead one: bound alone, or
+ *  a key a page keeps (on Open link g picks groups). */
+function pageAlphabet(keymap: VimKeymap, reserved: string, prefix: string): string[] | null {
+  if (reserved.includes(prefix)) return null
   const taken = new Set<string>()
   for (const seq of keymap.keys()) {
     const tokens = seq.split(SEQUENCE_JOIN)
-    if (tokens[0] !== PAGE_PREFIX) continue
+    if (tokens[0] !== prefix) continue
     if (tokens.length === 1) return null
     taken.add(tokens[1])
   }
@@ -183,7 +191,7 @@ function shortestLabels(names: (string | undefined)[], alphabet: string[], previ
 /** App: the window's COMMAND keymap with a label on every registered row,
  *  and those labels published for the rows to wear. */
 export function useHintKeymap(keymap: VimKeymap | null): { keymap: VimKeymap | null; targets: HintTarget[] } {
-  const { sidebar, page } = useTargetSnapshot()
+  const spaces = useTargetSnapshot()
   const reserved = useSyncExternalStore(
     (l) => {
       reservedListeners.add(l)
@@ -191,63 +199,74 @@ export function useHintKeymap(keymap: VimKeymap | null): { keymap: VimKeymap | n
     },
     () => reservedSnapshot,
   )
-  const alphabet = useMemo(
-    () => hintAlphabet(keymap).filter((k) => !reserved.includes(k)),
-    [keymap, reserved],
-  )
-  const afterPrefix = useMemo(() => (keymap ? pageAlphabet(keymap, reserved) : null), [keymap, reserved])
   // Each row keeps the label it wore while its name still gives it.
   const previousRef = useRef(new Map<string, string>())
-  const { targets, labels, spaces } = useMemo(() => {
-    if (!keymap) return { targets: [], labels: [], spaces: [] }
+  const { targets, labels, owners } = useMemo(() => {
+    const none = { targets: [] as HintTarget[], labels: [] as string[], owners: [] as HintSpace[][] }
+    if (!keymap) return none
     const before = (space: HintSpace, list: HintTarget[]): (string | undefined)[] =>
       list.map((t) => previousRef.current.get(`${space}\t${t.id}`))
-    // No g to lead the page's labels: one set over both, as before the split.
-    if (!afterPrefix) {
-      const both = dedupe([...page, ...sidebar])
-      const shared = shortestLabels(both.map((t) => t.name), alphabet, before('sidebar', both))
-      return { targets: both, labels: shared, spaces: both.map(() => 'both' as const) }
+    const out = { targets: [] as HintTarget[], labels: [] as string[], owners: [] as HintSpace[][] }
+    // A page whose letter can't lead labels shares the Sidebar's set, as
+    // before the split; a free letter that does lead them leaves it.
+    const shared: { target: HintTarget; spaces: HintSpace[] }[] = []
+    const leaders = new Set<string>()
+    for (const [space, list] of spaces) {
+      if (space === 'sidebar') continue
+      const prefix = space.slice('page:'.length)
+      const after = pageAlphabet(keymap, reserved, prefix)
+      if (!after) {
+        for (const target of list) shared.push({ target, spaces: [space] })
+        continue
+      }
+      leaders.add(prefix)
+      const was = before(space, list).map((p) => (p?.startsWith(prefix) ? p.slice(prefix.length) : undefined))
+      const mine = hintLabels(list.map((t) => t.name), after, was).map((l) => prefix + l)
+      mine.forEach((label, i) => { out.targets.push(list[i]); out.labels.push(label); out.owners.push([space]) })
     }
-    const side = shortestLabels(sidebar.map((t) => t.name), alphabet, before('sidebar', sidebar))
-    const pageBefore = before('page', page).map((p) => (p?.startsWith(PAGE_PREFIX) ? p.slice(1) : undefined))
-    const onPage = hintLabels(page.map((t) => t.name), afterPrefix, pageBefore).map((l) => PAGE_PREFIX + l)
-    return {
-      targets: [...sidebar.slice(0, side.length), ...page.slice(0, onPage.length)],
-      labels: [...side, ...onPage],
-      spaces: [...side.map(() => 'sidebar' as const), ...onPage.map(() => 'page' as const)],
+    for (const target of spaces.get('sidebar') ?? []) {
+      const page = shared.find((s) => s.target.id === target.id)
+      if (page) page.spaces.push('sidebar')
+      else shared.push({ target, spaces: ['sidebar'] })
     }
-  }, [keymap, sidebar, page, alphabet, afterPrefix])
+    const alphabet = hintAlphabet(keymap).filter((k) => !reserved.includes(k) && !leaders.has(k))
+    const names = shared.map((s) => s.target.name)
+    const sharedLabels = shortestLabels(names, alphabet, shared.map((s) => previousRef.current.get(`${s.spaces[0]}\t${s.target.id}`)))
+    sharedLabels.forEach((label, i) => { out.targets.push(shared[i].target); out.labels.push(label); out.owners.push(shared[i].spaces) })
+    return out
+  }, [keymap, spaces, reserved])
   const merged = useMemo(() => {
     if (!keymap) return null
     return withHints(keymap, labels)
   }, [keymap, labels])
   useEffect(() => {
-    const next: Record<HintSpace, Map<string, string>> = { sidebar: new Map(), page: new Map() }
+    const next = new Map<HintSpace, Map<string, string>>()
     labels.forEach((label, i) => {
       const t = targets[i]
       if (!t) return
-      const space = spaces[i]
-      if (space === 'both' || space === 'sidebar') next.sidebar.set(t.id, label)
-      if (space === 'both' || space === 'page') next.page.set(t.id, label)
+      for (const space of owners[i]) {
+        if (!next.has(space)) next.set(space, new Map())
+        next.get(space)!.set(t.id, label)
+      }
     })
     labelsBySpace = next
     // Merged, not replaced: a row out of sight a while (COMMAND left, a
     // popup up) finds its label again.
     const seen = new Map(previousRef.current)
-    for (const space of ['sidebar', 'page'] as const) next[space].forEach((label, id) => seen.set(`${space}\t${id}`, label))
+    for (const [space, byId] of next) byId.forEach((label, id) => seen.set(`${space}\t${id}`, label))
     previousRef.current = seen
     labelListeners.forEach((l) => l())
-  }, [labels, targets, spaces])
+  }, [labels, targets, owners])
   return { keymap: merged, targets }
 }
 
 /** The labels `space`'s rows wear now, by their ids. */
-export function useHintLabels(space: HintSpace = 'page'): ReadonlyMap<string, string> {
+export function useHintLabels(space: HintSpace = GROUP_PAGE_HINTS): ReadonlyMap<string, string> {
   return useSyncExternalStore(
     (l) => {
       labelListeners.add(l)
       return () => { labelListeners.delete(l) }
     },
-    () => labelsBySpace[space],
+    () => labelsBySpace.get(space) ?? NO_LABELS,
   )
 }
