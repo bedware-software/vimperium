@@ -35,6 +35,7 @@ import { useSearchFields } from '../lib/search-fields'
 import { SEARCH_FIELD_OPTIONS, type SearchFieldKind } from '../../../shared/search-fields'
 import { useHintLabels, useHintTargets, useReservedHintKeys, SEARCH_HINTS } from '../lib/hint-labels'
 import { ColumnsSwitch, usePageColumns, type Columns } from './ColumnsSwitch'
+import { WorkspaceStats } from './WorkspaceStats'
 import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, SortSwitch, listBoxClass, listColumnCount } from './ListPage'
 import { SORT_NEXT_KEY, SORT_REVERSE_KEY, WORKSPACE_ORDERS, WORKSPACE_ORDER_LABELS, WORKSPACE_ORDER_TITLES, orderWorkspaces, useWorkspaceSort, useWorkspaceUsage } from '../lib/workspace-order'
 import { usePageKeys, useOneCommand } from '../lib/vim-mode'
@@ -703,15 +704,11 @@ export function SearchPage({ tabId, windowWorkspaceId, vimMode, vimPending, hint
       aria-label={pageTitle}
       onMouseDown={keepFocus}
     >
-      {/* Header: the title, then the kinds, the scope and the columns. */}
       <ListPageHeader
         columns={columns}
-        title={(
-          <>
-            <Search size={18} className="shrink-0 text-ink" />
-            <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">{pageTitle}</h1>
-          </>
-        )}
+        icon={Search}
+        heading={pageTitle}
+        status={<WorkspaceStats inline />}
       >
           <Segmented size="sm" tabbable={false}
             label="What to search"

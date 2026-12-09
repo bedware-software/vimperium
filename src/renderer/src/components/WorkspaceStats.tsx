@@ -1,6 +1,6 @@
 // What the address bar shows while the address editor has the address
 // (UrlEditor.tsx): how much is open — here, in this profile, everywhere;
-// and the same as a card in Settings → About.
+// and the same in Search Everything's header and as a card in Settings → About.
 // Centred in the bar; each scope a group with its name and numbers in bold,
 // the groups set apart by dividers.
 
@@ -9,6 +9,7 @@ import { Globe, Layout, User } from 'lucide-react'
 import { useAppStore } from '../store/app-store'
 import type { Workspace } from '../store/types'
 import { Panel, PanelRow } from '@bedware/ui'
+import { cn } from '../lib/utils'
 
 function tabCount(w: Workspace): number {
   return (w.tabs?.length ?? 0) + w.tabGroups.reduce((n, g) => n + g.tabs.length, 0)
@@ -94,11 +95,16 @@ export function WorkspaceStatsCard({ bare = false }: { bare?: boolean } = {}) {
   )
 }
 
-export function WorkspaceStats() {
+/** `inline`: a status line of its own (Search Everything's header,
+ *  ListPage.tsx), from its start, instead of centred in the address bar. */
+export function WorkspaceStats({ inline = false }: { inline?: boolean } = {}) {
   const { profiles, profile, workspace, profileTabs, allTabs, allWorkspaces } = useStats()
 
   return (
-    <div className="flex-1 min-w-0 h-full flex items-center justify-center-safe gap-3.5 px-3 text-[13px] text-muted-foreground whitespace-nowrap overflow-hidden select-none">
+    <div className={cn(
+      'min-w-0 flex items-center gap-3.5 text-[13px] text-muted-foreground whitespace-nowrap overflow-hidden select-none',
+      inline ? 'h-6' : 'flex-1 h-full justify-center-safe px-3',
+    )}>
       {workspace && (
         <>
           <Scope icon={<Layout size={14} />} name={workspace.name} title="This workspace">

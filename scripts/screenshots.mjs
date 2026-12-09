@@ -215,9 +215,9 @@ await frame('window-sidebar-row-buttons-light', { theme: 'light' }, async (page)
 // The Sidebar's cursor two rows below the one shown, then two more picked.
 await frame('window-sidebar-cursor', {}, keys('ArrowDown', 'ArrowDown', 'Shift+ArrowDown'))
 await frame('window-sidebar-cursor-light', { theme: 'light' }, keys('ArrowDown', 'ArrowDown', 'Shift+ArrowDown'))
-// A row's label half typed (l of la), then the group it names: its page.
-await frame('window-label-typed', {}, keys('l'))
-await frame('page-group', { placeholder: false }, keys('l', 'a'))
+// A row's label half typed (z of zl), then a group's label: its page.
+await frame('window-label-typed', {}, keys('z'))
+await frame('page-group', { placeholder: false }, keys('l'))
 await frame('window-outline-indicator', { settings: { vimIndicator: 'outline' } })
 
 // Pages the app draws itself.

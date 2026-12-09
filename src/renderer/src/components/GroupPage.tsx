@@ -5,9 +5,10 @@
 // the page's whole width.
 // Enter on the selected one, or a click, shows that tab.
 //
-// Its header: the group's pill, as the Sidebar's, and after it the badge
-// with how many tabs it has — how many of them are left, 11/21, while
-// something narrows them. Under it, where Search Everything has its kinds:
+// Its header (ListPage.tsx, as Search Everything's): "Group Search", then the
+// group's pill, as the Sidebar's, and the badge with how many tabs it has —
+// how many are left, 11/21, while something narrows them. Under it, where
+// Search Everything has its kinds:
 // the sites most of its tabs are on, up to four — a click on one (its
 // digit in COMMAND) keeps that site's tabs only, again shows them all.
 //
@@ -23,7 +24,7 @@
 // it (lib/hint-labels.ts), the one the Sidebar gives the same tab.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Globe } from 'lucide-react'
+import { Globe, Layers } from 'lucide-react'
 import { useAppStore } from '../store/app-store'
 import type { TabGroup } from '../store/types'
 import { TabFavicon } from './TabFavicon'
@@ -231,21 +232,23 @@ export function GroupPage({ group, vimMode, vimPending, hintsOn }: Props) {
     <div className={LIST_PAGE_ROOT}>
       <ListPageHeader
         columns={columns}
-        title={(
+        icon={Layers}
+        heading="Group Search"
+        status={(
           <div
             data-group-container=""
             style={{ ['--gc' as string]: group.color }}
             className="flex min-w-0 items-center gap-2"
           >
-            <h1 data-group-pill="" className="min-w-0 truncate rounded-lg px-3 py-0.5 text-lg font-semibold tracking-tight">
+            <span data-group-pill="" className="min-w-0 truncate rounded-md px-2 py-0.5 text-sm font-semibold leading-5">
               {group.name || 'Unnamed group'}
-            </h1>
+            </span>
             {/* How many tabs, in the group's colour as the Sidebar's badge;
                 after the pill, so the pill stays put as it widens. */}
             <span
               data-group-badge=""
               title={filtered ? `${rows.length} of ${count} ${count === 1 ? 'tab' : 'tabs'}` : `${count} ${count === 1 ? 'tab' : 'tabs'}`}
-              className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold tabular-nums leading-none"
+              className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md px-1.5 text-xs font-semibold tabular-nums leading-none"
             >
               {filtered ? `${rows.length}/${count}` : count}
             </span>

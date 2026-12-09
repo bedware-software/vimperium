@@ -29,7 +29,7 @@ import { usePageKeys, useOneCommand } from '../lib/vim-mode'
 import type { VimMode } from '../lib/vim-mode'
 import { keyTokenFromEvent } from '../lib/vim-keymap'
 import { ColumnsSwitch, usePageColumns } from './ColumnsSwitch'
-import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL_TALL, ListPageHeader, PageScopeSwitch, SortSwitch, listBoxClass, listColumnCount } from './ListPage'
+import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, SortSwitch, listBoxClass, listColumnCount } from './ListPage'
 import { GroupPill } from './GroupPill'
 import { RowCap } from './KeyHints'
 import { Hint, HintBar, Kbd, Segmented } from '@bedware/ui'
@@ -663,14 +663,9 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
       <div className="flex min-h-full flex-col">
       <ListPageHeader
         columns={columns}
-        title={(
-          <>
-            <HeadIcon size={18} className="shrink-0 text-ink" />
-            <h1 className="shrink-0 text-lg font-semibold tracking-tight">{heading}</h1>
-          </>
-        )}
-        // What's being placed: a line of its own, a long link reads further.
-        subtitle={<span className="min-w-0 flex-1 truncate text-muted-foreground">{subject}</span>}
+        icon={HeadIcon}
+        heading={heading}
+        status={<span className="min-w-0 flex-1 truncate">{subject}</span>}
       >
         {/* The kind of place, as Search Everything's kinds: the one shown
             says how many there are, and how many the filter leaves. */}
@@ -747,7 +742,7 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
               style={row.color ? { ['--gc' as string]: row.color } : undefined}
               onClick={(e) => { void place(row, page === 'move' && e.shiftKey) }}
               onMouseMove={() => { if (selected !== idx) setSelected(idx) }}
-              className={`relative flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-2 ${LIST_ROW_SCROLL_TALL} ${
+              className={`relative flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-2 ${LIST_ROW_SCROLL} ${
                 idx === selected ? 'bg-selected text-accent-foreground' : 'hover:bg-accent/50'
               }`}
             >

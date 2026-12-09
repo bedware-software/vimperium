@@ -2,8 +2,8 @@
 // Search Everything — so they look and move alike: the page itself scrolls,
 // its bar at the window's right edge and its room always kept (no row or
 // header shifts as the bar comes and goes); the header stays put at the
-// top, the rows passing under it — a title's row, then a row of the page's
-// controls with the columns' switch at its end, both the list's width
+// top, the rows passing under it — a title's row, a status line, then a row
+// of the page's controls with the columns' switch at its end, all the list's width
 // (ColumnsSwitch.tsx' pageWidthClass), so their edges are in one line. And
 // the rows' icons: one colour each, the list's icons together running
 // through the mode's colours from the first row to the last — the ones the
@@ -21,9 +21,7 @@ export const LIST_PAGE_ROOT = 'absolute inset-0 z-50 overflow-y-auto [scrollbar-
 
 /** On a row: scrolled to by the keys, it stops clear of the header it would
  *  otherwise sit under (the header's height, and a little air). */
-export const LIST_ROW_SCROLL = 'scroll-mb-4 scroll-mt-[7.75rem]'
-/** LIST_ROW_SCROLL under a header with a subtitle line. */
-export const LIST_ROW_SCROLL_TALL = 'scroll-mb-4 scroll-mt-[9.125rem]'
+export const LIST_ROW_SCROLL = 'scroll-mb-4 scroll-mt-[9.375rem]'
 
 /** The list's box under the header: the page's width, the same padding
  *  above and below; a grid in two columns, or in as many as fit. */
@@ -46,23 +44,26 @@ export function listColumnCount(box: Element | null): number {
   return Math.max(1, style.gridTemplateColumns.split(' ').filter(Boolean).length)
 }
 
-/** The header: `title` (an icon and a heading, a group's pill) on the first
- *  row, the page's controls on the second. Above the rows' labels (z-10),
- *  which pass under it too. */
-export function ListPageHeader({ columns, title, subtitle, children }: {
+/** The header, one height on every page — Open Link, Search Everything,
+ *  a group's — so moving between them nothing jumps: an icon and a heading,
+ *  then the status line (always there, kept even while empty), then the
+ *  page's controls. Above the rows' labels (z-10), which pass under it too. */
+export function ListPageHeader({ columns, icon: Icon, heading, status, children }: {
   columns: Columns
-  title: ReactNode
-  /** A line of its own under the title, the page's whole width: what a
-   *  long thing is (Open Link's link). Its rows then stop lower
-   *  (LIST_ROW_SCROLL_TALL). */
-  subtitle?: ReactNode
+  icon: ComponentType<{ size?: number; className?: string }>
+  heading: string
+  /** The status line: what's being opened, what's open, which group. */
+  status?: ReactNode
   children: ReactNode
 }) {
   const width = pageWidthClass(columns)
   return (
     <div className="sticky top-0 z-20 border-b border-border bg-background">
-      <div className={cn('mx-auto mt-5 flex h-8 w-full min-w-0 items-center gap-3 px-4', subtitle ? 'mb-0.5' : 'mb-3', width)}>{title}</div>
-      {subtitle && <div className={cn('mx-auto mb-3 flex h-5 w-full min-w-0 items-center px-4 text-sm', width)}>{subtitle}</div>}
+      <div className={cn('mx-auto mt-5 mb-0.5 flex h-8 w-full min-w-0 items-center gap-3 px-4', width)}>
+        <Icon size={18} className="shrink-0 text-ink" />
+        <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">{heading}</h1>
+      </div>
+      <div className={cn('mx-auto mb-3 flex h-6 w-full min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap px-4 text-sm text-muted-foreground', width)}>{status}</div>
       <div className={cn('mx-auto mb-4 flex h-8 w-full items-center gap-1.5 whitespace-nowrap px-4', width)}>{children}</div>
     </div>
   )
