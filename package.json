@@ -1,7 +1,7 @@
 {
   "name": "vimperium",
   "productName": "Vimperium",
-  "version": "1.1.405",
+  "version": "1.1.406",
   "author": "Dmitry Surin <dmitry.surin@gmail.com>",
   "description": "Workspace-based browser with profiles and tab groups",
   "repository": {
@@ -99,7 +99,7 @@
     }
   },
   "dependencies": {
-    "@bedware/ui": "file:../../../../../../AppData/Local/Temp/claude/s/599107067498/scratchpad/bedware-ui-0.8.0.tgz",
+    "@bedware/ui": "https://github.com/bedware-software/bedware-design/releases/download/ui-v0.8.0/bedware-ui-0.8.0.tgz",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
