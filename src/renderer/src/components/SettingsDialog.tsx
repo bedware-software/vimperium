@@ -1668,6 +1668,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   const filterListRef = useRef<HTMLDivElement>(null)
   const recordingCommandRef = useRef(recordingCommand)
   recordingCommandRef.current = recordingCommand
+  const filterShown = filterActive && filterQuery.trim() !== ''
   const settingsSections = useMemo(() => SETTINGS_SECTIONS.map((section) => ({ id: section.id, name: section.label })), [])
   // The handlers are declared further down; the hook calls them only on a key.
   const vim = useVimSettingsKeys({
@@ -1682,6 +1683,8 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     keymap: settingsVimKeymap ?? undefined,
     listKeymap: navVimKeymap ?? undefined,
     box: filterRef,
+    // The filter's results are the form's overlay: the section's keys work them, even from the list.
+    sectionKeys: filterShown,
     // An extension shortcut being recorded takes the next keys, whatever they are.
     passThrough: () => recordingCommandRef.current !== null,
     onCommand: (command) => runSettingsCommand(command),
@@ -1690,7 +1693,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     ...SEQUENCE_OPTIONS,
   })
   const form = vim.form
-  const inNav = vim.zone === 'list'
+  const inNav = vim.keysZone === 'list'
   useEffect(() => {
     if (tabRequest) vim.setZone('section')
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1727,7 +1730,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     [otherBrowserSupported],
   )
   const filterResults = useMemo(() => filterSettingsIndex(filterQuery, indexEntries).slice(0, 12), [filterQuery, indexEntries])
-  const filterShown = filterActive && filterQuery.trim() !== ''
   useEffect(() => { setFilterSelected(0) }, [filterQuery])
   useEffect(() => {
     filterListRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -1748,7 +1750,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   }
 
   const pickFilterResult = (entry: SettingsIndexEntry): void => {
-    filterFromListRef.current = false
     // The form on before the cursor is asked for: off, the controller would
     // give the control the keyboard instead.
     flushSync(() => vim.setZone('section'))
@@ -1779,22 +1780,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       setFilterQuery('')
     }
   }
-
-  // The results are the form's overlay, so they take the section's keys even
-  // from the list; put away without a pick, the keys go back to the list.
-  const filterFromListRef = useRef(false)
-  useEffect(() => {
-    if (!vimNav) return
-    if (filterShown) {
-      if (vim.zone !== 'list') return
-      filterFromListRef.current = true
-      vim.setZone('section')
-    } else if (filterFromListRef.current) {
-      filterFromListRef.current = false
-      vim.setZone('list')
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterShown, vimNav])
 
   // In COMMAND, the results take j / k and Enter while they're up.
   const filterStateRef = useRef({ results: filterResults, selected: filterSelected, pick: pickFilterResult })
@@ -1833,15 +1818,11 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     if (!filterShown || !hostWindow) return
     const doc = hostWindow.document
     const onPress = (e: MouseEvent): void => {
-      const target = e.target as Node | null
-      if (filterBoxRef.current?.contains(target)) return
-      // A press in the section keeps the keys there.
-      if (contentEl?.contains(target)) filterFromListRef.current = false
-      setFilterActive(false)
+      if (!filterBoxRef.current?.contains(e.target as Node | null)) setFilterActive(false)
     }
     doc.addEventListener('mousedown', onPress, true)
     return () => doc.removeEventListener('mousedown', onPress, true)
-  }, [filterShown, hostWindow, contentEl])
+  }, [filterShown, hostWindow])
 
   // A confirmation is a window of its own: once it's gone, Settings takes
   // the keyboard back, rather than whichever window the OS picks next.
@@ -1881,7 +1862,8 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     if (!unsaved) handleCancel()
   }
 
-  /** Settings' own commands; the hook does the rest. */
+  /** Settings' own commands; false leaves the command to the hook. Any key but
+   *  close takes a close warning down. */
   const runSettingsCommand = (command: string): boolean => {
     if (command !== 'close') setCloseWarning(false)
     switch (command) {
@@ -1914,12 +1896,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     }
     return false
   }
-
-  // A section letter or ? reaches no onCommand: a new section or the keys'
-  // table takes a close warning down as any other key does.
-  useEffect(() => {
-    setCloseWarning(false)
-  }, [activeTab, vim.zone, vim.helpOpen, setCloseWarning])
 
   // A field taking the keyboard takes a close warning down: Esc in it
   // closes (escapeSettings), and with unsaved changes that asks again
