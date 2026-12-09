@@ -879,3 +879,6 @@ button, [role="button"], a, select, label[for], summary, [onclick] {
 .bw-override.vimp-superpowers::before { background: var(--bw-success); }
 .bw-override.vimp-superpowers .bw-override__icon { display: none; }
 .bw-override.vimp-superpowers > span[aria-hidden] { font-size: 14px; line-height: 1; }
+
+/* A select that can't be changed is hatched like a disabled switch or button. */
+.bw-select:disabled { background: repeating-linear-gradient(135deg, var(--bw-hatch-a) 0 4px, var(--bw-hatch-b) 4px 8px); }

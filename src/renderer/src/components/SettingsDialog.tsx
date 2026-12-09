@@ -700,6 +700,9 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   const [appPaths, setAppPaths] = useState<{ userData: string; cache: string; logs: string; appName: string } | null>(null)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ phase: 'idle' })
   const [extensions, setExtensions] = useState<ExtensionInfo[]>([])
+  // Bitwarden as default password manager: Vimperium's manager is off as a whole (main checks it too).
+  const pmOverridden = saveController?.value === false
+  const pmOn = passwordManagerEnabled && !pmOverridden
   const saveControllerIcon = saveController ? extensions.find((e) => e.id === saveController.extensionId)?.iconUrl ?? null : null
   // Same shape as Runwa's "Overridden by remapper": warning badge, then what overrides.
   const saveControllerNote = (action?: React.ReactNode) => saveController && (
@@ -709,7 +712,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       icon={saveControllerIcon ? <img src={saveControllerIcon} alt="" /> : <Puzzle />}
       action={action}
       title={saveController.value === false
-        ? "It is the default password manager, so Vimperium doesn't offer to save passwords."
+        ? "It is the default password manager, so Vimperium's own password manager is off."
         : 'It decides whether Vimperium offers to save passwords.'}
     >
       {saveController.name}
@@ -2143,32 +2146,41 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
               <div>
                 <SectionTitle title="Password manager" description="Vimperium's own passwords: filling sign-ins and offering to save them." />
                 <div className="space-y-4">
-                  <label className="flex items-center justify-between gap-4 cursor-pointer">
-                    <span>
-                      <span className="block text-sm text-foreground">Use Vimperium password manager</span>
-                      <span className="block text-[11px] text-muted-foreground mt-0.5">Enable filling and save prompts in website forms.</span>
-                    </span>
-                    <Switch label="Use Vimperium password manager" data-vim-item="pw:enabled" checked={passwordManagerEnabled} onChange={setPasswordManagerEnabled} />
-                  </label>
                   <div>
-                    <label className={`flex items-center justify-between gap-4 ${passwordManagerEnabled && !saveController ? 'cursor-pointer' : ''}`}>
+                    <label className={`flex items-center justify-between gap-4 ${pmOverridden ? '' : 'cursor-pointer'}`}>
                       <span>
-                        <span className={`block text-sm ${passwordManagerEnabled && !saveController ? 'text-foreground' : 'text-muted-foreground'}`}>Offer to save passwords</span>
+                        <span className={`block text-sm ${pmOverridden ? 'text-muted-foreground' : 'text-foreground'}`}>Use Vimperium password manager</span>
+                        <span className="block text-[11px] text-muted-foreground mt-0.5">Enable filling and save prompts in website forms.</span>
+                      </span>
+                      <Switch
+                        label="Use Vimperium password manager"
+                        data-vim-item="pw:enabled"
+                        checked={pmOn}
+                        disabled={pmOverridden}
+                        onChange={setPasswordManagerEnabled}
+                      />
+                    </label>
+                    {pmOverridden && saveControllerNote(
+                      <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => saveController && showExtension(saveController.extensionId)}>
+                        Manage
+                      </Button>
+                    )}
+                  </div>
+                  <div>
+                    <label className={`flex items-center justify-between gap-4 ${pmOn && !saveController ? 'cursor-pointer' : ''}`}>
+                      <span>
+                        <span className={`block text-sm ${pmOn && !saveController ? 'text-foreground' : 'text-muted-foreground'}`}>Offer to save passwords</span>
                         <span className="block text-[11px] text-muted-foreground mt-0.5">Ask after a website sign-in or password change.</span>
                       </span>
                       <Switch
                         label="Offer to save passwords"
                         data-vim-item="pw:offer"
                         checked={saveController ? saveController.value === true : passwordOfferToSave}
-                        disabled={!passwordManagerEnabled || !!saveController}
+                        disabled={!pmOn || !!saveController}
                         onChange={setPasswordOfferToSave}
                       />
                     </label>
-                    {saveControllerNote(
-                      <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => saveController && showExtension(saveController.extensionId)}>
-                        Manage
-                      </Button>
-                    )}
+                    {saveControllerNote()}
                   </div>
                 </div>
               </div>
@@ -2176,16 +2188,17 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
               <div>
                 <SectionTitle title="Autofill" description="What fills a sign-in form, and how." />
                 <div className="space-y-4">
+                  <div>
                   <div className="flex items-center justify-between gap-4">
                     <span>
-                      <span className={`block text-sm ${passwordManagerEnabled ? 'text-foreground' : 'text-muted-foreground'}`}>Fill saved passwords</span>
+                      <span className={`block text-sm ${pmOn ? 'text-foreground' : 'text-muted-foreground'}`}>Fill saved passwords</span>
                       <span className="block text-[11px] text-muted-foreground mt-0.5">Vimperium's own passwords, exact website matches only.</span>
                     </span>
                     <VimSelect
                       label="Fill saved passwords"
                       vimItem="pw:autofill"
                       value={passwordAutofill}
-                      disabled={!passwordManagerEnabled}
+                      disabled={!pmOn}
                       onChange={setPasswordAutofill}
                       options={[
                         { value: 'automatic', label: 'Fill automatically' },
@@ -2194,6 +2207,8 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       ]}
                       className="shrink-0"
                     />
+                  </div>
+                  {pmOverridden && saveControllerNote()}
                   </div>
                   {bitwarden && (
                     <div>
@@ -2273,10 +2288,9 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
               </div>
 
               <div>
-                <div className="flex items-end justify-between gap-4 mb-3">
-                  <div>
-                    <SectionTitle title="Saved passwords" description="Each browser profile has its own password vault. Open an entry to see or copy its password." />
-                  </div>
+                <SectionTitle title="Saved passwords" description="Each browser profile has its own password vault. Open an entry to see or copy its password." />
+                <div className="flex items-center justify-between gap-4 mb-3">
+                  <span className="text-sm text-foreground">Profile</span>
                   <VimSelect
                     label="Profile"
                     vimItem="pw:profile"

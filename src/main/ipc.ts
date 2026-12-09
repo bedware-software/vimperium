@@ -1055,7 +1055,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('passwords:lookup-for-page', async (event) => {
     const context = pagePasswordContext(event)
     const prefs = loadSettings().passwordManager
-    if (!context || !prefs.enabled || prefs.autofill === 'off') {
+    // Bitwarden as default password manager turns Vimperium's whole manager off, filling too:
+    // Settings shows all three switches overridden by it.
+    if (!context || !prefs.enabled || prefs.autofill === 'off' || privacyController(context.partition, 'passwordSavingEnabled')?.value === false) {
       return { enabled: false, autofill: 'off', entries: [] }
     }
     return {
