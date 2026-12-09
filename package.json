@@ -1,7 +1,7 @@
 {
   "name": "vimperium",
   "productName": "Vimperium",
-  "version": "1.1.394",
+  "version": "1.1.395",
   "author": "Dmitry Surin <dmitry.surin@gmail.com>",
   "description": "Workspace-based browser with profiles and tab groups",
   "repository": {

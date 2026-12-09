@@ -3018,7 +3018,7 @@ export function installTabPreloadListeners(): void {
     // some Electron builds.
     add({ id: 'inspect', label: 'Inspect', iconName: 'Code', divider: 'before' }, () => {
       try {
-        if (!wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' })
+        if (!wc.isDevToolsOpened()) wc.openDevTools({ mode: PAGE_DEVTOOLS_MODE })
         wc.inspectElement(x, y)
       } catch (err) {
         log.warn('context-menu: inspectElement failed', String(err))
@@ -3052,13 +3052,17 @@ export function installTabPreloadListeners(): void {
  *  "Page Developer Tools" item — Electron's `role: 'toggleDevTools'` only
  *  reaches the focused webContents, which is almost always the chrome
  *  renderer, so the user couldn't otherwise inspect a real page. */
+// 'undocked', not 'detach': DevTools offers the device toolbar (mobile emulation, Ctrl+Shift+M)
+// only when it may dock, and 'detach' tells it it can't.
+const PAGE_DEVTOOLS_MODE = 'undocked' as const
+
 export function tabToggleDevTools(tabId: string): void {
   const rec = tabs.get(tabId)
   if (!rec) return
   const wc = rec.view.webContents
   try {
     if (wc.isDevToolsOpened()) wc.closeDevTools()
-    else wc.openDevTools({ mode: 'detach' })
+    else wc.openDevTools({ mode: PAGE_DEVTOOLS_MODE })
   } catch (err) {
     log.warn('tab-views: toggleDevTools failed', { tabId, err: String(err) })
   }
