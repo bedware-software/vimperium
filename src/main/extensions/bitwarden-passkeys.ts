@@ -55,6 +55,7 @@ export function attachBitwardenPasskeyPicker(win: BrowserWindow, url: string): v
   const lastInput = lastInputAt.get(request.senderTabId) ?? 0
   const autoPick = listed && Date.now() - lastInput < INPUT_BEFORE_REQUEST_MS
   const offerRemember = mode === 'sites' && !listed
+  log.info('bitwarden passkeys: sign-in window', { mode, listed, sinceInputMs: lastInput ? Date.now() - lastInput : null, autoPick, offerRemember })
   if (!autoPick && !offerRemember) return
   const wc = win.webContents
   wc.once('did-finish-load', () => {
@@ -80,7 +81,7 @@ function rememberSite(host: string): void {
 }
 
 // SERIALIZED into Bitwarden's pop-out page: self-contained.
-// The sign-in list is YQ in Bitwarden's fido2 component: rows straight under a bit-section.
+// The sign-in list is YQ in Bitwarden's fido2 component: rows straight under a bit-section's <section>.
 // Saving a passkey has a bit-search and a bit-section-header; "you already have one" nests
 // its rows in a div. Neither may be clicked.
 function pickerScript(opts: { autoPick: boolean; offerRemember: boolean }): Promise<{ picked: 'auto' | 'user' | null; remember?: boolean }> {
@@ -90,8 +91,10 @@ function pickerScript(opts: { autoPick: boolean; offerRemember: boolean }): Prom
     const signInRows = (): Element[] | null => {
       if (document.querySelector('bit-search')) return null
       const rows = Array.from(document.querySelectorAll('app-fido2-cipher-row'))
+      // bit-section renders its content inside a <section>.
       const section = rows[0]?.parentElement
-      if (!section || section.tagName !== 'BIT-SECTION' || section.querySelector('bit-section-header')) return null
+      if (!section || section.tagName !== 'SECTION' || section.parentElement?.tagName !== 'BIT-SECTION') return null
+      if (section.querySelector('bit-section-header')) return null
       return rows.every((r) => r.parentElement === section) ? rows : null
     }
     const finish = (result: { picked: 'auto' | 'user' | null; remember?: boolean }): void => {
