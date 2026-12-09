@@ -33,6 +33,11 @@
   outline: none !important;
   box-shadow: none;
 }
+/* …but a selected row's edge (@bedware/ui draws it as an inset box-shadow) stays: the
+ * clicked nav item keeps focus, so the edge vanished and blinked back while another was pressed. */
+:is(.bw-nav__item[aria-current="page"], .bw-listrow[aria-selected="true"], .bw-menu__item[aria-selected="true"], .bw-menu__item[data-active], .bw-select__option[data-active], .bw-result[aria-selected="true"], .bw-command[aria-selected="true"]):is(:focus, :focus-visible) {
+  box-shadow: inset 3px 0 0 var(--bw-accent);
+}
 
 /* The field's look for what @bedware/ui's InputField can't be: the address
  * bar's box (not an input), a textarea, the inline rename, Settings' edge
@@ -869,7 +874,8 @@ button, [role="button"], a, select, label[for], summary, [onclick] {
   font-weight: 500;
 }
 
-/* OverrideNote reused as "Vimperium extends <extension>": accent instead of the warning tone and triangle. */
-.bw-override.vimp-extends { background: color-mix(in srgb, var(--bw-accent) 9%, transparent); }
-.bw-override.vimp-extends::before { background: var(--bw-accent); }
-.bw-override.vimp-extends .bw-override__icon { display: none; }
+/* OverrideNote reused for "💪 Vimperium superpowers <extension>": green, the emoji in the triangle's place. */
+.bw-override.vimp-superpowers { background: color-mix(in srgb, var(--bw-success) 12%, transparent); }
+.bw-override.vimp-superpowers::before { background: var(--bw-success); }
+.bw-override.vimp-superpowers .bw-override__icon { display: none; }
+.bw-override.vimp-superpowers > span[aria-hidden] { font-size: 14px; line-height: 1; }

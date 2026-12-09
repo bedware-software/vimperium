@@ -700,11 +700,10 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   const [extensions, setExtensions] = useState<ExtensionInfo[]>([])
   const saveControllerIcon = saveController ? extensions.find((e) => e.id === saveController.extensionId)?.iconUrl ?? null : null
   // Same shape as Runwa's "Overridden by remapper": warning badge, then what overrides.
-  // The rows here are plain divs, not PanelRow, so the note bleeds to the row's bottom edge itself (-mb-3 against py-3).
   const saveControllerNote = (action?: React.ReactNode) => saveController && (
     <OverrideNote
       by="extension"
-      className="mt-3 -mb-3"
+      className="mt-3"
       icon={saveControllerIcon ? <img src={saveControllerIcon} alt="" /> : <Puzzle />}
       action={action}
       title={saveController.value === false
@@ -2129,25 +2128,19 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
           {activeTab === 'passwords' && (
             <div className="space-y-7">
               <div>
-                <div className="divide-y divide-border border-y border-border">
-                  <div className="py-3">
-                    <label className="flex items-center justify-between gap-4 cursor-pointer">
-                      <span>
-                        <span className="block text-sm text-foreground">Use Vimperium password manager</span>
-                        <span className="block text-[11px] text-muted-foreground mt-0.5">Enable filling and save prompts in website forms.</span>
-                      </span>
-                      <Switch label="Use Vimperium password manager" data-vim-item="pw:enabled" checked={passwordManagerEnabled} onChange={setPasswordManagerEnabled} />
-                    </label>
-                    {saveController && saveControllerNote(
-                      <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => showExtension(saveController.extensionId)}>
-                        Manage
-                      </Button>
-                    )}
-                  </div>
-                  <div className={`py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>
+                <SectionTitle title="Password manager" description="Vimperium's own passwords: filling sign-ins and offering to save them." />
+                <div className="space-y-4">
+                  <label className="flex items-center justify-between gap-4 cursor-pointer">
+                    <span>
+                      <span className="block text-sm text-foreground">Use Vimperium password manager</span>
+                      <span className="block text-[11px] text-muted-foreground mt-0.5">Enable filling and save prompts in website forms.</span>
+                    </span>
+                    <Switch label="Use Vimperium password manager" data-vim-item="pw:enabled" checked={passwordManagerEnabled} onChange={setPasswordManagerEnabled} />
+                  </label>
+                  <div>
                     <label className={`flex items-center justify-between gap-4 ${passwordManagerEnabled && !saveController ? 'cursor-pointer' : ''}`}>
                       <span>
-                        <span className="block text-sm text-foreground">Offer to save passwords</span>
+                        <span className={`block text-sm ${passwordManagerEnabled && !saveController ? 'text-foreground' : 'text-muted-foreground'}`}>Offer to save passwords</span>
                         <span className="block text-[11px] text-muted-foreground mt-0.5">Ask after a website sign-in or password change.</span>
                       </span>
                       <Switch
@@ -2158,15 +2151,25 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                         onChange={setPasswordOfferToSave}
                       />
                     </label>
-                    {saveControllerNote()}
+                    {saveControllerNote(
+                      <Button size="sm" variant="secondary" data-vim-item="pw:offer-manage" onClick={() => saveController && showExtension(saveController.extensionId)}>
+                        Manage
+                      </Button>
+                    )}
                   </div>
-                  <div className={`flex items-center justify-between gap-4 py-3 ${passwordManagerEnabled ? '' : 'opacity-50'}`}>
+                </div>
+              </div>
+
+              <div>
+                <SectionTitle title="Autofill" description="What fills a sign-in form, and how." />
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-4">
                     <span>
-                      <span className="block text-sm text-foreground">Autofill behavior</span>
-                      <span className="block text-[11px] text-muted-foreground mt-0.5">Exact website matches only.</span>
+                      <span className={`block text-sm ${passwordManagerEnabled ? 'text-foreground' : 'text-muted-foreground'}`}>Fill saved passwords</span>
+                      <span className="block text-[11px] text-muted-foreground mt-0.5">Vimperium's own passwords, exact website matches only.</span>
                     </span>
                     <VimSelect
-                      label="Autofill behavior"
+                      label="Fill saved passwords"
                       vimItem="pw:autofill"
                       value={passwordAutofill}
                       disabled={!passwordManagerEnabled}
@@ -2180,7 +2183,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                     />
                   </div>
                   {bitwarden && (
-                    <div className="py-3">
+                    <div>
                       <div className="flex items-center justify-between gap-4">
                         <span>
                           <span className="block text-sm text-foreground">Pick the only passkey</span>
@@ -2244,8 +2247,8 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       )}
                       <OverrideNote
                         by="Vimperium"
-                        label="Vimperium extends"
-                        className="vimp-extends mt-3 -mb-3"
+                        label={<><span aria-hidden="true">💪</span>Vimperium superpowers</>}
+                        className="vimp-superpowers mt-3"
                         icon={bitwarden.iconUrl ? <img src={bitwarden.iconUrl} alt="" /> : <Puzzle />}
                         title="Vimperium adds this to Bitwarden's passkey sign-in."
                       >
