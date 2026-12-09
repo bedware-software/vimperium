@@ -33,20 +33,30 @@ function Get-PkgVersion { (Get-Content package.json -Raw | ConvertFrom-Json).ver
 # Main and helper processes of the installed app, under its current and its old name.
 $appProcesses = 'Vimperium', 'Newbro'
 
-# Where the installer puts Vimperium.exe. NSIS records the install folder under its GUID, and
-# /S reinstalls into that folder. package.json pins build.nsis.guid to Newbro's GUID, so the
-# first Vimperium install upgrades Newbro in place and the folder stays
-# %LOCALAPPDATA%\Programs\Newbro. A machine that never had either gets Programs\Vimperium.
-# The key is under HKCU for a per-user install (the default) and HKLM for one for all users.
-function Get-InstalledExe {
-  foreach ($hive in 'HKCU:', 'HKLM:') {
-    $key = "$hive\Software\47ded20f-0973-5f4e-a153-6fc5ae43dad6"
-    if (Test-Path -LiteralPath $key) {
-      $dir = (Get-ItemProperty -LiteralPath $key).InstallLocation
-      if ($dir) { return Join-Path $dir 'Vimperium.exe' }
-    }
+# Always this folder, passed to the installer as /D. Without /D, /S reuses the InstallLocation
+# under HKCU\Software\<nsis guid>, which can still say Programs\Newbro (package.json keeps
+# Newbro's guid), and an MSIX shell reads it from a private registry copy that can differ from
+# the real one. With /D the installer still runs the old uninstaller on the registry's folder,
+# so an install found elsewhere moves here.
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs\Vimperium'
+
+# Claude Desktop is an MSIX app: what its Bash starts sees a private copy of HKCU and writes new
+# files under AppData into Packages\<package>\LocalCache. An install from there lands half in the
+# private copy (Uninstall entry, InstallLocation) and half on disk. Its new files show up in
+# LocalCache, which is how this tells. The PowerShell tool's pwsh has virtualization off.
+function Assert-NotVirtualized {
+  $name = "vimperium-prod-iter-probe-$([guid]::NewGuid())"
+  $probe = Join-Path $env:LOCALAPPDATA $name
+  Set-Content -LiteralPath $probe -Value '' -NoNewline
+  try {
+    $leaked = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Packages\*\LocalCache\Local\$name") -ErrorAction SilentlyContinue
+  } finally {
+    Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
   }
-  Join-Path $env:LOCALAPPDATA 'Programs\Vimperium\Vimperium.exe'
+  if ($leaked) {
+    $package = $leaked[0].FullName.Substring((Join-Path $env:LOCALAPPDATA 'Packages\').Length).Split('\')[0]
+    throw "this shell runs inside the MSIX package $package, which virtualizes HKCU and AppData, so the install would land in its private copy. Run prod-iter from a normal PowerShell (for Claude: the PowerShell tool, not Bash)."
+  }
 }
 
 # electron-builder stamps the exe as "1.2.3" or "1.2.3.0" depending on the field.
@@ -58,7 +68,8 @@ function Get-ExeVersion($Path) {
 $repo = Split-Path $PSScriptRoot -Parent
 Push-Location $repo
 try {
-  $exe = Get-InstalledExe
+  Assert-NotVirtualized
+  $exe = Join-Path $installDir 'Vimperium.exe'
   $log = Join-Path $env:APPDATA 'Vimperium\vimperium.log'
 
   Step '1/7 Commit'
@@ -127,14 +138,12 @@ try {
   }
 
   Step '5/7 Install silently'
-  # NSIS is oneClick: false, per-user, so /S is an unattended install into the folder recorded
-  # under the GUID (see Get-InstalledExe). It does not launch the app.
-  $setup = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+  # NSIS is oneClick: false, per-user; /S installs unattended and doesn't launch the app. /D must
+  # be the last argument and unquoted, even with spaces in the path.
+  $setup = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
   if ($setup.ExitCode -ne 0) { throw "installer exited with code $($setup.ExitCode)" }
 
   Step '6/7 Relaunch'
-  # Read again: on a machine with no previous install the installer has only now recorded it.
-  $exe = Get-InstalledExe
   if (-not (Test-Path -LiteralPath $exe)) { throw "$exe not found after install" }
   $installed = Get-ExeVersion $exe
   if ($installed -ne $version) { throw "the installed app reports $installed, expected $version" }
