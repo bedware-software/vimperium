@@ -25,6 +25,10 @@
 // and a site's own over them) are a CSS filter on the
 // page's root that the tab preload (src/preload/webview-stealth.ts) asks for
 // as the document starts, before it paints.
+//
+// What Auto Dark Mode leaves light (a background image, a canvas, a ring in
+// the page's own colour) the preload finds and marks
+// (src/preload/dark-pages-fixes.ts), sampling the painted page here.
 
 import { app, BrowserWindow, ipcMain, nativeTheme, type WebContents } from 'electron'
 import Store from 'electron-store'
@@ -51,6 +55,7 @@ import {
   type DarkPagesConfig,
   type DarkPagesRule,
 } from '../shared/dark-pages'
+import { sampleLightness, type SampleRequest } from '../shared/dark-pages-fixes'
 
 /** What a dark page's own canvas shows where the page paints nothing — the
  *  shade Chromium darkens white to. */
@@ -92,7 +97,7 @@ interface Page {
   url: string
   /** Sessions of the page's out-of-process frames. */
   frames: Set<string>
-  /** The comfort CSS the page's document has. */
+  /** What the page's document was last sent (pageStyle, as JSON). */
   css: string
   background: string | null
   failures: number
@@ -228,11 +233,18 @@ function paint(page: Page): void {
   try { page.setBackground(color) } catch (err) { log.warn('dark-pages: background failed', String(err)) }
 }
 
+/** What the tab preload gets: its stylesheet, and whether Chromium repaints
+ *  the page — then it looks for what Chromium left light. */
+function pageStyle(look: DarkPageLook, url: string): { css: string; repaint: boolean } {
+  return { css: darkPageCss(config, look, url), repaint: look.repaint }
+}
+
 function pushComfort(page: Page): void {
-  const css = darkPageCss(config, page.held && page.applied ? page.applied : NEUTRAL, page.url)
-  if (css === page.css || page.wc.isDestroyed()) return
-  page.css = css
-  try { page.wc.send('vimperium-dark-pages-css', css) } catch { /* page gone */ }
+  const style = pageStyle(page.held && page.applied ? page.applied : NEUTRAL, page.url)
+  const key = JSON.stringify(style)
+  if (key === page.css || page.wc.isDestroyed()) return
+  page.css = key
+  try { page.wc.send('vimperium-dark-pages-css', style) } catch { /* page gone */ }
 }
 
 /** Bring a page in line with the config and its address. */
@@ -402,13 +414,29 @@ export async function readyDarkFirstLoad(wc: WebContents, url: string): Promise<
 /** The stylesheet for a document starting in a tracked page (sync IPC from
  *  the tab preload, before the document paints): the guard only while the
  *  session — and its marker — is there. */
-function comfortFor(wc: WebContents, url: string): string {
+function comfortFor(wc: WebContents, url: string): { css: string; repaint: boolean } {
   const page = pages.get(wc.id)
-  if (!page) return ''
+  const none = { css: '', repaint: false }
+  if (!page) return none
   const live = page.held && !page.releaseTimer && darkPagesInUse(config, appDark)
-  const css = live ? darkPageCss(config, darkPageLook(config, url, appDark), url) : ''
-  page.css = css
-  return css
+  const style = live ? pageStyle(darkPageLook(config, url, appDark), url) : none
+  page.css = JSON.stringify(style)
+  return style
+}
+
+/** The lightness of points of a repainted page as it's on screen now, for
+ *  the preload's fixes; null when the page isn't repainted or isn't shown. */
+async function sampleFor(wc: WebContents, req: unknown): Promise<number[] | null> {
+  const page = pages.get(wc.id)
+  if (!page?.held || !page.applied?.repaint || page.releaseTimer) return null
+  const r = req as Partial<SampleRequest> | null
+  if (!r || typeof r.width !== 'number' || !Array.isArray(r.points) || r.points.length > 2000) return null
+  const points = r.points.filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
+  if (points.length !== r.points.length) return null
+  const img = await wc.capturePage()
+  const size = img.getSize()
+  if (img.isEmpty() || size.width < 2 || size.height < 2) return null
+  return sampleLightness(img.toBitmap(), size.width, size.height, { width: r.width, points })
 }
 
 /** An extension sharing a page's session (main/extensions/debugger.ts) sets
@@ -511,6 +539,10 @@ export function registerDarkPagesIpc(): void {
   // The tab preload, as a document starts: its comfort filter, if any.
   ipcMain.on('dark-pages:comfort-css', (event, url: unknown) => {
     const frame = event.senderFrame
-    event.returnValue = frame && !frame.parent ? comfortFor(event.sender, String(url ?? '')) : ''
+    event.returnValue = frame && !frame.parent ? comfortFor(event.sender, String(url ?? '')) : { css: '', repaint: false }
+  })
+  ipcMain.handle('dark-pages:sample', (event, req: unknown) => {
+    const frame = event.senderFrame
+    return frame && !frame.parent ? sampleFor(event.sender, req) : null
   })
 }
