@@ -5,10 +5,44 @@
 // No imports: scripts/patch-lib.mjs loads this file through Node's type stripping. .mts so Node knows it is ESM:
 // package.json has no "type", and "type": "module" there would change how main is bundled.
 
-export const PRELOAD_PATCH_MARKER = '// __VIMPERIUM_PRELOAD_PATCH_V6__'
+export const PRELOAD_PATCH_MARKER = '// __VIMPERIUM_PRELOAD_PATCH_V7__'
 export const LIB_PATCH_MARKER = '// __VIMPERIUM_LIB_PATCH_V2__'
-const OLD_PRELOAD_MARKER = /^\/\/ __(VIMPERIUM|NEWBRO)_PRELOAD_PATCH_V[1-5]__\n/
+const OLD_PRELOAD_MARKER = /^\/\/ __(VIMPERIUM|NEWBRO)_PRELOAD_PATCH_V[1-6]__\n/
 const OLD_LIB_MARKER = /^\/\/ __(VIMPERIUM|NEWBRO)_LIB_PATCH_V1__\n/
+
+// chrome.storage.managed as Chrome has it without enterprise policy: empty and read-only. The
+// library (and our polyfills) aliased it to local, so extensions reading policy from it (Claude
+// in Chrome) saw their own local data. One JS expression, embedded in the library preload and in
+// manager.ts's polyfills; the preload's frame shim has a TS twin (extension-shim.ts), keep in step.
+export const MANAGED_STORAGE_AREA_JS = `(function () {
+  var READ_ONLY = "This is a read-only store.";
+  function read(value) {
+    return function () {
+      var cb = arguments[arguments.length - 1];
+      var v = value();
+      if (typeof cb === "function") { Promise.resolve().then(function () { cb(v); }); return; }
+      return Promise.resolve(v);
+    };
+  }
+  function deny() {
+    var cb = arguments[arguments.length - 1];
+    if (typeof cb === "function") { Promise.resolve().then(function () { cb(); }); return; }
+    return Promise.reject(new Error(READ_ONLY));
+  }
+  var listeners = [];
+  return {
+    get: read(function () { return {}; }),
+    getKeys: read(function () { return []; }),
+    getBytesInUse: read(function () { return 0; }),
+    set: deny, remove: deny, clear: deny,
+    onChanged: {
+      addListener: function (f) { if (typeof f === "function") listeners.push(f); },
+      removeListener: function (f) { var i = listeners.indexOf(f); if (i !== -1) listeners.splice(i, 1); },
+      hasListener: function (f) { return listeners.indexOf(f) !== -1; },
+      hasListeners: function () { return listeners.length > 0; }
+    }
+  };
+})()`
 
 /** `changed: false` when the file is patched already; `drift` lists the edits whose text wasn't found. */
 export type PatchResult = { source: string; changed: boolean } | { drift: string[] }
@@ -55,7 +89,8 @@ function patchPreloadChromeSetting(source: string): string | null {
   return out.replace(/(\w+): new ChromeSetting\(\)/g, '$1: new ChromeSetting("$1")')
 }
 
-/** MV3 action.setIcon with imageData (canvas icons, also from a service worker) and chrome.privacy. */
+/** MV3 action.setIcon with imageData (canvas icons, also from a service worker), chrome.privacy
+ *  and an empty read-only chrome.storage.managed. */
 export function patchPreloadSource(original: string): PatchResult {
   if (original.startsWith(PRELOAD_PATCH_MARKER)) return { source: original, changed: false }
   const source = original.replace(OLD_PRELOAD_MARKER, '')
@@ -186,14 +221,21 @@ export function patchPreloadSource(original: string): PatchResult {
   const r3 = applyPatch(r2.out, oldInvoke, newInvoke, 'await Promise.resolve(options.serialize')
 
   const r4 = patchPreloadChromeSetting(r3.out)
+  const r5 = r4 === null ? { out: '', ok: false } : applyPatch(
+    r4,
+    '              managed: local,',
+    `              managed: ${MANAGED_STORAGE_AREA_JS},`,
+    '"This is a read-only store."',
+  )
   const drift = [
     ...(r1.ok ? [] : ['imageData2base64']),
     ...(r2.ok ? [] : ['setIcon']),
     ...(r3.ok ? [] : ['invokeExtension serialize']),
     ...(r4 !== null ? [] : ['chrome.privacy ChromeSetting']),
+    ...(r5.ok ? [] : ['storage.managed']),
   ]
   if (drift.length > 0 || r4 === null) return { drift }
-  return { source: PRELOAD_PATCH_MARKER + '\n' + r4, changed: true }
+  return { source: PRELOAD_PATCH_MARKER + '\n' + r5.out, changed: true }
 }
 
 // TabsAPI.query ignores currentWindow / lastFocusedWindow, so { active: true, currentWindow: true }

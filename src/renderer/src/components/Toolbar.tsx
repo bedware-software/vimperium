@@ -1946,11 +1946,15 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
           <ModeEdge mode={vimMode ?? null} addressBar shape="line" />
         </div>
 
-        {/* Extensions cluster sits at the far right of the toolbar so it
-            doesn't compete with the URL bar for space. A leading "Manage
-            extensions" button opens Settings → Extensions; the pinned
-            extension icons follow it. Click an icon to toggle its popup;
-            right-click for a Chrome-style context menu. */}
+        {/* A spot to drag the window by: the URL bar would otherwise reach the
+            puzzle. Inherits the bar's drag region; up to two buttons wide, it
+            gives way with the URL bar (1 : 5) on a narrow window. */}
+        <div className="w-px h-5 bg-border shrink-0" />
+        <div className="flex-1 min-w-0 max-w-[72px] self-stretch" aria-hidden />
+        <div className="w-px h-5 bg-border shrink-0" />
+
+        {/* Pinned extension icons after the puzzle (extensions' menu); click
+            toggles a popup, right-click a Chrome-style menu. */}
         <ExtensionActions activeTabId={activeTabId} onManageExtensions={onManageExtensions} />
       </div>
       </HeaderHintsContext.Provider>

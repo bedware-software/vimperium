@@ -50,6 +50,7 @@ import {
   LEGACY_SW_SHIM_HEADER_PREFIX,
   LEGACY_SW_SHIM_MODULE_FILE,
 } from './legacy-names'
+import { MANAGED_STORAGE_AREA_JS } from './lib-patches.mjs'
 import { getSwRpcServerInfo } from './sw-rpc-server'
 import { clearUserScriptsForExtension } from './userscripts'
 import { notifyCloudChange } from '../cloud-sync'
@@ -810,7 +811,7 @@ async function reloadExtensionEverywhere(extensionId: string): Promise<void> {
 // world, and overrides chrome.storage to route each op through the
 // extension's own service worker (chrome.runtime.sendMessage →
 // __vimperiumCsStorage, serviced in sw-shim.ts with the SW's working
-// storage). sync/managed alias to local, matching Electron/library.
+// storage). sync aliases local; managed is empty and read-only, as in Chrome.
 //
 // LEGACY_CS_STORAGE_PORT, not CS_STORAGE_PORT: until a profile drops the
 // Newbro-patched worker Chromium cached for it (clearRewrittenSwRegistration),
@@ -820,7 +821,7 @@ async function reloadExtensionEverywhere(extensionId: string): Promise<void> {
 // runtime aliases go.
 const CS_STORAGE_CONNECT_PORT = LEGACY_CS_STORAGE_PORT
 const CS_STORAGE_POLYFILL_FILENAME = 'vimperium-cs-storage.js'
-const CS_STORAGE_POLYFILL_MARKER = '// __VIMPERIUM_CS_STORAGE_V5__'
+const CS_STORAGE_POLYFILL_MARKER = '// __VIMPERIUM_CS_STORAGE_V6__'
 const CS_STORAGE_POLYFILL_SOURCE = `${CS_STORAGE_POLYFILL_MARKER}
 (function () {
   try {
@@ -888,11 +889,12 @@ const CS_STORAGE_POLYFILL_SOURCE = `${CS_STORAGE_POLYFILL_MARKER}
     var local = makeArea("local");
     // Route every area through the SW (session included — content scripts
     // can't touch native chrome.storage.session in Electron either, which
-    // is what Vimium's find_mode_history.js hit). sync/managed alias to
-    // local in the SW handler; session maps to the library's own
-    // SessionStorageArea, so it stays consistent across contexts.
+    // is what Vimium's find_mode_history.js hit). sync aliases local in the
+    // SW handler; session maps to the library's own SessionStorageArea, so
+    // it stays consistent across contexts. managed needs no worker.
+    var managed = ${MANAGED_STORAGE_AREA_JS};
     var polyfill = {
-      local: local, sync: makeArea("sync"), managed: local, session: makeArea("session"),
+      local: local, sync: makeArea("sync"), managed: managed, session: makeArea("session"),
       onChanged: {
         addListener: function () {}, removeListener: function () {},
         hasListener: function () { return false; }, hasListeners: function () { return false; }
@@ -924,7 +926,7 @@ const CS_STORAGE_POLYFILL_SOURCE = `${CS_STORAGE_POLYFILL_MARKER}
       try {
         Object.defineProperty(chrome.storage, "local", { value: local, configurable: true, writable: true, enumerable: true });
         Object.defineProperty(chrome.storage, "sync", { value: polyfill.sync, configurable: true, writable: true, enumerable: true });
-        Object.defineProperty(chrome.storage, "managed", { value: local, configurable: true, writable: true, enumerable: true });
+        Object.defineProperty(chrome.storage, "managed", { value: managed, configurable: true, writable: true, enumerable: true });
         ok = true;
       } catch (e) {}
     }
@@ -971,10 +973,10 @@ function prependCsStoragePolyfill(manifest: Record<string, unknown>, extDir: str
  *  extension page use — so Vimium's iframes never see the vimiumSecret the
  *  worker stored, fail its handshake and stay hidden. When no preload ran,
  *  route `session` through the worker (the content-script polyfill's port)
- *  and alias sync/managed to local, matching the library. */
+ *  alias sync to local, matching the library, and make managed empty and read-only. */
 const FRAME_STORAGE_BRIDGE_FILENAME = 'vimperium-frame-storage.js'
 const FRAME_STORAGE_BRIDGE_TAG = `<script src="/${FRAME_STORAGE_BRIDGE_FILENAME}"></script>`
-const FRAME_STORAGE_BRIDGE_SOURCE = `// __VIMPERIUM_FRAME_STORAGE_V1__
+const FRAME_STORAGE_BRIDGE_SOURCE = `// __VIMPERIUM_FRAME_STORAGE_V2__
 (function () {
   try {
     if (globalThis.__vimperiumPreloadRan) return;
@@ -1035,14 +1037,16 @@ const FRAME_STORAGE_BRIDGE_SOURCE = `// __VIMPERIUM_FRAME_STORAGE_V1__
       },
       QUOTA_BYTES: 10485760
     };
+    var managed = ${MANAGED_STORAGE_AREA_JS};
     var storage = {
-      local: native.local, sync: native.local, managed: native.local, session: session,
+      local: native.local, sync: native.local, managed: managed, session: session,
       onChanged: native.onChanged, AccessLevel: native.AccessLevel
     };
     try { Object.defineProperty(chrome, "storage", { value: storage, configurable: true, writable: true, enumerable: true }); } catch (e) {}
     if (chrome.storage !== storage) {
       try { Object.defineProperty(native, "session", { value: session, configurable: true, writable: true, enumerable: true }); } catch (e) {}
       try { Object.defineProperty(native, "sync", { value: native.local, configurable: true, writable: true, enumerable: true }); } catch (e) {}
+      try { Object.defineProperty(native, "managed", { value: managed, configurable: true, writable: true, enumerable: true }); } catch (e) {}
     }
   } catch (e) {}
 })();

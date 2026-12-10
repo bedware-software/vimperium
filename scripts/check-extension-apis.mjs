@@ -8,7 +8,11 @@
 //    sequence Claude runs (ungroup → group in own window → update →
 //    tabs.query({ groupId })) yields exactly the anchored tab;
 //  - declarativeNetRequest: a session modifyHeaders rule reaches the
-//    worker's own fetch (checked against a local echo server).
+//    worker's own fetch (checked against a local echo server);
+//  - storage.managed: empty and read-only, as in Chrome without policy
+//    (get() is {}, set() rejects), never an alias of local;
+//  - offscreen: a runtime message from the extension's offscreen document
+//    reaches the worker without sender.tab, as in Chrome.
 // Exit code 1 on any mismatch.
 
 import { createServer } from 'node:http'
@@ -85,6 +89,30 @@ const groups = await evaluate(
 )
 problems.push(...groups.problems.map((p) => 'tab groups: ' + p))
 
+const managed = await evaluate(
+  sw,
+  `(async () => {
+    const m = chrome.storage.managed
+    if (!m) return { problems: ['chrome.storage.managed is missing'] }
+    const problems = []
+    if (m === chrome.storage.local) problems.push('is chrome.storage.local')
+    const got = await m.get()
+    if (JSON.stringify(got) !== '{}') problems.push('get() gave ' + JSON.stringify(Object.keys(got || {}).length) + ' keys, expected {}')
+    const got2 = await m.get(null)
+    if (JSON.stringify(got2) !== '{}') problems.push('get(null) is not {}')
+    let rejected = false
+    try { await m.set({ __vimperiumManagedCheck: 1 }) } catch { rejected = true }
+    if (!rejected) problems.push('set() resolved, expected a rejection')
+    const { __vimperiumManagedCheck } = await chrome.storage.local.get('__vimperiumManagedCheck')
+    if (__vimperiumManagedCheck !== undefined) {
+      problems.push('set() wrote into local')
+      await chrome.storage.local.remove('__vimperiumManagedCheck')
+    }
+    return { problems }
+  })()`,
+)
+problems.push(...managed.problems.map((p) => 'storage.managed: ' + p))
+
 // Echo server: answers with the request headers it got.
 const server = createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
@@ -119,6 +147,32 @@ try {
   if (dnr.without !== null) problems.push('declarativeNetRequest: header stayed after the rule was removed')
 } finally {
   server.close()
+}
+
+// Claude keeps its offscreen document open from start-up; none open → skipped.
+const offscreen = targets.find((t) => t.type === 'page' && t.url.startsWith(`chrome-extension://${new URL(sw.url).host}/`) && /offscreen/i.test(t.url))
+if (!offscreen) {
+  console.log('offscreen: skipped, the extension has no offscreen document open')
+} else {
+  await evaluate(
+    sw,
+    `(() => {
+      globalThis.__checkOffscreenSender = new Promise((resolve) => {
+        const listener = (m, sender) => {
+          if (!m || m.__checkOffscreenSender !== true) return
+          chrome.runtime.onMessage.removeListener(listener)
+          resolve({ url: sender.url, hasTab: 'tab' in sender })
+        }
+        chrome.runtime.onMessage.addListener(listener)
+        setTimeout(() => { chrome.runtime.onMessage.removeListener(listener); resolve(null) }, 3000)
+      })
+      return true
+    })()`,
+  )
+  await evaluate(offscreen, `chrome.runtime.sendMessage({ __checkOffscreenSender: true }).catch(() => {}), true`)
+  const got = await evaluate(sw, 'globalThis.__checkOffscreenSender')
+  if (!got) problems.push('offscreen: the worker got no message from ' + offscreen.url)
+  else if (got.hasTab) problems.push('offscreen: message from ' + got.url + ' arrived with sender.tab; Chrome sends none')
 }
 
 console.log(problems.length ? problems.join('\n') : 'ok')

@@ -862,8 +862,39 @@ function applyPatches(chrome: Record<string, unknown>): void {
 // chrome.storage is non-configurable, so accessing chrome.storage.sync
 // throws "sync is not available". Unlike content scripts, native
 // chrome.storage.local DOES work in these frames, so we just alias sync
-// (and managed) to it — poll briefly because the library may install
-// chrome.storage a tick after we run.
+// to it — poll briefly because the library may install chrome.storage a
+// tick after we run. managed becomes Chrome's empty read-only area, never
+// local: extensions read policy from it.
+// TS twin of MANAGED_STORAGE_AREA_JS (main/extensions/lib-patches.mts): Chrome's managed area
+// without enterprise policy. Keep the two in step.
+function makeManagedStorageArea(): Record<string, unknown> {
+  const READ_ONLY = 'This is a read-only store.'
+  const read = (value: () => unknown) => (...args: unknown[]): Promise<unknown> | undefined => {
+    const cb = args[args.length - 1]
+    const v = value()
+    if (typeof cb === 'function') { void Promise.resolve().then(() => cb(v)); return undefined }
+    return Promise.resolve(v)
+  }
+  const deny = (...args: unknown[]): Promise<never> | undefined => {
+    const cb = args[args.length - 1]
+    if (typeof cb === 'function') { void Promise.resolve().then(() => cb()); return undefined }
+    return Promise.reject(new Error(READ_ONLY))
+  }
+  const listeners: unknown[] = []
+  return {
+    get: read(() => ({})),
+    getKeys: read(() => []),
+    getBytesInUse: read(() => 0),
+    set: deny, remove: deny, clear: deny,
+    onChanged: {
+      addListener: (f: unknown) => { if (typeof f === 'function') listeners.push(f) },
+      removeListener: (f: unknown) => { const i = listeners.indexOf(f); if (i !== -1) listeners.splice(i, 1) },
+      hasListener: (f: unknown) => listeners.includes(f),
+      hasListeners: () => listeners.length > 0,
+    },
+  }
+}
+
 function mapStorageSyncToLocal(chrome: Record<string, unknown>): void {
   let tries = 0
   const tick = (): void => {
@@ -887,10 +918,11 @@ function mapStorageSyncToLocal(chrome: Record<string, unknown>): void {
         try {
           const m = storage as Record<string, unknown>
           let managedOk = false
-          try { managedOk = !!m.managed } catch { managedOk = false }
+          try { managedOk = !!m.managed && m.managed !== storage.local } catch { managedOk = false }
           if (!managedOk) {
-            try { Object.defineProperty(storage, 'managed', { value: storage.local, configurable: true, writable: true, enumerable: true }) }
-            catch { try { m.managed = storage.local } catch { /* ignore */ } }
+            const managed = makeManagedStorageArea()
+            try { Object.defineProperty(storage, 'managed', { value: managed, configurable: true, writable: true, enumerable: true }) }
+            catch { try { m.managed = managed } catch { /* ignore */ } }
           }
         } catch { /* ignore managed */ }
         done = true
