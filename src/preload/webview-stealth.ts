@@ -14,6 +14,7 @@ import { KeySequencer, isCtrlToken, keyTokenFromEvent, runTimes, timesFor, type 
 import { installWebAuthnBridge } from './webauthn-bridge'
 import { installSpeechBridge } from './speech-bridge'
 import { installGoPage } from './go-page'
+import { createDarkPagesFixes } from './dark-pages-fixes'
 import {
   MAIN_WORLD_LOG_PREFIX,
   PASSWORD_FILLED_ATTR,
@@ -628,7 +629,8 @@ if (STEALTH_ENABLED) {
 // changes. An injected stylesheet, not in the DOM: the page can't see it or
 // take it out. Author origin, not user — Electron's removeInsertedCSS only
 // finds author sheets, so a user one could never be swapped. The top frame
-// only: the root's filter covers its frames too.
+// only: the root's filter covers its frames too. While Chromium repaints the
+// page, dark-pages-fixes marks what it left light.
 if ((STEALTH_ENABLED || location.protocol === 'chrome-extension:') && window.top === window) {
   try {
     installDarkPagesComfort()
@@ -645,20 +647,23 @@ function installDarkPagesComfort(): void {
   if (scope[flag]) return
   scope[flag] = true
 
+  const fixes = STEALTH_ENABLED ? createDarkPagesFixes() : null
   let current = ''
   let key: string | null = null
-  const apply = (css: string): void => {
-    if (css === current) return
+  const apply = (look: unknown): void => {
+    const { css, repaint } = (look && typeof look === 'object' ? look : {}) as { css?: unknown; repaint?: unknown }
+    fixes?.setActive(repaint === true)
+    const next = typeof css === 'string' ? css : ''
+    if (next === current) return
     if (key) {
       try { webFrame.removeInsertedCSS(key) } catch { /* document gone */ }
       key = null
     }
-    current = css
-    if (css) key = webFrame.insertCSS(css)
+    current = next
+    if (next) key = webFrame.insertCSS(next)
   }
-  const initial: unknown = ipcRenderer.sendSync('dark-pages:comfort-css', location.href)
-  apply(typeof initial === 'string' ? initial : '')
-  ipcRenderer.on('vimperium-dark-pages-css', (_e, css: unknown) => apply(typeof css === 'string' ? css : ''))
+  apply(ipcRenderer.sendSync('dark-pages:comfort-css', location.href))
+  ipcRenderer.on('vimperium-dark-pages-css', (_e, look: unknown) => apply(look))
 }
 
 // ── Mouse side buttons → host navigation ──────────────────────────────────

@@ -12,6 +12,7 @@
 // for every page, and a site can have its own, slider by slider.
 
 import { PSEUDO_FULLSCREEN_ROOT_ATTR } from './page-markers'
+import { darkFixesCss } from './dark-pages-fixes'
 
 export type DarkPagesMode = 'off' | 'on' | 'theme'
 export type DarkPagesStyle = 'smart' | 'native'
@@ -249,7 +250,7 @@ export function comfortCss(c: DarkPagesComfort): string {
 export const SESSION_MARKER = { name: 'color-gamut', value: 'rec2020' } as const
 
 /** The stylesheet a dark page's document gets as it starts: the comfort
- *  filter, then a guard. Leaving for another site, a page hands its DevTools
+ *  filter, the fixes' rules while Chromium repaints it, then a guard. Leaving for another site, a page hands its DevTools
  *  session to the next one's renderer before that one has painted, and
  *  losing it the page drops its dark look — it would show light for a
  *  moment. The marker goes with the session, and without it the guard turns
@@ -259,7 +260,7 @@ export function darkPageCss(config: DarkPagesConfig, look: DarkPageLook, url: st
   if (!look.dark) return ''
   const guard = `@media screen and (not (${SESSION_MARKER.name}: ${SESSION_MARKER.value})) { `
     + `html:not([${PSEUDO_FULLSCREEN_ROOT_ATTR}]), html[${PSEUDO_FULLSCREEN_ROOT_ATTR}] { filter: brightness(0.07) !important; } }`
-  return [comfortCss(comfortAt(config, url)), guard].filter(Boolean).join('\n')
+  return [comfortCss(comfortAt(config, url)), look.repaint ? darkFixesCss() : '', guard].filter(Boolean).join('\n')
 }
 
 /** The site rule that toggles a page: Dark where it's light now, Light where
