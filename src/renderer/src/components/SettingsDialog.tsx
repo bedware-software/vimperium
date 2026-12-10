@@ -3469,13 +3469,15 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm text-foreground font-medium truncate">{ext.name}</div>
-                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                          <span>v{ext.version}</span>
-                          {availableUpdate(ext) && (
-                            <Badge>v{availableUpdate(ext)} available</Badge>
-                          )}
+                        <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground whitespace-nowrap">
+                          <span>
+                            v{ext.version}
+                            {availableUpdate(ext) && (
+                              <span className="text-foreground font-medium" title="Newer version in the store"> → v{availableUpdate(ext)}</span>
+                            )}
+                          </span>
                           {ext.store && (
-                            <>
+                            <span className="flex items-center gap-1.5">
                               <span>·</span>
                               <LinkButton
                                 data-vim-cell="store"
@@ -3485,7 +3487,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                               >
                                 {STORE_NAMES[ext.store]}
                               </LinkButton>
-                            </>
+                            </span>
                           )}
                         </div>
                         {extUpdateErrors[ext.id] && (
