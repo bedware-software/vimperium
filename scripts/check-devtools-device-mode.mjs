@@ -1,18 +1,23 @@
 // Check that a tab's DevTools device mode (Ctrl+Shift+M) really emulates a phone:
-//   npx electron scripts/check-devtools-device-mode.mjs
+//   npx electron scripts/check-devtools-device-mode.mjs [--old]
 // A page in a WebContentsView under a titleBarOverlay window as tab-views.ts has
 // it, with a debugger holding prefers-color-scheme: dark as Dark pages does, and
-// DevTools' saved dock side 'undocked' as 1.1.395â€“1.1.425 left it. Opens DevTools
+// DevTools' saved dock side 'undocked' as 1.1.395–1.1.425 left it. Opens DevTools
 // with openPageDevTools twice: docked on PAGE_DEVTOOLS_MODE both times, with no
-// separate window on the way. Turns device mode on through DevTools' own action and checks
-// the page: narrow, media query, touch, mobile UA, mouse press as touch; then off
-// and closed: desktop again, still dark. Exit code 1 on any miss.
+// separate window on the way, at a usable size. Turns device mode on through DevTools'
+// own action and checks the page: narrow, media query, touch, mobile UA, mouse press as
+// touch. Picks a phone, closes and reopens DevTools: the phone must fill its area again
+// ("Fit to window"), not stay a thumbnail. Then off and closed: desktop again, still
+// dark. --old opens DevTools without the fit fix (must show the thumbnail). Exit 1 on any miss.
 
 import { app, BrowserWindow, WebContentsView } from 'electron'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PAGE_DEVTOOLS_MODE, openPageDevTools } from '../src/main/page-devtools.ts'
+import { PAGE_DEVTOOLS_MODE, openPageDevTools as openFixed } from '../src/main/page-devtools.ts'
+
+const OLD = process.argv.includes('--old')
+const openPageDevTools = OLD ? (wc) => wc.openDevTools({ mode: PAGE_DEVTOOLS_MODE }) : (wc) => openFixed(wc, (err) => console.error('fit not kept:', err))
 
 // The window may open behind others: occluded, its page never takes the new size.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
@@ -57,6 +62,7 @@ app.whenReady().then(async () => {
 
   const page = () => wc.executeJavaScript(`({
     width: innerWidth,
+    height: innerHeight,
     narrow: matchMedia('(max-width: 600px)').matches,
     touch: navigator.maxTouchPoints,
     mobile: /Mobile|Android|iPhone/.test(navigator.userAgent),
@@ -90,16 +96,20 @@ app.whenReady().then(async () => {
       const UI = await import('devtools://devtools/bundled/ui/legacy/legacy.js')
       return UI.DockController.DockController.instance().dockSide()
     })()`)
-    return { side, sizes: [...sizes] }
+    const area = await wc.executeJavaScript('innerWidth + "x" + innerHeight')
+    return { side, sizes: [...sizes], area }
   }
   for (const run of ['first', 'again']) {
     if (run === 'again') { wc.closeDevTools(); await sleep(500) }
-    const { side, sizes } = await open()
+    const { side, sizes, area } = await open()
     expect(`DevTools docked ${PAGE_DEVTOOLS_MODE}, ${run}`, side === PAGE_DEVTOOLS_MODE, side)
     expect(`no separate DevTools window, ${run}`, sizes.length === 1, sizes.join(' -> '))
+    // Bottom: the page keeps its width and a fair share of the height.
+    const [w, h] = area.split('x').map(Number)
+    expect(`page beside DevTools keeps a usable size, ${run}`, w === desktop.width && h >= 200 && h <= desktop.height - 150, `${desktop.width}x${desktop.height} -> ${area}`)
   }
   const dt = wc.devToolsWebContents
-  const deviceMode = (on) => dt.executeJavaScript(`(async () => {
+  const deviceMode = (on) => wc.devToolsWebContents.executeJavaScript(`(async () => {
     const UI = await import('devtools://devtools/bundled/ui/legacy/legacy.js')
     const reg = UI.ActionRegistry.ActionRegistry.instance()
     if (!reg.hasAction('emulation.toggle-device-mode')) return 'no device mode action'
@@ -127,6 +137,44 @@ app.whenReady().then(async () => {
   phone = await page()
   expect('mouse press as touchstart', touched, phone.touches)
   expect('still dark in device mode', phone.dark, phone.dark)
+
+  // A phone with "Fit to window", then DevTools closed and opened again: the fit must
+  // follow the page area, not the few pixels it has while the dock lays out.
+  const emulation = `const E = await import('devtools://devtools/bundled/models/emulation/emulation.js')
+    const m = E.DeviceModeModel.DeviceModeModel.instance()`
+  const picked = await dt.executeJavaScript(`(async () => { ${emulation}
+    const d = E.EmulatedDevices.EmulatedDevicesList.instance().standard().find((d) => /iPhone/.test(d.title))
+    m.emulate(E.DeviceModeModel.Type.Device, d, d.modes[0])
+    return d.title
+  })()`)
+  await sleep(1000)
+  const fitState = () => wc.devToolsWebContents.executeJavaScript(`(async () => { ${emulation}
+    return { scale: m.scale(), fit: m.fitScale(), type: m.type() }
+  })()`)
+  const reopenFits = async (what) => {
+    const before = await fitState()
+    expect(`${what} fits on picking`, before.fit > 0.3 && Math.abs(before.scale - before.fit) < 0.01, JSON.stringify(before))
+    for (const run of ['reopened', 'reopened again']) {
+      wc.closeDevTools(); await sleep(500)
+      openPageDevTools(wc)
+      await new Promise((r) => wc.once('devtools-opened', r))
+      await until(async () => { const s = await fitState(); return s.type === before.type && Math.abs(s.scale - s.fit) < 0.01 && s.fit > 0.3 }, 4000)
+      const st = await fitState()
+      expect(`${what} fits its area, ${run}`, st.type === before.type && st.fit > 0.3 && Math.abs(st.scale - st.fit) < 0.01, JSON.stringify(st))
+      const shot = (await wc.capturePage()).getSize()
+      expect(`${what} drawn at a readable size, ${run}`, shot.width >= 150 && shot.height >= 200, `${shot.width}x${shot.height}`)
+      phone = await page()
+      expect(`${what} still emulated, ${run}`, phone.width < 600 && phone.touch > 0 && phone.mobile, JSON.stringify(phone))
+    }
+  }
+  await reopenFits(picked)
+  // Responsive at 400 wide, height following the area, "Fit to window".
+  await wc.devToolsWebContents.executeJavaScript(`(async () => { ${emulation}
+    m.emulate(E.DeviceModeModel.Type.Responsive, null, null)
+    m.setSizeAndScaleToFit(400, 0)
+  })()`)
+  await sleep(1000)
+  await reopenFits('Responsive')
 
   console.log('device mode off:', await deviceMode(false))
   wc.closeDevTools()

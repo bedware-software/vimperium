@@ -34,6 +34,7 @@ import { injectMatchingUserScripts } from './extensions/userscripts'
 import { getExtensionsFor, suppressLibrarySelectTab } from './chrome-extensions-bridge'
 import { readyDarkFirstLoad, trackDarkPages } from './dark-pages'
 import { openPageDevTools } from './page-devtools'
+const devToolsFitMissed = (err: unknown): void => log.warn('page-devtools: device mode fit not kept', String(err))
 
 export interface TabBounds {
   x: number
@@ -3070,7 +3071,7 @@ export function installTabPreloadListeners(): void {
     // some Electron builds.
     add({ id: 'inspect', label: 'Inspect', iconName: 'Code', divider: 'before' }, () => {
       try {
-        if (!wc.isDevToolsOpened()) openPageDevTools(wc)
+        if (!wc.isDevToolsOpened()) openPageDevTools(wc, devToolsFitMissed)
         wc.inspectElement(x, y)
       } catch (err) {
         log.warn('context-menu: inspectElement failed', String(err))
@@ -3110,7 +3111,7 @@ export function tabToggleDevTools(tabId: string): void {
   const wc = rec.view.webContents
   try {
     if (wc.isDevToolsOpened()) wc.closeDevTools()
-    else openPageDevTools(wc)
+    else openPageDevTools(wc, devToolsFitMissed)
   } catch (err) {
     log.warn('tab-views: toggleDevTools failed', { tabId, err: String(err) })
   }
