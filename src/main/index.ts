@@ -41,6 +41,7 @@ import { log, startLogSession } from './log'
 import { flushRenameMigrationLog, handleLegacyKeychainMissing, handleRenameMigrationBlocked } from './rename-migration'
 import { adoptLegacyDefaultBrowser } from './default-browser'
 import { runwaPaletteBounds, wantsRunwaPaletteGeometry } from './runwa-palette'
+import { persistKeyFromFeatures, rememberPopupBounds, savedPopupBounds } from './popup-bounds'
 import {
   registerWorkspaceWindowForTabs,
   installTabPreloadListeners,
@@ -3008,8 +3009,11 @@ export function createWorkspaceWindow(profileId: string, workspaceId: string, wo
   let pendingPopupModal = false
   // Its theme border color, RRGGBB (DetachedWindow `vimperium-border`, Windows only).
   let pendingPopupBorder: string | null = null
+  // The key its bounds are kept under (DetachedWindow `persistKey`).
+  let pendingPopupPersist: string | null = null
   win.webContents.setWindowOpenHandler(({ url, features }) => {
     pendingPopupBounds = null
+    pendingPopupPersist = null
     pendingPopupId = null
     pendingPopupModal = false
     pendingPopupBorder = null
@@ -3022,7 +3026,10 @@ export function createWorkspaceWindow(profileId: string, workspaceId: string, wo
     if (url === 'about:blank' || url === '') {
       // Palette-style popups open where Runwa's search window sits. Null
       // when Runwa isn't running: the renderer's own bounds stand.
-      if (wantsRunwaPaletteGeometry(features)) pendingPopupBounds = runwaPaletteBounds()
+      // Its own kept bounds win over Runwa's: those are only where it starts.
+      pendingPopupPersist = persistKeyFromFeatures(features)
+      pendingPopupBounds = (pendingPopupPersist ? savedPopupBounds(pendingPopupPersist) : null)
+        ?? (wantsRunwaPaletteGeometry(features) ? runwaPaletteBounds() : null)
       pendingPopupId = /(?:^|,)\s*vimperium-popup-id=([\w-]{1,64})\s*(?:,|$)/.exec(features)?.[1] ?? null
       pendingPopupModal = /(?:^|,)\s*vimperium-modal=yes\s*(?:,|$)/.test(features)
       pendingPopupBorder = /(?:^|,)\s*vimperium-border=([0-9a-f]{6})\s*(?:,|$)/i.exec(features)?.[1] ?? null
@@ -3107,6 +3114,8 @@ export function createWorkspaceWindow(profileId: string, workspaceId: string, wo
     // on exactly the size Runwa's own window ends up at.
     if (pendingPopupBounds) childWindow.setBounds(pendingPopupBounds)
     pendingPopupBounds = null
+    if (pendingPopupPersist) rememberPopupBounds(childWindow, pendingPopupPersist)
+    pendingPopupPersist = null
     // The popup was created with show:false. Make it physically invisible via
     // OS compositor opacity, then "show" it so the renderer can paint into it.
     // The window stays at opacity 0 until the renderer signals that React has

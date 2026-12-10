@@ -344,6 +344,7 @@ export function PickerDialog({
 
   return (
     <DetachedWindow
+      persistKey="palette"
       open={open}
       title={windowTitle ?? title}
       width={width}

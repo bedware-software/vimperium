@@ -111,6 +111,7 @@ export function ImportWorkspaceDialog({ open, candidates, onConfirm, onCancel }:
 
   return (
     <DetachedWindow
+      persistKey="import-workspace"
       open={open}
       title="Import Workspaces - Vimperium"
       width={560}

@@ -19,6 +19,9 @@ const POPUP_ID_FEATURE = 'vimperium-popup-id'
 /** Features-string token making the popup modal to its opener window.
  *  Mirrored in src/main/index.ts (setWindowOpenHandler). */
 const MODAL_FEATURE = 'vimperium-modal'
+/** Features-string token naming the popup's kept bounds. Mirrored in
+ *  src/main/popup-bounds.ts. */
+const PERSIST_FEATURE = 'vimperium-persist'
 /** Windows: the theme's border color as RRGGBB, which main gives the window's
  *  DWM border (src/main/window-border.ts). Mirrored in src/main/index.ts. */
 const BORDER_FEATURE = 'vimperium-border'
@@ -57,10 +60,9 @@ interface Props {
   /** Shown without taking the keyboard (a page's permission prompt, which
    *  mustn't cut into typing on the page). Clicking it still focuses it. */
   activate?: boolean
-  /** When set, remember the popup's size + position across opens, keyed by
-   *  this string. Saved to localStorage on resize, drag-end, and unmount.
-   *  Saved bounds override the `width` / `height` props on subsequent
-   *  opens — the props become "first-launch defaults". */
+  /** Main keeps the size and place the user gives it under this key, and
+   *  opens it there next time (src/main/popup-bounds.ts); `width` / `height`
+   *  and Runwa's geometry are then only the first opening's. */
   persistKey?: string
   /** Palette-style popup: while Runwa is running, main opens it at the size
    *  and position of Runwa's search window, overriding `width` / `height`
@@ -84,47 +86,6 @@ interface Props {
   onClose: () => void
   onWindowChange?: (popup: Window | null) => void
   children: ReactNode
-}
-
-interface SavedBounds {
-  width: number
-  height: number
-  left?: number
-  top?: number
-}
-
-const PERSIST_MIN_W = 200
-const PERSIST_MIN_H = 200
-
-function readSavedBounds(key: string): SavedBounds | null {
-  try {
-    const raw = window.localStorage.getItem(`detached-bounds:${key}`)
-    if (!raw) return null
-    const v = JSON.parse(raw) as Partial<SavedBounds>
-    if (
-      typeof v.width === 'number' && typeof v.height === 'number' &&
-      v.width >= PERSIST_MIN_W && v.height >= PERSIST_MIN_H
-    ) {
-      return {
-        width: v.width,
-        height: v.height,
-        left: typeof v.left === 'number' ? v.left : undefined,
-        top: typeof v.top === 'number' ? v.top : undefined,
-      }
-    }
-  } catch (err) {
-    // A corrupt entry: the defaults stand.
-    log.warn('detached-window: unreadable saved bounds', { key, err: String(err) })
-  }
-  return null
-}
-
-function writeSavedBounds(key: string, b: SavedBounds): void {
-  try {
-    window.localStorage.setItem(`detached-bounds:${key}`, JSON.stringify(b))
-  } catch (err) {
-    log.warn('detached-window: failed to persist bounds', { key, err: String(err) })
-  }
 }
 
 function syncThemeToPopup(popupDoc: Document): void {
@@ -281,21 +242,17 @@ export function DetachedWindow({
   useEffect(() => {
     if (!open) return
 
-    // Saved bounds (if any) override the prop defaults. The width/height
-    // props then act as first-launch fallbacks; once the user resizes /
-    // moves, those values stick across opens via localStorage.
-    const saved = persistKey ? readSavedBounds(persistKey) : null
-    const finalWidth = saved?.width ?? width
-    const finalHeight = saved?.height ?? height
+    const finalWidth = width
+    const finalHeight = height
     const spot = placementRef.current
     const popupId = spot ? `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` : null
     // A pinned popup opens about where main is going to put it.
     const left = spot
       ? window.screenX + Math.round(spot.left)
-      : saved?.left ?? Math.max(0, window.screenX + Math.round((window.outerWidth - finalWidth) / 2))
+      : Math.max(0, window.screenX + Math.round((window.outerWidth - finalWidth) / 2))
     const top = spot
       ? window.screenY + Math.round(spot.top)
-      : saved?.top ?? Math.max(0, window.screenY + Math.round((window.outerHeight - finalHeight) / 2))
+      : Math.max(0, window.screenY + Math.round((window.outerHeight - finalHeight) / 2))
     const background = pageBackgroundHex()
     const border = isWindows ? themeBorderHex() : null
 
@@ -319,6 +276,7 @@ export function DetachedWindow({
         ...(border ? [`${BORDER_FEATURE}=${border}`] : []),
         ...(popupId ? [`${POPUP_ID_FEATURE}=${popupId}`] : []),
         ...(modal ? [`${MODAL_FEATURE}=yes`] : []),
+        ...(persistKey ? [`${PERSIST_FEATURE}=${persistKey}`] : []),
       ].join(','),
     )
 
@@ -380,27 +338,6 @@ export function DetachedWindow({
     // main to snapshot the popup's bounds + cursor; on mousemove we tell it
     // to reposition. See src/main/ipc.ts for why we can't use popup.moveTo /
     // setPosition and why width/height must be captured once.
-    // Debounced bounds persistence. Resize fires many events per drag of an
-    // edge; we coalesce them into one localStorage write per quiet window.
-    let persistTimer: ReturnType<typeof setTimeout> | null = null
-    const captureBoundsNow = () => {
-      if (!persistKey || popup.closed) return
-      writeSavedBounds(persistKey, {
-        width: popup.outerWidth,
-        height: popup.outerHeight,
-        left: popup.screenX,
-        top: popup.screenY,
-      })
-    }
-    const schedulePersist = () => {
-      if (!persistKey) return
-      if (persistTimer) clearTimeout(persistTimer)
-      persistTimer = setTimeout(captureBoundsNow, 200)
-    }
-
-    const handleResize = () => schedulePersist()
-    if (persistKey) popup.addEventListener('resize', handleResize)
-
     let dragState: {
       startScreenX: number
       startScreenY: number
@@ -419,7 +356,6 @@ export function DetachedWindow({
       rafPending = false
       popup.document.body.style.userSelect = ''
       popup.document.body.style.cursor = ''
-      if (wasDragging) schedulePersist()
     }
 
     const handleMouseDown = (e: MouseEvent) => {
@@ -491,11 +427,6 @@ export function DetachedWindow({
       popup.removeEventListener('blur', stopDragging)
       popup.removeEventListener('focus', handleFocus)
       popup.removeEventListener('blur', handleBlurClose)
-      if (persistKey) popup.removeEventListener('resize', handleResize)
-      // Flush any pending persist + capture one last set of bounds so a
-      // resize-then-close right after each other still saves the new size.
-      if (persistTimer) { clearTimeout(persistTimer); persistTimer = null }
-      captureBoundsNow()
       stopDragging()
       onWindowChangeRef.current?.(null)
       setContainerEl(null)

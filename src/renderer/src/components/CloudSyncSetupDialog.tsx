@@ -115,6 +115,7 @@ export function CloudSyncSetupDialog({ open, prompt, onClose }: Props) {
 
   return (
     <DetachedWindow
+      persistKey="cloud-sync-setup"
       open={open}
       title="Set up Cloud Sync - Vimperium"
       width={520}

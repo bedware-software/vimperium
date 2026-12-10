@@ -1964,6 +1964,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
 
   return (
     <DetachedWindow
+      persistKey="settings"
       open={open}
       title="Settings - Vimperium"
       width={920}

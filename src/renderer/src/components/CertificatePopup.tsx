@@ -91,7 +91,7 @@ export function CertificatePopup({ open, url, security, onClose }: Props) {
   const title = hostname ? `Certificate - ${hostname}` : 'Certificate - Vimperium'
 
   return (
-    <DetachedWindow open={open} title={title} width={430} height={620} onClose={onClose}>
+    <DetachedWindow open={open} title={title} width={430} height={620} persistKey="certificate" onClose={onClose}>
       <div className="h-full bg-popover text-popover-foreground border border-border rounded-lg overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
           <div className="flex items-center gap-2">

@@ -99,6 +99,7 @@ export function ExportWorkspaceDialog({ open, workspaces, profileName, onConfirm
 
   return (
     <DetachedWindow
+      persistKey="export-workspace"
       open={open}
       title="Export Workspaces - Vimperium"
       width={560}

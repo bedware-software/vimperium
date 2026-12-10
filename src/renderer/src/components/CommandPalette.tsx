@@ -355,6 +355,7 @@ export function CommandPalette({ open, onOpenChange, onAction, vimKeymap }: Prop
 
   return (
     <DetachedWindow
+      persistKey="palette"
       open={open}
       title="Command Palette - Vimperium"
       width={760}
