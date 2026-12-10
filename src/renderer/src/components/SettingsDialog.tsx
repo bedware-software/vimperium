@@ -3453,8 +3453,17 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                     No extensions installed yet.
                   </PanelRow>
                 ) : (
-                  extensions.map((ext) => (
-                    <PanelRow key={ext.id} data-vim-item={`ext-row:${ext.id}`} data-vim-kind="row" className="items-start">
+                  extensions.map((ext) => {
+                    const commands = extCommands[ext.id] ?? []
+                    const expanded = expandedExtensions.has(ext.id)
+                    const permissionCount = new Set([
+                      ...ext.hostPermissions,
+                      ...ext.permissions,
+                      ...(ext.optionalPermissions ?? []),
+                      ...(ext.contentScriptMatches ?? []),
+                    ]).size
+                    return (
+                    <PanelRow key={ext.id} data-vim-item={`ext-row:${ext.id}`} data-vim-kind="row" className="items-start flex-wrap">
                       <div className="shrink-0 w-8 h-8 rounded-md bg-muted flex items-center justify-center overflow-hidden">
                         {ext.iconUrl ? (
                           <img
@@ -3498,17 +3507,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                             {ext.description}
                           </div>
                         )}
-                        {(() => {
-                          const commands = extCommands[ext.id] ?? []
-                          const expanded = expandedExtensions.has(ext.id)
-                          const permissionCount = new Set([
-                            ...ext.hostPermissions,
-                            ...ext.permissions,
-                            ...(ext.optionalPermissions ?? []),
-                            ...(ext.contentScriptMatches ?? []),
-                          ]).size
-                          return (
-                            <>
                               <LinkButton
                                 data-vim-cell="details"
                                 aria-expanded={expanded}
@@ -3520,8 +3518,56 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                                 {commands.length > 0 &&
                                   ` · ${commands.length} keyboard shortcut${commands.length === 1 ? '' : 's'}`}
                               </LinkButton>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {availableUpdate(ext) && (
+                          <Button variant="primary"
+                            data-vim-cell="update"
+                            onClick={() => { void handleUpdateExtension(ext) }}
+                            disabled={extUpdating.has(ext.id)}
+                            title={`Update from v${ext.version} to v${availableUpdate(ext)}`}
+                          >
+                            {extUpdating.has(ext.id) ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                            Update
+                          </Button>
+                        )}
+                        {ext.hasAction && (
+                          <IconButton
+                            data-vim-cell="pin"
+                            pressed={ext.pinned ?? true}
+                            onClick={() => handleTogglePinned(ext.id, !(ext.pinned ?? true))}
+                            label={(ext.pinned ?? true) ? 'Hide from toolbar (unpin)' : 'Show in toolbar (pin)'}
+                          >
+                            {(ext.pinned ?? true) ? <Pin size={12} /> : <PinOff size={12} />}
+                          </IconButton>
+                        )}
+                        {ext.hasOptionsPage && (
+                          <IconButton
+                            data-vim-cell="options"
+                            onClick={() => handleOpenExtensionOptions(ext.id)}
+                            label="Options"
+                          >
+                            <SlidersHorizontal size={12} />
+                          </IconButton>
+                        )}
+                        <span title={ext.enabled ? 'Enabled — click to turn off' : 'Turned off — click to enable'} className="flex">
+                          <Switch
+                            label={`${ext.name} enabled`}
+                            data-vim-cell="enabled"
+                            checked={ext.enabled}
+                            onChange={(on) => handleToggleExtension(ext.id, on)}
+                          />
+                        </span>
+                        <IconButton danger
+                          data-vim-cell="remove"
+                          onClick={() => handleUninstallExtension(ext.id)}
+                          label="Uninstall"
+                        >
+                          <Trash2 size={12} />
+                        </IconButton>
+                      </div>
                               {expanded && (
-                                <div className="mt-2 flex flex-col gap-3 rounded-md border border-border p-3">
+                                <div className="basis-full -mt-1 ml-12 flex flex-col gap-3 rounded-md border border-border p-3">
                                   {!ext.permissionsFromOriginal && (
                                     <p className="text-[11px] text-muted-foreground leading-relaxed">
                                       Read from Vimperium's adjusted manifest, which also grants access to all
@@ -3582,61 +3628,9 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                                   )}
                                 </div>
                               )}
-                            </>
-                          )
-                        })()}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {availableUpdate(ext) && (
-                          <Button variant="primary"
-                            data-vim-cell="update"
-                            onClick={() => { void handleUpdateExtension(ext) }}
-                            disabled={extUpdating.has(ext.id)}
-                            title={`Update from v${ext.version} to v${availableUpdate(ext)}`}
-                          >
-                            {extUpdating.has(ext.id) ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
-                            Update
-                          </Button>
-                        )}
-                        {ext.hasAction && (
-                          <IconButton
-                            data-vim-cell="pin"
-                            pressed={ext.pinned ?? true}
-                            onClick={() => handleTogglePinned(ext.id, !(ext.pinned ?? true))}
-                            label={(ext.pinned ?? true) ? 'Hide from toolbar (unpin)' : 'Show in toolbar (pin)'}
-                          >
-                            {(ext.pinned ?? true) ? <Pin size={12} /> : <PinOff size={12} />}
-                          </IconButton>
-                        )}
-                        {ext.hasOptionsPage && (
-                          <Button variant="secondary"
-                            data-vim-cell="options"
-                            onClick={() => handleOpenExtensionOptions(ext.id)}
-                            title="Open options page"
-                          >
-                            <ExternalLink size={11} />
-                            Options
-                          </Button>
-                        )}
-                        <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer">
-                          <Switch
-                            label={`${ext.name} enabled`}
-                            data-vim-cell="enabled"
-                            checked={ext.enabled}
-                            onChange={(on) => handleToggleExtension(ext.id, on)}
-                          />
-                          Enabled
-                        </label>
-                        <IconButton danger
-                          data-vim-cell="remove"
-                          onClick={() => handleUninstallExtension(ext.id)}
-                          label="Uninstall"
-                        >
-                          <Trash2 size={12} />
-                        </IconButton>
-                      </div>
                     </PanelRow>
-                  ))
+                    )
+                  })
                 )}
               </Panel>
             </div>
