@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { log } from '../lib/log'
 import { Moon, RotateCcw, Settings2 } from 'lucide-react'
 import { DetachedWindow, type PopupPlacement } from './DetachedWindow'
-import { useHeaderHint } from './HeaderHint'
+import { HEADER_HINT_LEFT, useHeaderHint } from './HeaderHint'
 import { COMFORT_LETTERS, ComfortSliders, DarkPagesModeSwitch, MODES } from './DarkPagesControls'
 import { darkPagesActions, pageLook, useDarkPages } from '../lib/dark-pages'
 import { isInternalUrl } from '../lib/internal-pages'
@@ -67,7 +67,7 @@ export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSe
     return () => window.removeEventListener('vimperium-open-dark-pages-menu', onOpen)
   }, [])
   // Its key (oD), while the keys' help is open.
-  const hint = useHeaderHint('dark-pages-menu', shown)
+  const hint = useHeaderHint('dark-pages-menu', shown, HEADER_HINT_LEFT)
 
   if (!shown) return null
 
@@ -101,7 +101,9 @@ export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSe
         onClick={(e) => toggleOpen(e.detail === 0)}
         title={title}
         label="Dark pages"
-        pressed={look.dark || placement !== null}
+        // Only while its popover is open: the bare button's pressed underline
+        // read as a stray strip, and the corner square already says dark or not.
+        pressed={placement !== null}
         data-on={look.dark ? '' : undefined}
         className="dark-pages-btn mr-1"
       >

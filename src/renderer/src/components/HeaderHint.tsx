@@ -25,6 +25,11 @@ const CORNER = 'absolute -left-1.5 -top-1.5 bg-toolbar'
  *  address's own at the bar's top-left. */
 export const HEADER_HINT_BOTTOM_RIGHT = 'absolute -right-2 -bottom-2 bg-toolbar'
 
+/** Dark pages' badge: outside the moon, to its left over the address's empty
+ *  end — on a corner it covered the 13px moon, and to the right sits the
+ *  Vim mode badge. */
+export const HEADER_HINT_LEFT = 'absolute right-full mr-1 top-1/2 -translate-y-1/2 bg-toolbar'
+
 /** The badge of `command`'s key, for a `relative` box round its button;
  *  null while the help is closed, the button isn't shown (`shown` false)
  *  or the command has no key. `state`: the Toolbar's own buttons, rendered
