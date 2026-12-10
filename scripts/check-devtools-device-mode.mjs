@@ -1,17 +1,18 @@
 // Check that a tab's DevTools device mode (Ctrl+Shift+M) really emulates a phone:
 //   npx electron scripts/check-devtools-device-mode.mjs
-// A page in a WebContentsView as tab-views.ts has it, with a debugger holding
-// prefers-color-scheme: dark as Dark pages does, and DevTools' saved dock side
-// 'undocked' as profiles from 1.1.395 on have it. Opens DevTools with
-// openPageDevTools, turns device mode on through DevTools' own action and checks
+// A page in a WebContentsView under a titleBarOverlay window as tab-views.ts has
+// it, with a debugger holding prefers-color-scheme: dark as Dark pages does, and
+// DevTools' saved dock side 'undocked' as 1.1.395–1.1.425 left it. Opens DevTools
+// with openPageDevTools twice: docked on PAGE_DEVTOOLS_MODE both times, with no
+// separate window on the way. Turns device mode on through DevTools' own action and checks
 // the page: narrow, media query, touch, mobile UA, mouse press as touch; then off
 // and closed: desktop again, still dark. Exit code 1 on any miss.
 
-import { app, BaseWindow, WebContentsView } from 'electron'
+import { app, BrowserWindow, WebContentsView } from 'electron'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openPageDevTools } from '../src/main/page-devtools.ts'
+import { PAGE_DEVTOOLS_MODE, openPageDevTools } from '../src/main/page-devtools.ts'
 
 // The window may open behind others: occluded, its page never takes the new size.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
@@ -42,10 +43,13 @@ async function until(probe, ms = 5000) {
 }
 
 app.whenReady().then(async () => {
-  const win = new BaseWindow({ width: 1280, height: 800, x: 40, y: 40 })
+  const win = new BrowserWindow({
+    width: 1280, height: 800, x: 40, y: 40,
+    titleBarStyle: 'hidden', titleBarOverlay: { height: 47 },
+  })
   const view = new WebContentsView()
   win.contentView.addChildView(view)
-  view.setBounds({ x: 0, y: 0, width: 1280, height: 760 })
+  view.setBounds({ x: 0, y: 47, width: 1264, height: 714 })
   const wc = view.webContents
   await wc.loadURL(PAGE)
   wc.debugger.attach('1.3')
@@ -71,8 +75,29 @@ app.whenReady().then(async () => {
   wc.closeDevTools()
   await sleep(500)
 
-  const side = await openPageDevTools(wc)
-  expect('DevTools docked', side !== 'undocked', side)
+  // A separate DevTools window has its own size; docked, DevTools reports the main window's.
+  const open = async () => {
+    const sizes = new Set()
+    openPageDevTools(wc)
+    const end = Date.now() + 2500
+    while (Date.now() < end) {
+      const dt = wc.devToolsWebContents
+      const size = dt && await dt.executeJavaScript('outerWidth + "x" + outerHeight').catch(() => null)
+      if (size && size !== '0x0') sizes.add(size)
+      await sleep(10)
+    }
+    const side = await wc.devToolsWebContents.executeJavaScript(`(async () => {
+      const UI = await import('devtools://devtools/bundled/ui/legacy/legacy.js')
+      return UI.DockController.DockController.instance().dockSide()
+    })()`)
+    return { side, sizes: [...sizes] }
+  }
+  for (const run of ['first', 'again']) {
+    if (run === 'again') { wc.closeDevTools(); await sleep(500) }
+    const { side, sizes } = await open()
+    expect(`DevTools docked ${PAGE_DEVTOOLS_MODE}, ${run}`, side === PAGE_DEVTOOLS_MODE, side)
+    expect(`no separate DevTools window, ${run}`, sizes.length === 1, sizes.join(' -> '))
+  }
   const dt = wc.devToolsWebContents
   const deviceMode = (on) => dt.executeJavaScript(`(async () => {
     const UI = await import('devtools://devtools/bundled/ui/legacy/legacy.js')

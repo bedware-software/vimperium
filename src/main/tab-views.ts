@@ -3070,7 +3070,7 @@ export function installTabPreloadListeners(): void {
     // some Electron builds.
     add({ id: 'inspect', label: 'Inspect', iconName: 'Code', divider: 'before' }, () => {
       try {
-        if (!wc.isDevToolsOpened()) openPageDevTools(wc).catch((err) => log.warn('context-menu: docking DevTools failed', String(err)))
+        if (!wc.isDevToolsOpened()) openPageDevTools(wc)
         wc.inspectElement(x, y)
       } catch (err) {
         log.warn('context-menu: inspectElement failed', String(err))
@@ -3110,7 +3110,7 @@ export function tabToggleDevTools(tabId: string): void {
   const wc = rec.view.webContents
   try {
     if (wc.isDevToolsOpened()) wc.closeDevTools()
-    else openPageDevTools(wc).catch((err) => log.warn('tab-views: docking DevTools failed', { tabId, err: String(err) }))
+    else openPageDevTools(wc)
   } catch (err) {
     log.warn('tab-views: toggleDevTools failed', { tabId, err: String(err) })
   }
