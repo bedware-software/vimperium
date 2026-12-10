@@ -7,7 +7,8 @@
  *  a dark inset shadow over it, under the content), a canvas / svg ('invert':
  *  a filter on the leaf itself), or a background image on the element's
  *  ::before / ::after ('before' / 'after': the filter on the pseudo, which
- *  holds nothing else). */
+ *  holds nothing else). An image backdrop is 'hold' / 'hold-before' /
+ *  'hold-after' from before its first paint until its file is classified. */
 export const DARK_BACKDROP_ATTR = 'data-vimperium-dark-backdrop'
 /** A border drawn in the colour of what's behind the element (the ring that
  *  cuts a badge out of an avatar): Chromium keeps a light border light, as if
@@ -22,11 +23,27 @@ export const DARK_STROKE_ATTR = 'data-vimperium-dark-stroke'
 export function darkFixesCss(): string {
   // #121212 is what Chromium darkens white to; invert(.93) takes white there.
   return [
+    // Held until its image is classified: the background under it shows, which
+    // Chromium has darkened — neither a white flash nor a photo dimmed.
+    `[${DARK_BACKDROP_ATTR}="hold"], [${DARK_BACKDROP_ATTR}="hold-before"]::before, [${DARK_BACKDROP_ATTR}="hold-after"]::after { background-image: none !important; }`,
     `[${DARK_BACKDROP_ATTR}="dim"] { box-shadow: inset 0 0 0 100vmax rgb(18 18 18 / 0.9) !important; }`,
     `[${DARK_BACKDROP_ATTR}="invert"], [${DARK_STROKE_ATTR}], [${DARK_BACKDROP_ATTR}="before"]::before, [${DARK_BACKDROP_ATTR}="after"]::after { filter: invert(0.93) hue-rotate(180deg) !important; }`,
     `[${DARK_CUTOUT_ATTR}] { outline: attr(${DARK_CUTOUT_ATTR} type(<length>)) solid attr(${DARK_CUTOUT_COLOR_ATTR} type(<color>)) !important;`
       + ` outline-offset: calc(-1 * attr(${DARK_CUTOUT_ATTR} type(<length>))) !important; }`,
   ].join('\n')
+}
+
+/** Lightness 0..1 of each pixel of a decoded RGBA image laid over an opaque
+ *  `under` colour and seen at `opacity`, for isLightBackdrop. */
+export function imageLightness(rgba: Uint8ClampedArray | Uint8Array, under: [number, number, number], opacity = 1): number[] {
+  const out: number[] = []
+  for (let o = 0; o + 3 < rgba.length; o += 4) {
+    const a = rgba[o + 3] / 255
+    let l = 0
+    for (const [i, w] of [[0, 0.3], [1, 0.4], [2, 0.3]] as const) l += w * (a * rgba[o + i] + (1 - a) * under[i])
+    out.push((opacity * l) / 255)
+  }
+  return out
 }
 
 /** Smallest backdrop worth a look, in CSS px. */

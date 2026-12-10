@@ -28,7 +28,8 @@
 //
 // What Auto Dark Mode leaves light (a background image, a canvas, a ring in
 // the page's own colour) the preload finds and marks
-// (src/preload/dark-pages-fixes.ts), sampling the painted page here.
+// (src/preload/dark-pages-fixes.ts), with image files fetched and the painted
+// page sampled here.
 
 import { app, BrowserWindow, ipcMain, nativeTheme, type WebContents } from 'electron'
 import Store from 'electron-store'
@@ -453,6 +454,26 @@ async function sampleFor(wc: WebContents, req: unknown): Promise<number[] | null
  *  emulated media its own way: keep the session's marker, and the page's
  *  dark preference, in what it sets — or the guard would black the page
  *  out. */
+/** The largest background image fetched for the preload to judge. */
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+
+/** A background image of a repainted page, fetched through its own session
+ *  (cookies, cache) for the preload to decode and judge before showing it;
+ *  null when the page isn't repainted or the file can't be had. */
+async function imageFor(wc: WebContents, url: unknown): Promise<{ type: string; data: Uint8Array } | null> {
+  const page = pages.get(wc.id)
+  if (!page?.held || !page.applied?.repaint || page.releaseTimer || typeof url !== 'string') return null
+  if (!/^https?:/i.test(url)) return null
+  try {
+    const res = await wc.session.fetch(url, { credentials: 'include' })
+    if (!res.ok || Number(res.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) return null
+    const data = new Uint8Array(await res.arrayBuffer())
+    return data.byteLength > MAX_IMAGE_BYTES ? null : { type: res.headers.get('content-type') ?? '', data }
+  } catch {
+    return null
+  }
+}
+
 export function patchExtensionDebuggerCommand(wc: WebContents, method: string, params: Record<string, unknown>, sessionId?: string): Record<string, unknown> {
   if (method !== 'Emulation.setEmulatedMedia') return params
   const page = pages.get(wc.id)
@@ -550,6 +571,10 @@ export function registerDarkPagesIpc(): void {
   ipcMain.on('dark-pages:comfort-css', (event, url: unknown) => {
     const frame = event.senderFrame
     event.returnValue = frame && !frame.parent ? comfortFor(event.sender, String(url ?? '')) : { css: '', repaint: false }
+  })
+  ipcMain.handle('dark-pages:image', (event, url: unknown) => {
+    const frame = event.senderFrame
+    return frame && !frame.parent ? imageFor(event.sender, url) : null
   })
   ipcMain.handle('dark-pages:sample', (event, req: unknown) => {
     const frame = event.senderFrame

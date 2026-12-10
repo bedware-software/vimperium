@@ -10,6 +10,9 @@ body{margin:0;font:13px sans-serif;background:#fff;color:#222}
 .chat span{align-self:flex-start;background:#dcecff;padding:4px 8px;border-radius:8px}
 .wp::before{content:'';position:absolute;inset:0;background:url(tile.png)}
 .wp>b,.wp>.bub{z-index:1}
+.ph::before{content:'';position:absolute;inset:0;background:url(photo.png) center/cover}
+.ph>b{z-index:1}
+.wp[style]::before,.ph[style]::before{background-image:var(--late)}
 </style></head><body><div class="grid">
 <!-- data-probe: a point at the top-right of the panel, or the badge's border (data-at=border); data-expect: dark | light -->
 <div class="p" data-probe data-expect="dark" style="background:#fff"><b>plain white</b><div class="bub">hi</div></div>
@@ -30,5 +33,24 @@ body{margin:0;font:13px sans-serif;background:#fff;color:#222}
 </div>
 <script>
 let c=document.getElementById('cv').getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,280,170);c.fillStyle='#e4e8ec';for(let i=0;i<40;i++)c.fillRect(i*37%280,i*53%170,4,4)
+// Added after load, as a chat adds its wallpaper: held before its first frame
+// (window.heldBeforePaint), then dimmed — or shown, for the photo.
+addEventListener('load', () => setTimeout(() => {
+  const added = []
+  for (const [cls, label, expect] of [['wp', 'wallpaper added late', 'dark'], ['ph', 'photo on ::before, late', 'light']]) {
+    const p = document.createElement('div')
+    p.className = 'p ' + cls
+    p.dataset.probe = ''
+    p.dataset.expect = expect
+    p.innerHTML = '<b>' + label + '</b>'
+    // Files of their own: a verdict already known would show them at once.
+    p.style.setProperty('--late', 'url(' + (cls === 'wp' ? 'tile.png' : 'photo.png') + '?late)')
+    document.querySelector('.grid').append(p)
+    added.push(p)
+  }
+  Promise.resolve().then(() => requestAnimationFrame(() => {
+    window.heldBeforePaint = added.map((p) => p.getAttribute('data-vimperium-dark-backdrop')).join(',')
+  }))
+}, 300))
 c=document.getElementById('cv2').getContext('2d');c.fillStyle='#202830';c.fillRect(0,0,280,170)
 </script></body></html>

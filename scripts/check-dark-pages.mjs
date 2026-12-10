@@ -9,7 +9,7 @@
 // writes <dir>/<n>-before.png (Chromium alone) and <n>-after.png.
 
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { darkFixesCss, sampleLightness } from '../src/shared/dark-pages-fixes.ts'
@@ -27,6 +27,12 @@ app.on('window-all-closed', () => {})
 let fixesOn = true
 ipcMain.on('dark-pages:comfort-css', (e) => {
   e.returnValue = fixesOn ? { css: darkFixesCss(), repaint: true } : { css: '', repaint: false }
+})
+ipcMain.handle('dark-pages:image', async (_e, url) => {
+  // As main/dark-pages.ts does, file: included for the cases page.
+  const res = url.startsWith('file:') ? null : await _e.sender.session.fetch(url).catch(() => null)
+  if (url.startsWith('file:')) return { type: url.endsWith('.png') ? 'image/png' : '', data: new Uint8Array(readFileSync(fileURLToPath(url))) }
+  return res?.ok ? { type: res.headers.get('content-type') ?? '', data: new Uint8Array(await res.arrayBuffer()) } : null
 })
 ipcMain.handle('dark-pages:sample', async (e, req) => {
   const img = await e.sender.capturePage()
@@ -94,6 +100,12 @@ app.whenReady().then(async () => {
         const ok = p.expect === 'dark' ? l < 0.3 : l > 0.45
         console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${p.label.padEnd(24)} ${p.expect.padEnd(5)} lightness ${l.toFixed(2)}`)
         if (fixes && !ok) failed = true
+      }
+      if (fixes) {
+        const held = await win.webContents.executeJavaScript('window.heldBeforePaint')
+        const ok = held === 'hold-before,hold-before'
+        console.log(`  ${ok ? 'ok  ' : 'FAIL'} held before first paint     ${held}`)
+        if (!ok) failed = true
       }
       win.destroy()
     }

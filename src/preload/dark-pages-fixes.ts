@@ -11,12 +11,14 @@ import {
   DARK_CUTOUT_ATTR,
   DARK_CUTOUT_COLOR_ATTR,
   DARK_STROKE_ATTR,
+  imageLightness,
   isLightBackdrop,
   type SampleRequest,
 } from '../shared/dark-pages-fixes'
 
 type Rgba = [number, number, number, number]
 type BackdropKind = 'dim' | 'invert' | 'before' | 'after'
+type ImageKind = Exclude<BackdropKind, 'invert'>
 interface Behind { c: Rgba; small: boolean }
 
 // Short: until a scan the backdrop shows light.
@@ -25,6 +27,11 @@ const SCAN_MIN_GAP_MS = 600
 /** A backdrop found dark this many times is left alone: a canvas a page
  *  paints late gets a few looks, not one per mutation forever. */
 const BACKDROP_TRIES = 4
+/** An image the main process can't fetch in this time is shown after all,
+ *  for the pixel scan to judge. */
+const HOLD_TIMEOUT_MS = 8000
+/** Side of the thumbnail an image is judged on. */
+const THUMB = 48
 const MAX_CUTOUT_WIDTH = 6
 /** Up to this size (CSS px) an element is badge-like: its ring may match any
  *  colour behind it, not only the nearest. */
@@ -150,7 +157,9 @@ export function createDarkPagesFixes(): DarkPagesFixes {
   }
 
   // ── Light backdrops ──
-  const backdrops = new WeakMap<Element, BackdropKind | number>()
+  /** A backdrop darkened (its kind), held for its verdict, or how many times
+   *  it was found not light. */
+  const backdrops = new WeakMap<Element, BackdropKind | 'held' | number>()
   let scanTimer: ReturnType<typeof setTimeout> | null = null
   let lastScan = 0
   let scanning = false
@@ -166,6 +175,127 @@ export function createDarkPagesFixes(): DarkPagesFixes {
       if (cs.content !== 'none' && cs.backgroundImage.includes('url(')) return kind
     }
     return null
+  }
+
+  // ── Image backdrops, before their first paint ──
+  // A frame callback runs before the frame paints: a large element with a
+  // background image found there is held (its image not drawn) until the
+  // image file says wallpaper (shown dimmed) or not (shown as it is).
+  const verdicts = new Map<string, Promise<boolean | null>>()
+  let holdFrame: number | null = null
+
+  function imageUrl(bg: string): string | null {
+    const m = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)\s]*))\s*\)/.exec(bg)
+    const raw = m ? (m[1] ?? m[2] ?? m[3] ?? '') : ''
+    try { return raw ? new URL(raw.replace(/\\(.)/g, '$1'), document.baseURI).href : null } catch { return null }
+  }
+
+  function imageOf(el: Element): { kind: ImageKind; url: string; under: [number, number, number]; opacity: number } | null {
+    const own = getComputedStyle(el)
+    const sources: Array<[ImageKind, CSSStyleDeclaration]> = [['dim', own]]
+    for (const kind of ['before', 'after'] as const) {
+      const cs = getComputedStyle(el, `::${kind}`)
+      if (cs.content !== 'none') sources.push([kind, cs])
+    }
+    for (const [kind, cs] of sources) {
+      if (!cs.backgroundImage.includes('url(')) continue
+      const url = imageUrl(cs.backgroundImage)
+      if (!url) return null
+      const c = parseColor(cs.backgroundColor)
+      const under = c && c[3] >= 0.95 ? c : (kind === 'dim' ? colorsBehind(el.parentElement) : colorsBehind(el))[0]?.c ?? [255, 255, 255, 1]
+      return { kind, url, under: [under[0], under[1], under[2]], opacity: kind === 'dim' ? 1 : parseFloat(cs.opacity) || 0 }
+    }
+    return null
+  }
+
+  /** Whether an image is a light, near-uniform backdrop; null when its file
+   *  couldn't be had. */
+  async function judge(url: string, under: [number, number, number], opacity: number): Promise<boolean | null> {
+    let src = url
+    let blobUrl: string | null = null
+    if (!url.startsWith('data:')) {
+      const file: unknown = await ipcRenderer.invoke('dark-pages:image', url)
+      const f = file as { type?: unknown; data?: unknown } | null
+      if (!f || !(f.data instanceof Uint8Array)) return null
+      blobUrl = URL.createObjectURL(new Blob([f.data as Uint8Array<ArrayBuffer>], { type: typeof f.type === 'string' ? f.type : '' }))
+      src = blobUrl
+    }
+    try {
+      const img = new Image()
+      img.src = src
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = THUMB
+      canvas.height = THUMB
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      if (!ctx) return null
+      ctx.drawImage(img, 0, 0, THUMB, THUMB)
+      return isLightBackdrop(imageLightness(ctx.getImageData(0, 0, THUMB, THUMB).data, under, opacity), true)
+    } catch {
+      return null
+    } finally {
+      if (blobUrl) URL.revokeObjectURL(blobUrl)
+    }
+  }
+
+  function hold(el: Element): void {
+    const found = imageOf(el)
+    if (!found) return
+    const { kind, url, under, opacity } = found
+    const key = `${url} ${under.join(',')} ${opacity}`
+    let verdict = verdicts.get(key)
+    if (!verdict) {
+      verdict = Promise.race([
+        judge(url, under, opacity),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), HOLD_TIMEOUT_MS)),
+      ])
+      verdicts.set(key, verdict)
+      // A file that couldn't be had may come next time.
+      void verdict.then((v) => { if (v === null) verdicts.delete(key) })
+    }
+    backdrops.set(el, 'held')
+    el.setAttribute(DARK_BACKDROP_ATTR, kind === 'dim' ? 'hold' : `hold-${kind}`)
+    void verdict.then((light) => {
+      if (backdrops.get(el) !== 'held') return
+      if (light) {
+        backdrops.set(el, kind)
+        el.setAttribute(DARK_BACKDROP_ATTR, kind)
+      } else {
+        el.removeAttribute(DARK_BACKDROP_ATTR)
+        // Not a wallpaper: done; not had: the pixel scan judges it.
+        backdrops.set(el, light === false ? BACKDROP_TRIES : 0)
+        if (light === null) scheduleScan()
+      }
+    })
+  }
+
+  function holdPass(): void {
+    holdFrame = null
+    if (!active || document.hidden) return
+    const W = innerWidth
+    const H = innerHeight
+    const seen = new Set<Element>()
+    // The edges too: an element coming into view shows there first.
+    const xs = [2, ...Array.from({ length: 8 }, (_, i) => (W * (i + 0.5)) / 8), W - 2]
+    const ys = [2, ...Array.from({ length: 6 }, (_, i) => (H * (i + 0.5)) / 6), H - 2]
+    for (const x of xs) {
+      for (const y of ys) {
+        for (const el of document.elementsFromPoint(x, y)) {
+          if (seen.has(el)) continue
+          seen.add(el)
+          const state = backdrops.get(el)
+          if (typeof state === 'string' || (typeof state === 'number' && state >= BACKDROP_TRIES)) continue
+          if (el instanceof SVGElement || el instanceof HTMLCanvasElement) continue
+          const r = el.getBoundingClientRect()
+          if (r.width < BACKDROP_MIN_WIDTH || r.height < BACKDROP_MIN_HEIGHT) continue
+          hold(el)
+        }
+      }
+    }
+  }
+
+  function scheduleHold(): void {
+    if (active && holdFrame === null) holdFrame = requestAnimationFrame(holdPass)
   }
 
   function seeThrough(el: Element, styles: Map<Element, boolean>): boolean {
@@ -262,10 +392,16 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         for (const n of r.addedNodes) enqueue(n)
       }
     }
+    scheduleHold()
     scheduleScan()
   }
 
-  const onWake = (): void => scheduleScan(300)
+  const onWake = (): void => {
+    scheduleHold()
+    scheduleScan(300)
+  }
+  // A stylesheet that arrives late may give an element its image.
+  const onLoaded = (e: Event): void => { if (e.target instanceof HTMLLinkElement) scheduleHold() }
 
   return {
     setActive(on: boolean): void {
@@ -277,7 +413,10 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         if (document.documentElement) enqueue(document.documentElement)
         addEventListener('resize', onWake)
         addEventListener('load', onWake)
+        addEventListener('scroll', scheduleHold, { capture: true, passive: true })
+        document.addEventListener('load', onLoaded, true)
         document.addEventListener('visibilitychange', onWake)
+        scheduleHold()
         scheduleScan()
       } else {
         observer?.disconnect()
@@ -285,8 +424,12 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         queue = []
         if (scanTimer) clearTimeout(scanTimer)
         scanTimer = null
+        if (holdFrame !== null) cancelAnimationFrame(holdFrame)
+        holdFrame = null
         removeEventListener('resize', onWake)
         removeEventListener('load', onWake)
+        removeEventListener('scroll', scheduleHold, { capture: true })
+        document.removeEventListener('load', onLoaded, true)
         document.removeEventListener('visibilitychange', onWake)
       }
     },
