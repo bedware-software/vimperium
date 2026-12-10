@@ -1438,6 +1438,10 @@ async function decidePermission(
   const kinds = mapPermissionToKinds(permission, details)
   if (kinds.length === 0) return true // unmanaged → preserve allow-all
 
+  // A site framed in an extension's own page (Claude in Chrome's side panel
+  // is claude.ai): Chrome decides by the extension, the top frame, and
+  // extensions are allowed. Asking isn't possible anyway: no tab to ask in.
+  if (safeGetUrl(wc)?.startsWith('chrome-extension://')) return true
   const origin = gatedOrigin(details?.requestingUrl) ?? gatedOrigin(safeGetUrl(wc))
   if (!origin) return true // non-web origin (extension / internal) → allow
   return decideKinds(wc, partition, origin, kinds, true)
