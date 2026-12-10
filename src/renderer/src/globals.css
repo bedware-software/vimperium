@@ -39,62 +39,6 @@
   box-shadow: inset 3px 0 0 var(--bw-accent);
 }
 
-/* The field's look for what @bedware/ui's InputField can't be: the address
- * bar's box (not an input), a textarea, the inline rename, Settings' edge
- * previews. Same drawing as .bw-field--box: fill, 1px frame, bottom right
- * corner cut, focus colour on the frame and a bar along the bottom. A box is
- * drawn by its ::before: clipping the box itself would cut off the mode's
- * light round its edge (.mode-edge). Unlayered, and its focus rule is more
- * specific than the one above, which would drop the shadow. */
-.field {
-  --field-cut: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
-  --field-frame: var(--color-input);
-  border-color: transparent;
-  border-radius: 2px;
-}
-.field:hover {
-  --field-frame: var(--bw-border-hover);
-}
-.field:focus,
-.field:focus-within {
-  --field-frame: var(--color-ring);
-}
-.field:is(input, textarea, select, button) {
-  background-color: var(--color-field);
-  box-shadow: inset 0 0 0 1px var(--field-frame);
-  clip-path: var(--field-cut);
-  transition: box-shadow 200ms ease, background-color 200ms ease;
-}
-.field:is(input, textarea, select, button):focus {
-  box-shadow: inset 0 0 0 1px var(--field-frame), inset 0 -2px 0 var(--field-frame);
-}
-.field:not(input, textarea, select, button) {
-  background-color: transparent;
-}
-.field:not(input, textarea, select, button)::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background-color: var(--color-field);
-  box-shadow: inset 0 0 0 1px var(--field-frame);
-  clip-path: var(--field-cut);
-  pointer-events: none;
-  transition: box-shadow 200ms ease, background-color 200ms ease;
-}
-.field:not(input, textarea, select, button):focus-within::before {
-  box-shadow: inset 0 0 0 1px var(--field-frame), inset 0 -2px 0 var(--field-frame);
-}
-/* The ::before needs the box positioned and a stacking context of its own;
- * in the base layer, so a position utility on the box still wins. */
-@layer base {
-  .field:not(input, textarea, select, button) {
-    position: relative;
-    isolation: isolate;
-  }
-}
-
 /* A form with Vim's keys (Settings): the cursor's ring is @bedware/ui's. Out
  * of Vim mode the keyboard's focus gets the same ring, as Tab goes round the
  * form (text fields keep their own look). More specific than the rule up top,
@@ -382,31 +326,6 @@ html[data-page-fullscreen] body {
   min-width: calc-size(max-content, min(size, 3rem));
 }
 
-/* Vim's mode label (VimModeBadge), its look by Settings → Appearance
- * (data-indicator, lib/vim-indicator.ts): COMMAND quiet or outlined, INSERT
- * a plate in both. As wide as COMMAND, the longer word, in either mode, so
- * a switch doesn't shift what's beside it. */
-.vim-mode {
-  flex: none;
-  /* 7 letters, each with its letter-spacing, and the padding. */
-  min-width: calc(7ch + 0.42em + 12px);
-  text-align: center;
-  font: 700 10px var(--bw-font-mono);
-  letter-spacing: 0.06em;
-  padding: 3px 6px;
-  color: var(--bw-text-muted);
-  background: var(--bw-surface-3);
-}
-.vim-mode[data-indicator="outline"][data-mode="command"] {
-  color: var(--bw-accent);
-  box-shadow: inset 0 0 0 1.5px var(--bw-accent);
-}
-.vim-mode[data-mode="insert"] {
-  color: var(--bw-on-plate);
-  background: var(--bw-plate);
-  box-shadow: inset 0 -2px 0 var(--bw-plate-edge);
-}
-
 /* ── Vim's mode on a field's edge (ModeEdge, lib/vim-edge.ts) ──
  * INSERT's ring round the address bar (and, when asked, the popups' boxes);
  * COMMAND has none. ModeEdge draws INSERT's layer alone, and of it the ring
@@ -679,19 +598,9 @@ html[data-page-fullscreen] body {
 .mode-edge[data-edge="ember"] > span > i { background: var(--c1); }
 .mode-edge[data-edge="ember"] > span > i > i { display: none; }
 
-/* The toolbar's address bar: no frame, no fill — a line under it. In INSERT
- * the line is .mode-line (ModeEdge shape="line"): 2px in the plate's
- * colours with Glint's glint along it, fading in over the plain line. */
-.url-line::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  height: 1px;
-  background: var(--bw-border-strong);
-  pointer-events: none;
-  transition: background-color var(--bw-duration-fast);
-}
-.url-line:hover::after { background: var(--bw-border-hover); }
+/* Glint's glint along the address bar's line in INSERT (ModeEdge
+ * shape="line"), over the 2px line UrlLine draws itself. Light theme: the bar
+ * is the plate there, and thin yellow on it wouldn't show. */
 .mode-line {
   position: absolute;
   inset: auto 0 0 0;
@@ -719,68 +628,7 @@ html[data-page-fullscreen] body {
   background: linear-gradient(100deg, transparent 15%, color-mix(in oklch, var(--vim-edge-insert-3) 35%, white) 50%, transparent 85%);
   animation: mode-edge-glint calc(var(--speed, 10s) * 0.6) ease-in-out infinite;
 }
-
-/* Light theme, INSERT: the whole address bar is the plate — yellow fill,
- * what's in it the plate's text colour, a 3px edge under it; no line and no
- * glint, which thin yellow on white wouldn't show. With the edge Off
- * (ModeEdge draws no .mode-line) the bar stays plain, as in the dark theme.
- * The variables re-colour everything inside: text, icons, the divider. */
-[data-theme-family="light"] .url-line:has(> .mode-line[data-on]) {
-  --bw-text: var(--bw-on-plate);
-  --bw-text-strong: var(--bw-on-plate);
-  --bw-text-muted: var(--bw-on-plate);
-  --bw-text-dim: var(--bw-on-plate);
-  --bw-accent: var(--bw-on-plate);
-  --bw-surface-3: color-mix(in srgb, var(--bw-on-plate) 12%, transparent);
-  --bw-surface-4: color-mix(in srgb, var(--bw-on-plate) 20%, transparent);
-  --color-foreground: var(--bw-on-plate);
-  --color-muted-foreground: var(--bw-on-plate);
-  --color-border: color-mix(in srgb, var(--bw-on-plate) 35%, transparent);
-  --color-ink: var(--bw-on-plate);
-  background: var(--bw-plate);
-  color: var(--bw-on-plate);
-  box-shadow: inset 0 -3px 0 var(--bw-plate-edge);
-}
-/* A bare icon button under the pointer there: the plate's outline alone —
- * its yellow fill is the bar's own. */
-[data-theme-family="light"] .url-line:has(> .mode-line[data-on]) .bw-iconbtn--bare:hover { color: var(--bw-on-plate); }
-[data-theme-family="light"] .url-line:has(> .mode-line[data-on]) .bw-iconbtn--bare:hover::before { background: var(--bw-on-plate); }
-[data-theme-family="light"] .url-line:has(> .mode-line[data-on]) .bw-iconbtn--bare:hover::after { background: var(--bw-plate); box-shadow: none; }
-/* Light: the padlock sits on a quiet plate in both modes — grey, and the
- * yellow's darker step on the yellow bar, which starts flush at it: that
- * end's edge. Under the pointer, or with its popup open, the package's looks. */
-[data-theme-family="light"] .url-line .url-lock:not(:hover, [aria-pressed="true"])::after { background: var(--bw-surface-3); }
-[data-theme-family="light"] .url-line:has(> .mode-line[data-on]) .url-lock:not(:hover, [aria-pressed="true"])::after { background: var(--bw-plate-edge); }
-[data-theme-family="light"] .url-line:has(> .mode-line[data-on])::after,
-[data-theme-family="light"] .url-line > .mode-line { display: none; }
-[data-theme-family="light"] .url-line:has(> .mode-line[data-on]) :is(input, textarea) {
-  color: var(--bw-on-plate);
-  caret-color: var(--bw-on-plate);
-}
-/* Inverted, or the selection wouldn't show on the yellow. */
-[data-theme-family="light"] .url-line:has(> .mode-line[data-on]) :is(input, textarea)::selection {
-  background: var(--bw-on-plate);
-  color: var(--bw-plate);
-}
-/* INSERT's label there: the dark theme's plate turned inside out. No edge
- * of its own — the bar's runs under it. */
-[data-theme-family="light"] .url-line:has(> .mode-line[data-on]) .vim-mode {
-  background: var(--bw-on-plate);
-  box-shadow: none;
-  color: var(--bw-plate);
-}
-
-/* Dark pages' moon (DarkPagesButton): its corner square, green while the page
- * is dark, red while it isn't — readable on the yellow INSERT bar too. */
-.dark-pages-state {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 5px;
-  height: 5px;
-  background: var(--bw-error);
-}
-.dark-pages-btn[data-on] .dark-pages-state { background: var(--bw-success); }
+[data-theme-family="light"] .bw-urlline > .mode-line { display: none; }
 
 /* Still while its window isn't the one in use (lib/vim-edge.ts), and
  * wherever the root says data-reduce-motion — Settings → Appearance →
@@ -873,12 +721,3 @@ button, [role="button"], a, select, label[for], summary, [onclick] {
   font-family: var(--font-sans);
   font-weight: 500;
 }
-
-/* OverrideNote reused for "💪 Vimperium superpowers <extension>": green, the emoji in the triangle's place. */
-.bw-override.vimp-superpowers { background: color-mix(in srgb, var(--bw-success) 12%, transparent); }
-.bw-override.vimp-superpowers::before { background: var(--bw-success); }
-.bw-override.vimp-superpowers .bw-override__icon { display: none; }
-.bw-override.vimp-superpowers > span[aria-hidden] { font-size: 14px; line-height: 1; }
-
-/* A select that can't be changed is hatched like a disabled switch or button. */
-.bw-select:disabled { background: repeating-linear-gradient(135deg, var(--bw-hatch-a) 0 4px, var(--bw-hatch-b) 4px 8px); }

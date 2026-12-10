@@ -8,10 +8,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Bell, BellOff, ChevronLeft, ChevronRight, Clipboard, ClipboardX, Cookie, Copy, Globe, Lock, MapPin, MapPinOff,
+  Bell, BellOff, ChevronLeft, Clipboard, ClipboardX, Cookie, Copy, Globe, Lock, MapPin, MapPinOff,
   Mic, MicOff, Music, Puzzle, Settings2, ShieldAlert, Trash2, Unlock, Video, VideoOff, X,
 } from 'lucide-react'
-import { Badge, Button, GroupTitle, IconButton, LinkButton, Switch } from '@bedware/ui'
+import { Badge, Button, GroupTitle, IconButton, LinkButton, MenuItem, Switch } from '@bedware/ui'
 import { DetachedWindow, type PopupPlacement } from './DetachedWindow'
 import { PERMISSION_KINDS, PERMISSION_LABEL, type PermissionGrant, type PermissionKind } from '../lib/permissions'
 import { log } from '../lib/log'
@@ -70,10 +70,8 @@ function proxyLabel(p: Proxy | null): string | null {
 }
 
 const ROW = 'flex items-center gap-2.5 px-3.5 py-2 text-[13px] text-foreground'
-const ROW_BUTTON = `${ROW} w-full text-left hover:bg-secondary/60 focus-visible:bg-secondary/60 outline-none`
 const SUB = 'text-[11px] text-muted-foreground'
 const Sep = () => <div className="my-1 h-px bg-border" />
-const Chevron = () => <ChevronRight size={14} className="shrink-0 text-muted-foreground" />
 
 export function SiteInfoPopup({ url, tabId, partition, security, placement, onClose, onCertificate, onSiteSettings, onManageExtension }: {
   url: string
@@ -232,11 +230,11 @@ export function SiteInfoPopup({ url, tabId, partition, security, placement, onCl
         {head('Extensions on this site', true)}
         <Sep />
         {readers.map((x) => (
-          <button key={x.id} type="button" className={ROW_BUTTON} onClick={() => onManageExtension(x.id)}>
-            {x.iconUrl ? <img src={x.iconUrl} alt="" className="h-4 w-4 shrink-0" /> : <Puzzle size={15} className="shrink-0 text-muted-foreground" />}
-            <span className="min-w-0 flex-1 truncate">{x.name}</span>
-            <Chevron />
-          </button>
+          <MenuItem key={x.id} submenu onClick={() => onManageExtension(x.id)}
+            icon={x.iconUrl ? <img src={x.iconUrl} alt="" className="h-4 w-4" /> : <Puzzle size={15} />}
+          >
+            {x.name}
+          </MenuItem>
         ))}
       </>
     )
@@ -244,11 +242,9 @@ export function SiteInfoPopup({ url, tabId, partition, security, placement, onCl
     body = (
       <>
         {head(host, false)}
-        <button type="button" className={ROW_BUTTON} onClick={() => setView('connection')}>
-          <span className="flex shrink-0">{connection.icon}</span>
-          <span className="flex-1">{connection.text}</span>
-          <Chevron />
-        </button>
+        <MenuItem submenu onClick={() => setView('connection')} icon={connection.icon}>
+          {connection.text}
+        </MenuItem>
         {shownKinds.length > 0 && (
           <>
             <Sep />
@@ -273,17 +269,13 @@ export function SiteInfoPopup({ url, tabId, partition, security, placement, onCl
           </>
         )}
         <Sep />
-        <button type="button" className={ROW_BUTTON} onClick={() => setView('cookies')}>
-          <Cookie size={15} className="shrink-0 text-muted-foreground" />
-          <span className="flex-1">Cookies and site data{cookies && <span className={`${SUB} block`}>{cookieTotal === 0 ? 'None' : `${cookieTotal} ${cookieTotal === 1 ? 'cookie' : 'cookies'}`}</span>}</span>
-          <Chevron />
-        </button>
+        <MenuItem submenu onClick={() => setView('cookies')} icon={<Cookie size={15} />}>
+          Cookies and site data{cookies && <span className={`${SUB} block`}>{cookieTotal === 0 ? 'None' : `${cookieTotal} ${cookieTotal === 1 ? 'cookie' : 'cookies'}`}</span>}
+        </MenuItem>
         {readers.length > 0 && (
-          <button type="button" className={ROW_BUTTON} onClick={() => setView('extensions')}>
-            <Puzzle size={15} className="shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1">Extensions on this site<span className={`${SUB} block truncate`}>{readers.map((x) => x.name).join(', ')}</span></span>
-            <Chevron />
-          </button>
+          <MenuItem submenu onClick={() => setView('extensions')} icon={<Puzzle size={15} />}>
+            Extensions on this site<span className={`${SUB} block truncate`}>{readers.map((x) => x.name).join(', ')}</span>
+          </MenuItem>
         )}
         <Sep />
         <div className="flex items-center justify-between gap-2 px-3.5 py-2">
