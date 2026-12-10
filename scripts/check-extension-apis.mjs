@@ -8,7 +8,9 @@
 //    sequence Claude runs (ungroup → group in own window → update →
 //    tabs.query({ groupId })) yields exactly the anchored tab;
 //  - declarativeNetRequest: a session modifyHeaders rule reaches the
-//    worker's own fetch (checked against a local echo server).
+//    worker's own fetch (checked against a local echo server);
+//  - offscreen: a runtime message from the extension's offscreen document
+//    reaches the worker without sender.tab, as in Chrome.
 // Exit code 1 on any mismatch.
 
 import { createServer } from 'node:http'
@@ -119,6 +121,32 @@ try {
   if (dnr.without !== null) problems.push('declarativeNetRequest: header stayed after the rule was removed')
 } finally {
   server.close()
+}
+
+// Claude keeps its offscreen document open from start-up; none open → skipped.
+const offscreen = targets.find((t) => t.type === 'page' && t.url.startsWith(`chrome-extension://${new URL(sw.url).host}/`) && /offscreen/i.test(t.url))
+if (!offscreen) {
+  console.log('offscreen: skipped, the extension has no offscreen document open')
+} else {
+  await evaluate(
+    sw,
+    `(() => {
+      globalThis.__checkOffscreenSender = new Promise((resolve) => {
+        const listener = (m, sender) => {
+          if (!m || m.__checkOffscreenSender !== true) return
+          chrome.runtime.onMessage.removeListener(listener)
+          resolve({ url: sender.url, hasTab: 'tab' in sender })
+        }
+        chrome.runtime.onMessage.addListener(listener)
+        setTimeout(() => { chrome.runtime.onMessage.removeListener(listener); resolve(null) }, 3000)
+      })
+      return true
+    })()`,
+  )
+  await evaluate(offscreen, `chrome.runtime.sendMessage({ __checkOffscreenSender: true }).catch(() => {}), true`)
+  const got = await evaluate(sw, 'globalThis.__checkOffscreenSender')
+  if (!got) problems.push('offscreen: the worker got no message from ' + offscreen.url)
+  else if (got.hasTab) problems.push('offscreen: message from ' + got.url + ' arrived with sender.tab; Chrome sends none')
 }
 
 console.log(problems.length ? problems.join('\n') : 'ok')

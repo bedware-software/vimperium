@@ -22,7 +22,7 @@
 // workers and pages by the extension-shim preload; its calls land in
 // handleCall via api-ipc's 'sidepanel' channel.
 
-import { BrowserWindow, Menu, WebContentsView, ipcMain, session, type WebContents } from 'electron'
+import { BrowserWindow, Menu, WebContentsView, app, ipcMain, session, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { log } from '../log'
 import { registerExtensionApiHandler } from './api-ipc'
@@ -91,8 +91,8 @@ function stateFor(partition: string, extensionId: string): ExtensionPanelState {
   return st
 }
 
-/** Browser-owned non-panel pages that Chrome also sends tab-less, such as
- *  the identity.launchWebAuthFlow window. */
+/** Browser-owned non-panel pages that Chrome also sends tab-less: the
+ *  identity.launchWebAuthFlow window and offscreen documents. */
 const otherNonTabIds = new Set<number>()
 
 /** webContents ids of open panels and other non-tab pages. Electron reports
@@ -460,6 +460,12 @@ export function registerSidePanelIpc(): void {
   // A (re)starting worker gets the current list with its hello reply;
   // later changes are pushed.
   addHelloExtras(() => ({ nonTabViewIds: panelWebContentsIds() }))
+  // chrome.offscreen documents are made by Chromium, not by us: Electron
+  // reports them as 'remote' (nothing else here is) before they load, and
+  // the lib would hand them a tab that Chrome's offscreen sender never has.
+  app.on('web-contents-created', (_e, wc) => {
+    if (wc.getType() === 'remote') markNonTabView(wc)
+  })
 
   ipcMain.on('sidepanel:bounds', (e, bounds: Rect) => {
     const win = BrowserWindow.fromWebContents(e.sender)
