@@ -37,7 +37,7 @@ import { dirname, join, relative } from 'node:path'
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser'
 import { log } from '../log'
 import { deriveExtensionIdFromPublicKey, extractCrxPublicKey, parseCrx } from './crx'
-import { extractExtensionIdFromUrl as _extract, fetchCrx } from './store'
+import { extractExtensionIdFromUrl as _extract, fetchCrx, fetchStoreVersion, type ExtensionStore } from './store'
 import { unzipTo } from './zip'
 import { buildSwShimSource, stripSwShims, SW_SHIM_MAGIC, SW_SHIM_FOOTER, SW_SHIM_MODULE_FILE } from './sw-shim'
 import {
@@ -91,6 +91,21 @@ export interface ExtensionInfo {
    *  a web_accessible_resource — which is rare. */
   iconUrl?: string | null
   installedAt: number
+  /** The store it was installed from, or the one that answered the update
+   *  check; absent for one no store knows (unpacked). */
+  store?: ExtensionStore
+  /** The store's current version as of `updateCheckedAt` — may equal or
+   *  trail the installed one. */
+  storeVersion?: string
+  updateCheckedAt?: number
+}
+
+/** Kept apart from PersistedEntry, which derivePersistedEntry rebuilds from
+ *  the manifest on every install and backfill. */
+interface StoreInfo {
+  store?: ExtensionStore
+  storeVersion?: string
+  checkedAt?: number
 }
 
 interface PersistedEntry {
@@ -129,13 +144,14 @@ interface LedgerEntry {
 const store = new Store<{
   extensions: Record<string, PersistedEntry>
   syncLedger: Record<string, LedgerEntry>
+  storeInfo: Record<string, StoreInfo>
   /** Per profile session (its storage folder, relative to userData), per
    *  extension: the fingerprint of the worker shim that session last
    *  dropped its cached worker for. See clearRewrittenSwRegistration. */
   swShimCleared: Record<string, Record<string, string>>
 }>({
   name: 'vimperium-extensions',
-  defaults: { extensions: {}, syncLedger: {}, swShimCleared: {} },
+  defaults: { extensions: {}, syncLedger: {}, storeInfo: {}, swShimCleared: {} },
 })
 
 export const extractExtensionIdFromUrl = _extract
@@ -1991,9 +2007,57 @@ export function readBgSourceWindow(
 
 export function listExtensions(): ExtensionInfo[] {
   const raw = store.get('extensions') as Record<string, Partial<PersistedEntry> & { id: string }>
+  const info = store.get('storeInfo') ?? {}
   return Object.values(raw)
-    .map(normalizeEntry)
+    .map((e) => {
+      const i = info[e.id]
+      const ext = normalizeEntry(e)
+      return i ? { ...ext, store: i.store, storeVersion: i.storeVersion, updateCheckedAt: i.checkedAt } : ext
+    })
     .sort((a, b) => a.installedAt - b.installedAt)
+}
+
+function setStoreInfo(id: string, patch: StoreInfo): void {
+  const all = store.get('storeInfo') ?? {}
+  store.set('storeInfo', { ...all, [id]: { ...all[id], ...patch } })
+}
+
+let updateCheck: Promise<void> | null = null
+
+/** Ask each installed extension's store for its current version (the one it
+ *  came from first), remembering which store answered. One at a time: a
+ *  handful of tiny requests, no hurry. */
+export function checkExtensionUpdates(): Promise<void> {
+  updateCheck ??= (async () => {
+    const ses = getAllSessions()[0] ?? session.defaultSession
+    for (const id of Object.keys(store.get('extensions'))) {
+      const known = store.get('storeInfo')?.[id]?.store
+      const answer = await fetchStoreVersion(id, ses, known)
+      setStoreInfo(id, answer
+        ? { store: answer.store, storeVersion: answer.version, checkedAt: Date.now() }
+        : { storeVersion: undefined, checkedAt: Date.now() })
+    }
+    log.info('extensions: update check done')
+    // Not broadcastExtensionsChanged: that also pushes to cloud sync, and
+    // nothing synced changed.
+    const list = listExtensions()
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('extensions:changed', list)
+    }
+  })().finally(() => { updateCheck = null })
+  return updateCheck
+}
+
+const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000
+
+/** Hourly, starting a minute after launch: shown in Settings → Extensions;
+ *  nothing installs by itself. */
+export function startExtensionUpdateChecks(): void {
+  const run = (): void => { checkExtensionUpdates().catch((err) => log.warn('extensions: update check failed', String(err))) }
+  setTimeout(() => {
+    run()
+    setInterval(run, UPDATE_CHECK_INTERVAL_MS).unref?.()
+  }, 60_000).unref?.()
 }
 
 /** Look up an installed extension by id and return enough info to load
@@ -2106,11 +2170,12 @@ export async function setExtensionPinned(extensionId: string, pinned: boolean): 
 interface StagedCrx {
   dir: string
   publicKey: Buffer
+  store: ExtensionStore
 }
 
 /** Download an extension's CRX and unpack it, unpatched, into a temp dir. */
 async function downloadToStaging(extensionId: string, ses: Session): Promise<StagedCrx> {
-  const crx = await fetchCrx(extensionId, ses)
+  const { crx, store: source } = await fetchCrx(extensionId, ses)
   // Pick the proof whose key hashes to the requested id (a CWS CRX3 also
   // carries Google's enrollment key). No match means the store served a
   // different extension than we asked for — refuse it.
@@ -2120,7 +2185,7 @@ async function downloadToStaging(extensionId: string, ses: Session): Promise<Sta
   }
   const dir = join(app.getPath('temp'), `vimperium-extension-${extensionId}-${Date.now()}`)
   unzipTo(parseCrx(crx), dir)
-  return { dir, publicKey }
+  return { dir, publicKey, store: source }
 }
 
 function removeStaging(staged: StagedCrx): void {
@@ -2207,6 +2272,7 @@ export async function installExtensionById(
     const manifest = readManifest(staged.dir)
     manifest.key = staged.publicKey.toString('base64')
     writeFileSync(join(staged.dir, 'manifest.json'), JSON.stringify(manifest, null, 2))
+    setStoreInfo(extensionId, { store: staged.store })
     return await adoptUnpackedExtension(extensionId, staged.dir)
   } finally {
     removeStaging(staged)
@@ -2228,6 +2294,7 @@ export async function backfillOriginalManifests(): Promise<void> {
       staged = await downloadToStaging(id, getAllSessions()[0] ?? session.defaultSession)
       const fetched = readManifest(staged.dir)
       writeFileSync(join(entry.path, ORIGINAL_MANIFEST_FILE), JSON.stringify(fetched, null, 2))
+      setStoreInfo(id, { store: staged.store })
       const current = store.get('extensions')[id]
       if (current) {
         const fresh = derivePersistedEntry(
@@ -2324,6 +2391,8 @@ export async function uninstallExtension(extensionId: string): Promise<void> {
   const entry = all[extensionId]
   delete all[extensionId]
   store.set('extensions', all)
+  const { [extensionId]: _dropped, ...info } = store.get('storeInfo') ?? {}
+  store.set('storeInfo', info)
   recordDecision(extensionId, { removed: true })
   if (entry) {
     try {

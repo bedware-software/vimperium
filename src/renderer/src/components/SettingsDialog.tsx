@@ -9,6 +9,8 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { DarkPagesSettings } from './DarkPagesSettings'
 import { ExtensionPermissionList } from './ExtensionPermissionList'
 import { requestExtensionInstall } from '../lib/extension-install'
+import { updateExtension } from '../lib/extension-update'
+import { isNewerVersion, storeListingUrl, STORE_NAMES } from '../lib/extension-version'
 import { LIGHT_VARIANTS, DARK_VARIANTS, normalizeLightVariant, normalizeDarkVariant, normalizeDensity, DEFAULT_DENSITY, type ThemeChoice, type Density } from '../lib/theme'
 import { VIM_INDICATORS, DEFAULT_VIM_INDICATOR, normalizeVimIndicator, type VimIndicator } from '../lib/vim-indicator'
 import { VimModeBadge } from './VimModeBadge'
@@ -503,6 +505,22 @@ interface ExtensionInfo {
   actionDefaultTitle?: string
   iconUrl?: string | null
   installedAt: number
+  store?: 'chrome' | 'edge'
+  storeVersion?: string
+  updateCheckedAt?: number
+}
+
+/** The store's version when it is newer than the installed one. */
+function availableUpdate(ext: ExtensionInfo): string | null {
+  return ext.storeVersion && isNewerVersion(ext.storeVersion, ext.version) ? ext.storeVersion : null
+}
+
+function agoLabel(at: number): string {
+  const min = Math.round((Date.now() - at) / 60_000)
+  if (min < 1) return 'just now'
+  if (min < 60) return `${min} min ago`
+  const h = Math.round(min / 60)
+  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`
 }
 
 /** One manifest `commands` entry and its current binding ('' = none). */
@@ -1022,6 +1040,38 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       setExtInstalling(false)
     }
   }, [extInput])
+
+  const [extUpdating, setExtUpdating] = useState<Set<string>>(new Set())
+  const [extUpdateErrors, setExtUpdateErrors] = useState<Record<string, string>>({})
+  const [extChecking, setExtChecking] = useState(false)
+
+  const handleCheckExtensionUpdates = useCallback(async () => {
+    setExtChecking(true)
+    try {
+      const list = await window.electronAPI.checkExtensionUpdates?.()
+      if (Array.isArray(list)) setExtensions(list as ExtensionInfo[])
+    } finally {
+      setExtChecking(false)
+    }
+  }, [])
+
+  const handleUpdateExtension = useCallback(async (ext: ExtensionInfo) => {
+    setExtUpdating((prev) => new Set(prev).add(ext.id))
+    setExtUpdateErrors(({ [ext.id]: _gone, ...rest }) => rest)
+    try {
+      await updateExtension(ext)
+    } catch (err) {
+      setExtUpdateErrors((prev) => ({ ...prev, [ext.id]: err instanceof Error ? err.message : String(err) }))
+    } finally {
+      setExtUpdating((prev) => { const next = new Set(prev); next.delete(ext.id); return next })
+    }
+  }, [])
+
+  // One after another: an update that needs a new permission opens its
+  // prompt, and two prompts can't be up at once.
+  const handleUpdateAllExtensions = useCallback(async () => {
+    for (const ext of extensions.filter((e) => availableUpdate(e))) await handleUpdateExtension(ext)
+  }, [extensions, handleUpdateExtension])
 
   const handleToggleExtension = useCallback(async (id: string, next: boolean) => {
     const api = (window as any).electronAPI
@@ -3360,6 +3410,43 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                 </div>
               )}
 
+              {extensions.length > 0 && (() => {
+                const updates = extensions.filter((e) => availableUpdate(e))
+                const checkedAt = Math.max(0, ...extensions.map((e) => e.updateCheckedAt ?? 0))
+                return (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs text-muted-foreground mr-auto">
+                      {extChecking
+                        ? 'Checking the stores for updates…'
+                        : updates.length > 0
+                          ? `${updates.length} update${updates.length === 1 ? '' : 's'} available`
+                          : checkedAt
+                            ? 'All up to date'
+                            : 'Updates are checked hourly'}
+                      {!extChecking && checkedAt > 0 && ` · checked ${agoLabel(checkedAt)}, again hourly`}
+                    </span>
+                    <Button variant="secondary"
+                      data-vim-item="ext:check-updates"
+                      onClick={() => { void handleCheckExtensionUpdates() }}
+                      disabled={extChecking}
+                    >
+                      {extChecking ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                      Check now
+                    </Button>
+                    {updates.length > 0 && (
+                      <Button variant="primary"
+                        data-vim-item="ext:update-all"
+                        onClick={() => { void handleUpdateAllExtensions() }}
+                        disabled={extUpdating.size > 0}
+                      >
+                        <Download size={12} />
+                        Update all ({updates.length})
+                      </Button>
+                    )}
+                  </div>
+                )
+              })()}
+
               <Panel>
                 {extensions.length === 0 ? (
                   <PanelRow className="justify-center py-8 text-xs text-muted-foreground">
@@ -3382,7 +3469,28 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm text-foreground font-medium truncate">{ext.name}</div>
-                        <div className="text-[11px] text-muted-foreground">v{ext.version}</div>
+                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                          <span>v{ext.version}</span>
+                          {availableUpdate(ext) && (
+                            <Badge>v{availableUpdate(ext)} available</Badge>
+                          )}
+                          {ext.store && (
+                            <>
+                              <span>·</span>
+                              <LinkButton
+                                data-vim-cell="store"
+                                onClick={() => handleOpenStoreUrl(storeListingUrl(ext.id, ext.store!))}
+                                title={`Open its page in ${STORE_NAMES[ext.store]}`}
+                                icon={<ExternalLink size={10} />}
+                              >
+                                {STORE_NAMES[ext.store]}
+                              </LinkButton>
+                            </>
+                          )}
+                        </div>
+                        {extUpdateErrors[ext.id] && (
+                          <div className="text-[11px] text-destructive mt-0.5">Update failed: {extUpdateErrors[ext.id]}</div>
+                        )}
                         {ext.description && (
                           <div className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
                             {ext.description}
@@ -3477,6 +3585,17 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                         })()}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
+                        {availableUpdate(ext) && (
+                          <Button variant="primary"
+                            data-vim-cell="update"
+                            onClick={() => { void handleUpdateExtension(ext) }}
+                            disabled={extUpdating.has(ext.id)}
+                            title={`Update from v${ext.version} to v${availableUpdate(ext)}`}
+                          >
+                            {extUpdating.has(ext.id) ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                            Update
+                          </Button>
+                        )}
                         {ext.hasAction && (
                           <IconButton
                             data-vim-cell="pin"

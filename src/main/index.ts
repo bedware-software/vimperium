@@ -67,7 +67,7 @@ import {
   type BrowserActionState,
 } from './chrome-extensions-bridge'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
-import { backfillOriginalManifests, loadEnabledExtensionsInto, readBgSourceWindow, rehydrateExtensionsOnStartup, getExtensionEntry, onExtensionDeactivated } from './extensions/manager'
+import { backfillOriginalManifests, startExtensionUpdateChecks, loadEnabledExtensionsInto, readBgSourceWindow, rehydrateExtensionsOnStartup, getExtensionEntry, onExtensionDeactivated } from './extensions/manager'
 import { applyDnrRequestHeaders, applyDnrResponseHeaders, type DnrRequest } from './extensions/dnr'
 import { startSwCdpInspector, setSwCdpAuthHandler, CDP_PORT, type SwCdpAuthResponse } from './extensions/sw-cdp-inspector'
 import { startSwRpcServer, getSwRpcServerInfo, type SwRpcRoutes } from './extensions/sw-rpc-server'
@@ -3698,6 +3698,7 @@ app.whenReady().then(async () => {
       log.warn('extensions: original manifest backfill failed', String(err))
     })
   }, 30_000)
+  startExtensionUpdateChecks()
 
   // Wire CDP auth-challenge router BEFORE startSwCdpInspector so any
   // SW that comes up immediately has its Fetch.authRequired events

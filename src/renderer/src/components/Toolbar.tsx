@@ -289,7 +289,7 @@ interface ExtensionInfo {
 /** Regex for the 32-char [a-p] Chrome/Edge extension ID, matched at the
  *  end of a detail path. Shared between store detection and the badge. */
 const STORE_DETAIL_REGEX =
-  /^https?:\/\/(?:chromewebstore\.google\.com|chrome\.google\.com\/webstore|microsoftedge\.microsoft\.com\/addons)\/(?:detail|webstore\/detail)\/[^/]+\/([a-p]{32})/i
+  /^https?:\/\/(?:chromewebstore\.google\.com|chrome\.google\.com\/webstore|microsoftedge\.microsoft\.com\/addons)\/(?:detail|webstore\/detail)\/(?:[^/]+\/)?([a-p]{32})/i
 
 function extractExtensionIdFromStoreUrl(url: string | undefined): string | null {
   if (!url) return null

@@ -7,3 +7,12 @@ export function isNewerVersion(a: string, b: string): boolean {
   }
   return false
 }
+
+/** The listing page; both stores redirect an id-only path to the full one. */
+export function storeListingUrl(id: string, store: 'chrome' | 'edge'): string {
+  return store === 'edge'
+    ? `https://microsoftedge.microsoft.com/addons/detail/${id}`
+    : `https://chromewebstore.google.com/detail/${id}`
+}
+
+export const STORE_NAMES = { chrome: 'Chrome Web Store', edge: 'Edge Add-ons' } as const

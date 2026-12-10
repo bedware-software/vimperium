@@ -72,6 +72,7 @@ import { dispatchActionClicked } from './chrome-extensions-bridge'
 import { privacyController } from './extensions/chrome-settings'
 import {
   listExtensions,
+  checkExtensionUpdates,
   installExtensionById,
   inspectExtension,
   discardExtensionPreview,
@@ -627,11 +628,18 @@ export function registerIpcHandlers(): void {
     }
   })
 
-  ipcMain.handle('extensions:store-version', (e, extensionId: string) => {
+  ipcMain.handle('extensions:store-version', async (e, extensionId: string) => {
     if (typeof extensionId !== 'string' || !/^[a-p]{32}$/.test(extensionId)) return null
     const win = BrowserWindow.fromWebContents(e.sender)
     const partition = win ? partitionForBrowserWindow(win) : null
-    return fetchStoreVersion(extensionId, partition ? session.fromPartition(partition) : session.defaultSession)
+    const known = listExtensions().find((x) => x.id === extensionId)?.store
+    const answer = await fetchStoreVersion(extensionId, partition ? session.fromPartition(partition) : session.defaultSession, known)
+    return answer?.version ?? null
+  })
+
+  ipcMain.handle('extensions:check-updates', async () => {
+    await checkExtensionUpdates()
+    return listExtensions()
   })
 
   ipcMain.handle('extensions:discard-preview', (_e, extensionId: string) => {

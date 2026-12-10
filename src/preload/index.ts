@@ -306,6 +306,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   listExtensions: (): Promise<unknown[]> => ipcRenderer.invoke('extensions:list'),
   extensionStoreVersion: (extensionId: string): Promise<string | null> => ipcRenderer.invoke('extensions:store-version', extensionId),
   installExtension: (idOrUrl: string): Promise<unknown> => ipcRenderer.invoke('extensions:install', idOrUrl),
+  checkExtensionUpdates: (): Promise<unknown[]> => ipcRenderer.invoke('extensions:check-updates'),
   inspectExtension: (idOrUrl: string): Promise<unknown> => ipcRenderer.invoke('extensions:inspect', idOrUrl),
   discardExtensionPreview: (extensionId: string): Promise<void> =>
     ipcRenderer.invoke('extensions:discard-preview', extensionId),

@@ -405,6 +405,7 @@ declare global {
       listExtensions?: () => Promise<unknown[]>
       extensionStoreVersion?: (extensionId: string) => Promise<string | null>
       installExtension?: (idOrUrl: string) => Promise<unknown>
+      checkExtensionUpdates?: () => Promise<unknown[]>
       inspectExtension?: (idOrUrl: string) => Promise<unknown>
       discardExtensionPreview?: (extensionId: string) => Promise<void>
       listExtensionCommands?: () => Promise<unknown[]>

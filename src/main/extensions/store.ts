@@ -20,6 +20,8 @@
 import { net, type Session } from 'electron'
 import { log } from '../log'
 
+export type ExtensionStore = 'chrome' | 'edge'
+
 // Google's update server withholds extensions whose minimum_chrome_version
 // is above `prodversion`, so advertise the Chromium we actually embed.
 const CHROME_VERSION = process.versions.chrome || '125.0.0.0'
@@ -95,14 +97,14 @@ class FetchError extends Error {
  *  if Chrome returns 404 (extension doesn't exist there — typical for
  *  Edge-exclusive listings) we try the Edge Add-ons CDN. Throws on
  *  network errors or non-2xx responses from both endpoints. */
-export async function fetchCrx(extensionId: string, ses: Session): Promise<Buffer> {
+export async function fetchCrx(extensionId: string, ses: Session): Promise<{ crx: Buffer; store: ExtensionStore }> {
   try {
-    return await fetchFrom(buildChromeUrl(extensionId), 'chrome', ses)
+    return { crx: await fetchFrom(buildChromeUrl(extensionId), 'chrome', ses), store: 'chrome' }
   } catch (err) {
     if (err instanceof FetchError && err.status === 404) {
       log.info('crx: chrome 404, trying edge', extensionId)
       try {
-        return await fetchFrom(buildEdgeUrl(extensionId), 'edge', ses)
+        return { crx: await fetchFrom(buildEdgeUrl(extensionId), 'edge', ses), store: 'edge' }
       } catch (edgeErr) {
         if (edgeErr instanceof FetchError) {
           throw new Error(
@@ -152,13 +154,20 @@ function fetchFrom(url: string, source: 'chrome' | 'edge', ses: Session): Promis
 }
 
 /** The version the store offers now, from its update check (a few hundred
- *  bytes, no CRX): Chrome's, else Edge's. Null when neither answers. */
-export async function fetchStoreVersion(extensionId: string, ses: Session): Promise<string | null> {
-  for (const [url, source] of [[buildChromeUrl(extensionId, 'updatecheck'), 'chrome'], [buildEdgeUrl(extensionId, 'updatecheck'), 'edge']] as const) {
+ *  bytes, no CRX), and which store answered: `prefer` first (the one it
+ *  was installed from), then the other. Null when neither knows it. */
+export async function fetchStoreVersion(
+  extensionId: string,
+  ses: Session,
+  prefer: ExtensionStore = 'chrome',
+): Promise<{ version: string; store: ExtensionStore } | null> {
+  const order: ExtensionStore[] = prefer === 'edge' ? ['edge', 'chrome'] : ['chrome', 'edge']
+  for (const source of order) {
+    const url = source === 'chrome' ? buildChromeUrl(extensionId, 'updatecheck') : buildEdgeUrl(extensionId, 'updatecheck')
     try {
       const xml = (await fetchFrom(url, source, ses)).toString('utf8')
       const version = /<updatecheck\b[^>]*\bversion="([^"]+)"/.exec(xml)?.[1]
-      if (version) return version
+      if (version) return { version, store: source }
     } catch (err) {
       log.info('store-version: no answer', { extensionId, source, err: String(err) })
     }
