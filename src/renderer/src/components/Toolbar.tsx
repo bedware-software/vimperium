@@ -1,4 +1,4 @@
-import { Button, IconButton, Count } from '@bedware/ui'
+import { Button, IconButton, Count, UrlLine } from '@bedware/ui'
 import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
 import { useAppStore, saveStateNow, findWorkspaceCandidates, buildBookmarkHTML } from '../store/app-store'
 import { log } from '../lib/log'
@@ -41,6 +41,10 @@ import { vimKeyCaps } from './KeyHints'
 // Trigger-side icon registry. Only the icons used on dropdown trigger
 // buttons appear here — row icons are resolved inside the popup window
 // (see ICONS in DropdownMenuContent.tsx).
+// UrlLine spreads its props onto its div, ref too (React 19), but its type
+// doesn't say so.
+const UrlLineWithRef = UrlLine as (props: React.ComponentProps<typeof UrlLine> & { ref?: React.Ref<HTMLDivElement> }) => React.JSX.Element
+
 const TRIGGER_ICONS: Partial<Record<IconName, typeof User>> = {
   User, Layout, Menu,
 }
@@ -1893,12 +1897,13 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
         <StoreInstallBadge activeTabUrl={activeTab?.url} onManageExtensions={onManageExtensions} />
 
         {/* URL bar with security indicator + tab title */}
-        <div
+        <UrlLineWithRef
           ref={urlBarRef}
           // The address editor lines up with it (UrlEditor.tsx).
           data-url-bar=""
-          // Not a .field: no frame or fill, a line under it (.url-line).
-          className="url-line relative flex-[5] min-w-0 flex items-center h-8"
+          mode={vimMode === 'insert' ? 'insert' : 'command'}
+          // Its children keep their own spacing.
+          className="flex-[5] h-8 gap-0 px-0"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
           {urlHint}
@@ -1924,9 +1929,8 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
                 label="Site information"
                 title={certPopupOpen ? '' : certInfo || 'Site information'}
                 pressed={certPopupOpen ? true : undefined}
-                // url-lock: framed in the light theme (globals.css). ml-2 mirrors
-                // the mode label's mr-2: the yellow INSERT bar has an inset at both ends.
-                className="url-lock relative ml-2 shrink-0"
+                // ml-2 mirrors the mode label's mr-2: the yellow INSERT bar has an inset at both ends.
+                className="relative ml-2 shrink-0"
                 onClick={() => setCertPopupOpen((v) => !v)}
               >
                 {securityHint}
@@ -1944,7 +1948,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
           {/* Vim's mode at the bar's end, as in every text field. */}
           {vimMode && <VimModeBadge mode={vimMode} pending={vimPending} size="field" />}
           <ModeEdge mode={vimMode ?? null} addressBar shape="line" />
-        </div>
+        </UrlLineWithRef>
 
         {/* Mirrors the divider after the workspace switch; the gaps around it
             are where the window is dragged by on this side. */}

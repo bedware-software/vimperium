@@ -1,4 +1,4 @@
-import { Badge, Button, ChoiceCards, Hint, HintBar, HotkeyButton, LinkButton, OverrideNote, ListRow, Nav, NavItem, Panel, PanelRow, Segmented, Switch, Textarea, InputField as TextField, IconButton, Slider, PageHeader, SectionTitle } from '@bedware/ui'
+import { Badge, Button, ChoiceCards, Chips, Hint, HintBar, HotkeyButton, LinkButton, OverrideNote, ListRow, Nav, NavItem, Panel, PanelRow, Segmented, Switch, Textarea, InputField as TextField, IconButton, Slider, PageHeader, SectionTitle } from '@bedware/ui'
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { flushSync } from 'react-dom'
 import { X, RotateCcw, Sun, Moon, Monitor, AlertTriangle, Trash2, Download, Bell, CheckCircle2, Loader2, Puzzle, ExternalLink, Plus, Globe, Pin, PinOff, SlidersHorizontal, Palette, Keyboard, Info, Compass, ShieldCheck, Cloud, FolderOpen, RefreshCw, Wifi, Building2, SquareTerminal, KeyRound, Search, FileUp, FileDown, Pencil, Copy, Check, Eye, EyeOff, ChevronDown, ChevronRight, UserRound, FingerprintPattern } from 'lucide-react'
@@ -2280,8 +2280,9 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       )}
                       <OverrideNote
                         by="Vimperium"
-                        label={<><span aria-hidden="true">💪</span>Vimperium superpowers</>}
-                        className="vimp-superpowers mt-3"
+                        label="Vimperium superpowers"
+                        tone="success"
+                        className="mt-3"
                         icon={bitwarden.iconUrl ? <img src={bitwarden.iconUrl} alt="" /> : <Puzzle />}
                         title="Vimperium adds this to Bitwarden's passkey sign-in."
                       >
@@ -3148,39 +3149,35 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                   {SEARCH_FIELD_KINDS.map(({ kind, label }) => (
                     <div key={kind} className="flex items-center gap-3">
                       <span className="w-44 shrink-0 text-xs text-muted-foreground">{label}</span>
-                      <div className="flex h-8 items-center rounded-md bg-secondary p-0.5" role="group" aria-label={`Search ${label.toLowerCase()} by`}>
-                        {SEARCH_FIELD_OPTIONS[kind].map((option) => {
-                          const on = searchFields[kind].includes(option.id)
-                          // The last one stays: a kind searched by nothing finds nothing.
-                          const last = on && searchFields[kind].length === 1
-                          return (
-                            <button
-                              key={option.id}
-                              type="button"
-                              role="checkbox"
-                              aria-checked={on}
-                              aria-disabled={last}
-                              data-vim-item={`search:fields:${kind}:${option.id}`}
-                              title={last ? `${option.hint} — at least one stays on` : option.hint}
-                              onClick={() => {
-                                if (last) return
-                                setSearchFields((prev) => normalizeSearchFields({
-                                  ...prev,
-                                  [kind]: on ? prev[kind].filter((id) => id !== option.id) : [...prev[kind], option.id],
-                                }))
-                              }}
-                              className={cn(
-                                'flex h-7 items-center rounded px-2.5 text-xs font-medium transition-colors',
-                                on ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-                              )}
-                            >
-                              {/* Its place among the ones picked: the order the search goes by. */}
-                              {on && <span className="mr-1.5 tabular-nums text-muted-foreground">{searchFields[kind].indexOf(option.id) + 1}</span>}
-                              {option.label}
-                            </button>
-                          )
+                      <Chips
+                        label={`Search ${label.toLowerCase()} by`}
+                        tabbable={false}
+                        keepTitle="At least one stays on: a kind searched by nothing finds nothing"
+                        value={searchFields[kind]}
+                        // Chips answers in the options' order; the search goes by the order
+                        // they were picked in, so a new one goes last.
+                        onChange={(next) => setSearchFields((prev) => normalizeSearchFields({
+                          ...prev,
+                          [kind]: next.length > prev[kind].length
+                            ? [...prev[kind], ...next.filter((id) => !prev[kind].includes(id))]
+                            : prev[kind].filter((id) => next.includes(id)),
+                        }))}
+                        options={SEARCH_FIELD_OPTIONS[kind].map((option) => {
+                          const place = searchFields[kind].indexOf(option.id)
+                          return {
+                            value: option.id,
+                            title: option.hint,
+                            attrs: { 'data-vim-item': `search:fields:${kind}:${option.id}` },
+                            label: (
+                              <>
+                                {/* Its place among the ones picked: the order the search goes by. */}
+                                {place >= 0 && <span className="tabular-nums">{place + 1}</span>}
+                                {option.label}
+                              </>
+                            ),
+                          }
                         })}
-                      </div>
+                      />
                     </div>
                   ))}
                 </div>
@@ -3754,7 +3751,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                     preview: (
                       <span className="flex flex-col gap-3 pt-1">
                         {(['command', 'insert'] as const).map((mode) => (
-                          <span key={mode} className="field relative flex items-center justify-end h-6 rounded-md pr-1">
+                          <span key={mode} className="bw-field bw-field--box relative flex items-center justify-end h-6 pr-1">
                             <VimModeBadge mode={mode} />
                             <ModeEdge mode={mode} edge={v.id} />
                           </span>

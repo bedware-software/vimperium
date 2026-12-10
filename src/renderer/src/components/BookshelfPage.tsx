@@ -1063,7 +1063,7 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
             onChange={setEditValue}
             onCommit={() => commitRename(r.id)}
             onCancel={() => { setEditingId(null); setEditValue('') }}
-            className="flex-1 min-w-0 field rounded-md px-2 py-1 text-sm text-foreground outline-none"
+            className="bw-field bw-field--sm flex-1 min-w-0 px-2 text-sm"
           />
         </div>
       )
