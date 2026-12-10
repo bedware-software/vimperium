@@ -18,7 +18,7 @@ import { COMFORT_LETTERS, ComfortSliders, DarkPagesModeSwitch, MODES } from './D
 import { darkPagesActions, pageLook, useDarkPages } from '../lib/dark-pages'
 import { isInternalUrl } from '../lib/internal-pages'
 import { COMFORT_KEYS, DARK_PAGES_LIMITS, darkPagesApplies, darkPagesGloballyOn } from '../../../shared/dark-pages'
-import { Button, GroupTitle, Hint, HintBar, IconButton, Kbd, Segmented } from '@bedware/ui'
+import { Button, Dot, GroupTitle, Hint, HintBar, IconButton, Kbd, Segmented } from '@bedware/ui'
 
 const WIDTH = 460
 const HEIGHT = 326
@@ -102,10 +102,9 @@ export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSe
         title={title}
         label="Dark pages"
         // Only while its popover is open: the bare button's pressed underline
-        // read as a stray strip, and the corner square already says dark or not.
+        // read as a stray strip, and the corner dot already says dark or not.
         pressed={placement !== null}
-        data-on={look.dark ? '' : undefined}
-        className="dark-pages-btn mr-1"
+        className="mr-1"
       >
         {hint}
         <Moon
@@ -114,7 +113,7 @@ export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSe
           fill={look.dark ? 'currentColor' : 'none'}
           className="transition-all duration-200"
         />
-        <span className="dark-pages-state" />
+        <Dot size="md" tone={look.dark ? 'success' : 'error'} className="absolute right-[3px] bottom-[3px]" />
       </IconButton>
       {placement && (
         <DarkPagesPopover

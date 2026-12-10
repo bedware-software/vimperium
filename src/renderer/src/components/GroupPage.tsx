@@ -39,7 +39,7 @@ import { keyTokenFromEvent } from '../lib/vim-keymap'
 import { usePageKeys, type VimMode } from '../lib/vim-mode'
 import type { VimKeymap } from '../lib/vim-keymap'
 import { cn } from '../lib/utils'
-import { Kbd } from '@bedware/ui'
+import { Kbd, Segmented } from '@bedware/ui'
 
 interface Props {
   group: TabGroup
@@ -258,33 +258,29 @@ export function GroupPage({ group, vimMode, vimPending, hintsOn }: Props) {
         {/* The sites most of its tabs are on, as Search Everything's kinds:
             one picked keeps that site's tabs, picked again shows them all. */}
         {sites.length > 0 && (
-          <div className="flex h-8 min-w-0 items-center rounded-md bg-secondary p-0.5" role="group" aria-label="Sites">
-            {sites.map((entry, i) => {
-              const active = site === entry.site
-              return (
-                <button
-                  key={entry.site}
-                  type="button"
-                  aria-pressed={active}
-                  tabIndex={-1}
-                  onClick={() => toggleSite(entry.site)}
-                  title={`${entry.site}: ${entry.count} ${entry.count === 1 ? 'tab' : 'tabs'} (${i + 1} in COMMAND)`}
-                  className={cn(
-                    'flex h-7 min-w-0 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors',
-                    active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {entry.favicon
-                    ? <TabFavicon favicon={entry.favicon} className="h-[13px] w-[13px] shrink-0 rounded-sm" />
-                    : <Globe size={13} className="shrink-0" />}
+          <Segmented
+            size="sm"
+            label="Sites"
+            tabbable={false}
+            className="min-w-0"
+            value={site ?? ''}
+            onChange={toggleSite}
+            options={sites.map((entry, i) => ({
+              value: entry.site,
+              title: `${entry.site}: ${entry.count} ${entry.count === 1 ? 'tab' : 'tabs'} (${i + 1} in COMMAND)`,
+              icon: entry.favicon
+                ? <TabFavicon favicon={entry.favicon} className="h-[13px] w-[13px] shrink-0" />
+                : <Globe size={13} className="shrink-0" />,
+              label: (
+                <>
                   <span className="min-w-0 truncate">{entry.site}</span>
                   <span className="tabular-nums opacity-50">{entry.count}</span>
                   {/* Its key, while the keys are COMMAND's. */}
                   {vimMode === 'command' && <Kbd className="font-mono text-[10px]">{i + 1}</Kbd>}
-                </button>
-              )
-            })}
-          </div>
+                </>
+              ),
+            }))}
+          />
         )}
         <ColumnsSwitch columns={columns} onChange={setColumns} keyFree={columnsKeyFree} vimMode={vimMode} className="ml-auto" />
       </ListPageHeader>

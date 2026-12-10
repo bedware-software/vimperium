@@ -770,18 +770,6 @@ html[data-page-fullscreen] body {
   color: var(--bw-plate);
 }
 
-/* Dark pages' moon (DarkPagesButton): its corner square, green while the page
- * is dark, red while it isn't — readable on the yellow INSERT bar too. */
-.dark-pages-state {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 5px;
-  height: 5px;
-  background: var(--bw-error);
-}
-.dark-pages-btn[data-on] .dark-pages-state { background: var(--bw-success); }
-
 /* Still while its window isn't the one in use (lib/vim-edge.ts), and
  * wherever the root says data-reduce-motion — Settings → Appearance →
  * Motion (lib/motion.ts): Never, or Follow system while the OS asks for
