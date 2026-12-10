@@ -1,0 +1,268 @@
+// The page side of Dark pages' fixes (rules and thresholds in
+// src/shared/dark-pages-fixes.ts): marks what Chromium's Auto Dark Mode left
+// light. Top frame only; open shadow roots are not reached — the injected
+// stylesheet couldn't style them anyway.
+
+import { ipcRenderer } from 'electron'
+import {
+  BACKDROP_MIN_HEIGHT,
+  BACKDROP_MIN_WIDTH,
+  DARK_BACKDROP_ATTR,
+  DARK_CUTOUT_ATTR,
+  DARK_CUTOUT_COLOR_ATTR,
+  isLightBackdrop,
+  type SampleRequest,
+} from '../shared/dark-pages-fixes'
+
+type Rgba = [number, number, number, number]
+type BackdropKind = 'dim' | 'invert'
+interface Behind { c: Rgba; small: boolean }
+
+const SCAN_DELAY_MS = 900
+const SCAN_MIN_GAP_MS = 1500
+/** A backdrop found dark this many times is left alone: a canvas a page
+ *  paints late gets a few looks, not one per mutation forever. */
+const BACKDROP_TRIES = 4
+const MAX_CUTOUT_WIDTH = 6
+/** Up to this size (CSS px) an element is badge-like: its ring may match any
+ *  colour behind it, not only the nearest. */
+const SMALL = 64
+/** Things that paint over what's behind them, whatever their background. */
+const OPAQUE_TAGS = new Set(['IMG', 'CANVAS', 'VIDEO', 'IFRAME', 'OBJECT', 'EMBED', 'INPUT', 'TEXTAREA', 'SELECT'])
+
+function parseColor(value: string): Rgba | null {
+  const m = /^rgba?\(([^)]+)\)$/.exec(value.trim())
+  if (!m) return null
+  const parts = m[1].split(/[\s,/]+/).filter(Boolean).map(Number)
+  if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null
+  return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1]
+}
+
+function isSmall(el: Element): boolean {
+  const r = el.getBoundingClientRect()
+  return r.width <= SMALL && r.height <= SMALL
+}
+
+function sameColor(a: Rgba, b: Rgba): boolean {
+  return Math.abs(a[0] - b[0]) <= 6 && Math.abs(a[1] - b[1]) <= 6 && Math.abs(a[2] - b[2]) <= 6
+}
+
+export interface DarkPagesFixes {
+  setActive(on: boolean): void
+}
+
+export function createDarkPagesFixes(): DarkPagesFixes {
+  let active = false
+  let observer: MutationObserver | null = null
+
+  // ── Cutout borders ──
+  const checked = new WeakSet<Element>()
+  let queue: Element[] = []
+  let idle: number | null = null
+  let behindCache = new WeakMap<Element, Behind[]>()
+
+  /** The opaque backgrounds an element is drawn on, nearest first, up to
+   *  the page's; cut short at an image or a see-through colour we can't
+   *  place. `small`: the box is badge-sized (an avatar under a badge). */
+  function colorsBehind(el: Element | null): Behind[] {
+    if (!el) return [{ c: [255, 255, 255, 1], small: false }]
+    const cached = behindCache.get(el)
+    if (cached) return cached
+    const cs = getComputedStyle(el)
+    const c = parseColor(cs.backgroundColor)
+    let found: Behind[]
+    if (cs.backgroundImage !== 'none' || (c && c[3] > 0.05 && c[3] < 0.95)) found = []
+    else if (c && c[3] >= 0.95) found = [{ c, small: isSmall(el) }, ...colorsBehind(el.parentElement)]
+    else found = colorsBehind(el.parentElement)
+    behindCache.set(el, found)
+    return found
+  }
+
+  function checkCutout(el: Element): void {
+    if (checked.has(el) || !el.isConnected) return
+    checked.add(el)
+    const width = cutoutWidth(el)
+    if (width) {
+      el.setAttribute(DARK_CUTOUT_ATTR, `${width}px`)
+      el.setAttribute(DARK_CUTOUT_COLOR_ATTR, getComputedStyle(el).borderTopColor)
+    } else if (el.hasAttribute(DARK_CUTOUT_ATTR)) {
+      el.removeAttribute(DARK_CUTOUT_ATTR)
+      el.removeAttribute(DARK_CUTOUT_COLOR_ATTR)
+    }
+  }
+
+  /** The width of a border in the colour of what's behind the element, 0 if
+   *  it hasn't one. */
+  function cutoutWidth(el: Element): number {
+    const cs = getComputedStyle(el)
+    const width = parseFloat(cs.borderTopWidth)
+    if (!(width > 0) || width > MAX_CUTOUT_WIDTH || cs.borderTopStyle !== 'solid') return 0
+    const color = cs.borderTopColor
+    for (const side of ['Right', 'Bottom', 'Left'] as const) {
+      if (parseFloat(cs[`border${side}Width`]) !== width || cs[`border${side}Style`] !== 'solid' || cs[`border${side}Color`] !== color) return 0
+    }
+    const c = parseColor(color)
+    if (!c || c[3] < 0.95) return 0
+    // A badge's ring is the card's colour, not the avatar's it sits on: past
+    // the nearest background only when that and the element are badge-sized.
+    for (const [i, b] of colorsBehind(el.parentElement).entries()) {
+      if (sameColor(c, b.c)) return width
+      if (!b.small || (i === 0 && !isSmall(el))) return 0
+    }
+    return 0
+  }
+
+  function enqueue(node: Node, deep = true): void {
+    if (!(node instanceof Element)) return
+    queue.push(node)
+    if (deep) for (const el of node.querySelectorAll('*')) queue.push(el)
+    if (idle === null) idle = requestIdleCallback(drain, { timeout: 2000 })
+  }
+
+  function drain(deadline: IdleDeadline): void {
+    idle = null
+    if (!active) return
+    let i = 0
+    while (i < queue.length && (deadline.timeRemaining() > 2 || deadline.didTimeout && i < 300)) checkCutout(queue[i++])
+    queue = queue.slice(i)
+    if (queue.length) idle = requestIdleCallback(drain, { timeout: 2000 })
+    else behindCache = new WeakMap()
+  }
+
+  // ── Light backdrops ──
+  const backdrops = new WeakMap<Element, BackdropKind | number>()
+  let scanTimer: ReturnType<typeof setTimeout> | null = null
+  let lastScan = 0
+  let scanning = false
+
+  function kindOf(el: Element): BackdropKind | null {
+    if (el instanceof HTMLCanvasElement) return 'invert'
+    if (el instanceof SVGSVGElement && !el.ownerSVGElement) return 'invert'
+    if (el instanceof SVGElement) return null
+    return getComputedStyle(el).backgroundImage.includes('url(') ? 'dim' : null
+  }
+
+  function seeThrough(el: Element, styles: Map<Element, boolean>): boolean {
+    let v = styles.get(el)
+    if (v === undefined) {
+      if (OPAQUE_TAGS.has(el.tagName) || el instanceof SVGElement) v = false
+      else {
+        const cs = getComputedStyle(el)
+        const c = parseColor(cs.backgroundColor)
+        v = cs.backgroundImage === 'none' && (!c || c[3] < 0.1)
+      }
+      styles.set(el, v)
+    }
+    return v
+  }
+
+  function scheduleScan(delay = SCAN_DELAY_MS): void {
+    if (!active || scanTimer) return
+    const wait = Math.max(delay, lastScan + SCAN_MIN_GAP_MS - Date.now())
+    scanTimer = setTimeout(() => { scanTimer = null; void scanBackdrops() }, wait)
+  }
+
+  async function scanBackdrops(): Promise<void> {
+    if (!active || scanning || document.hidden) return
+    scanning = true
+    lastScan = Date.now()
+    try {
+      const W = innerWidth
+      const H = innerHeight
+      const candidates = new Map<Element, BackdropKind>()
+      for (let gx = 1; gx <= 8; gx++) {
+        for (let gy = 1; gy <= 6; gy++) {
+          for (const el of document.elementsFromPoint((W * gx) / 9, (H * gy) / 7)) {
+            if (candidates.has(el)) continue
+            const seen = backdrops.get(el)
+            if (typeof seen === 'string' || (typeof seen === 'number' && seen >= BACKDROP_TRIES)) continue
+            const r = el.getBoundingClientRect()
+            if (r.width < BACKDROP_MIN_WIDTH || r.height < BACKDROP_MIN_HEIGHT) continue
+            const kind = kindOf(el)
+            if (kind) candidates.set(el, kind)
+          }
+        }
+      }
+      if (candidates.size === 0) return
+      const styles = new Map<Element, boolean>()
+      const points: number[] = []
+      const slices: Array<{ el: Element; kind: BackdropKind; from: number; to: number }> = []
+      for (const [el, kind] of candidates) {
+        const r = el.getBoundingClientRect()
+        const left = Math.max(0, r.left) + 4
+        const top = Math.max(0, r.top) + 4
+        const right = Math.min(W, r.right) - 4
+        const bottom = Math.min(H, r.bottom) - 4
+        const from = points.length / 2
+        for (let i = 0; i < 6; i++) {
+          for (let j = 0; j < 4; j++) {
+            const x = left + ((right - left) * (i + 0.5)) / 6
+            const y = top + ((bottom - top) * (j + 0.5)) / 4
+            const stack = document.elementsFromPoint(x, y)
+            const at = stack.indexOf(el)
+            if (at < 0) continue
+            // An svg's own shapes are its paint, not something over it.
+            if (stack.slice(0, at).every((e) => e.contains(el) || (kind === 'invert' && el.contains(e)) || seeThrough(e, styles))) points.push(x, y)
+          }
+        }
+        slices.push({ el, kind, from, to: points.length / 2 })
+      }
+      if (points.length === 0) return
+      const req: SampleRequest = { width: W, points }
+      const samples: unknown = await ipcRenderer.invoke('dark-pages:sample', req)
+      if (!active || !Array.isArray(samples)) return
+      for (const s of slices) {
+        if (isLightBackdrop(samples.slice(s.from, s.to) as number[], s.kind === 'dim')) {
+          backdrops.set(s.el, s.kind)
+          s.el.setAttribute(DARK_BACKDROP_ATTR, s.kind)
+        } else {
+          const tries = backdrops.get(s.el)
+          backdrops.set(s.el, (typeof tries === 'number' ? tries : 0) + 1)
+        }
+      }
+    } catch {
+      // A document going away mid-scan.
+    } finally {
+      scanning = false
+    }
+  }
+
+  function onMutations(records: MutationRecord[]): void {
+    for (const r of records) {
+      if (r.type === 'attributes') {
+        checked.delete(r.target as Element)
+        enqueue(r.target, false)
+      } else {
+        for (const n of r.addedNodes) enqueue(n)
+      }
+    }
+    scheduleScan()
+  }
+
+  const onWake = (): void => scheduleScan(300)
+
+  return {
+    setActive(on: boolean): void {
+      if (on === active) return
+      active = on
+      if (on) {
+        observer = new MutationObserver(onMutations)
+        observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
+        if (document.documentElement) enqueue(document.documentElement)
+        addEventListener('resize', onWake)
+        addEventListener('load', onWake)
+        document.addEventListener('visibilitychange', onWake)
+        scheduleScan()
+      } else {
+        observer?.disconnect()
+        observer = null
+        queue = []
+        if (scanTimer) clearTimeout(scanTimer)
+        scanTimer = null
+        removeEventListener('resize', onWake)
+        removeEventListener('load', onWake)
+        document.removeEventListener('visibilitychange', onWake)
+      }
+    },
+  }
+}
