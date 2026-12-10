@@ -22,7 +22,7 @@
 // workers and pages by the extension-shim preload; its calls land in
 // handleCall via api-ipc's 'sidepanel' channel.
 
-import { BrowserWindow, Menu, WebContentsView, ipcMain, session } from 'electron'
+import { BrowserWindow, Menu, WebContentsView, ipcMain, session, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { log } from '../log'
 import { registerExtensionApiHandler } from './api-ipc'
@@ -91,11 +91,15 @@ function stateFor(partition: string, extensionId: string): ExtensionPanelState {
   return st
 }
 
-/** webContents ids of open panels. Electron reports them as sender.tab
- *  on runtime messages; Chrome sends side panels tab-less and extensions
- *  rely on it, so the SW shim strips tab for these ids. */
+/** Browser-owned non-panel pages that Chrome also sends tab-less, such as
+ *  the identity.launchWebAuthFlow window. */
+const otherNonTabIds = new Set<number>()
+
+/** webContents ids of open panels and other non-tab pages. Electron reports
+ *  them as sender.tab on runtime messages; Chrome sends them tab-less and
+ *  extensions rely on it, so the SW shim strips tab for these ids. */
 function panelWebContentsIds(): number[] {
-  const ids: number[] = []
+  const ids: number[] = [...otherNonTabIds]
   for (const e of entries) {
     if (!e.view.webContents.isDestroyed()) ids.push(e.view.webContents.id)
   }
@@ -104,6 +108,18 @@ function panelWebContentsIds(): number[] {
 
 function broadcastPanelIds(): void {
   sendToExtensionWorkers(null, null, 'non-tab-views', { ids: panelWebContentsIds() })
+}
+
+/** Workers see this page's messages without sender.tab until it's destroyed.
+ *  Call before it loads. */
+export function markNonTabView(wc: WebContents): void {
+  const id = wc.id
+  otherNonTabIds.add(id)
+  broadcastPanelIds()
+  wc.once('destroyed', () => {
+    otherNonTabIds.delete(id)
+    broadcastPanelIds()
+  })
 }
 
 function numberOrNull(v: unknown): number | null {
