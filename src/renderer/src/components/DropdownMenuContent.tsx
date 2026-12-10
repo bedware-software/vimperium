@@ -581,7 +581,8 @@ export function DropdownMenuContent({
           {(items.length > 0 || spec.newAction) && <MenuSeparator />}
           {actions.map((action, idx) => (
             <div key={action.id}>
-              {action.divider === 'before' && idx > 0 && <MenuSeparator />}
+              {(action.divider === 'before' || action.section) && idx > 0 && <MenuSeparator />}
+              {action.section && <MenuHeader className="truncate">{action.section}</MenuHeader>}
               <ActionRow
                 action={action}
                 focused={keyFocus?.zone === 'actions' && keyFocus.index === idx}

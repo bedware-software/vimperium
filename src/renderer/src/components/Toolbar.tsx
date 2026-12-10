@@ -378,8 +378,9 @@ function StoreInstallBadge({ activeTabUrl, onManageExtensions }: {
 
   let label: string
   let title: string
-  let variant: 'primary' | 'secondary' | 'danger' = 'primary'
+  let variant: 'primary' | 'danger' = 'primary'
   let icon = <Puzzle size={13} />
+  let installedState = false
   if (state === 'installing') {
     label = 'Installing…'
     title = 'Installing this extension'
@@ -393,8 +394,8 @@ function StoreInstallBadge({ activeTabUrl, onManageExtensions }: {
   } else if (current || state === 'ok') {
     label = 'Installed'
     title = current ? `Installed v${current.version} — click for its settings, right-click to reinstall` : 'Installed'
-    variant = 'secondary'
     icon = <Check size={13} />
+    installedState = true
   } else {
     label = 'Install this extension'
     title = 'Download and install this extension into Vimperium'
@@ -413,7 +414,19 @@ function StoreInstallBadge({ activeTabUrl, onManageExtensions }: {
       onContextMenu={(e) => { void openMenu(e) }}
       disabled={state === 'installing'}
       title={title}
-      style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      // @bedware/ui's Button has no success variant: the primary plate, green.
+      style={{
+        WebkitAppRegion: 'no-drag',
+        ...(installedState ? {
+          '--bw-plate': 'var(--bw-success)',
+          '--bw-plate-pressed': 'var(--bw-success-edge)',
+          '--bw-plate-edge': 'var(--bw-success-edge)',
+          '--bw-plate-outline': 'transparent',
+          // The red plate's text flips as the greens do: black on the dark
+          // theme's light green, white on the light themes' dark one.
+          '--bw-on-plate': 'var(--bw-on-error)',
+        } : {}),
+      } as React.CSSProperties}
     >
       {label}
     </Button>
@@ -1374,19 +1387,19 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
       return cap ? [cap] : undefined
     }
     const actions: DropdownAction[] = [
-      { id: 'reload', label: 'Reload', iconName: 'RotateCw', key: 'r', shortcut: keysOf('reload') },
+      { id: 'reload', label: 'Reload', iconName: 'RotateCw', key: 'r', shortcut: keysOf('reload'), section: 'Reload this tab' },
       { id: 'hard-reload', label: 'Hard reload', iconName: 'RefreshCcwDot', key: 'f', shortcut: keysOf('hard-reload') },
       { id: 'empty-cache-reload', label: 'Empty cache and hard reload', iconName: 'Eraser', key: 'e', shortcut: keysOf('empty-cache-reload') },
     ]
     if (webPage) {
       if (running) {
-        actions.push({ id: 'stop', label: `Stop reloading every ${autoReloadLabel(running)}`, iconName: 'X', key: 's', divider: 'before', shortcut: keysOf('auto-reload') })
+        actions.push({ id: 'stop', label: `Stop reloading every ${autoReloadLabel(running)}`, iconName: 'X', key: 's', shortcut: keysOf('auto-reload'), section: 'Auto-reload' })
       } else {
         actions.push(...AUTO_RELOAD_CHOICES.map(([seconds, label, key], i): DropdownAction => ({
-          id: String(seconds), label: `Auto-reload ${label.toLowerCase()}`, iconName: 'Timer', key,
-          ...(i === 0 ? { divider: 'before' as const } : {}),
+          id: String(seconds), label, iconName: 'Timer', key,
+          ...(i === 0 ? { section: 'Auto-reload' } : {}),
         })))
-        actions.push({ id: 'custom', label: 'Auto-reload every…', iconName: 'Pencil', key: 'c' })
+        actions.push({ id: 'custom', label: 'Custom…', iconName: 'Pencil', key: 'c' })
       }
     }
     const result = await openDropdownAsync({
