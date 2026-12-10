@@ -1660,14 +1660,15 @@ const SW_SHIM_TEMPLATE = `${SW_SHIM_MAGIC}
     // so the backend stays consistent with what the extension reads/
     // writes everywhere else. A named port (not runtime.sendMessage)
     // avoids the extension's own onMessage listeners answering first.
-    // sync/managed map to local, matching the library's own aliasing.
+    // sync maps to local, matching the library; managed stays the worker's
+    // own empty read-only area, never local.
     try {
       if (c.runtime && c.runtime.onConnect && typeof c.runtime.onConnect.addListener === 'function') {
         c.runtime.onConnect.addListener(function (port) {
           if (!port || (port.name !== ${JSON.stringify(CS_STORAGE_PORT)} && port.name !== ${JSON.stringify(LEGACY_CS_STORAGE_PORT)})) return;
           port.onMessage.addListener(function (req) {
             if (!req || typeof req.id === 'undefined') return;
-            var area = (req.area === 'sync' || req.area === 'managed') ? 'local' : (req.area || 'local');
+            var area = req.area === 'sync' ? 'local' : (req.area || 'local');
             var method = req.method;
             var args = Array.isArray(req.args) ? req.args : [];
             function send(result, error) {
