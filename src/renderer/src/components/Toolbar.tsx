@@ -41,10 +41,6 @@ import { vimKeyCaps } from './KeyHints'
 // Trigger-side icon registry. Only the icons used on dropdown trigger
 // buttons appear here — row icons are resolved inside the popup window
 // (see ICONS in DropdownMenuContent.tsx).
-// UrlLine spreads its props onto its div, ref too (React 19), but its type
-// doesn't say so.
-const UrlLineWithRef = UrlLine as (props: React.ComponentProps<typeof UrlLine> & { ref?: React.Ref<HTMLDivElement> }) => React.JSX.Element
-
 const TRIGGER_ICONS: Partial<Record<IconName, typeof User>> = {
   User, Layout, Menu,
 }
@@ -1897,7 +1893,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
         <StoreInstallBadge activeTabUrl={activeTab?.url} onManageExtensions={onManageExtensions} />
 
         {/* URL bar with security indicator + tab title */}
-        <UrlLineWithRef
+        <UrlLine
           ref={urlBarRef}
           // The address editor lines up with it (UrlEditor.tsx).
           data-url-bar=""
@@ -1948,7 +1944,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
           {/* Vim's mode at the bar's end, as in every text field. */}
           {vimMode && <VimModeBadge mode={vimMode} pending={vimPending} size="field" />}
           <ModeEdge mode={vimMode ?? null} addressBar shape="line" />
-        </UrlLineWithRef>
+        </UrlLine>
 
         {/* Mirrors the divider after the workspace switch; the gaps around it
             are where the window is dragged by on this side. */}
