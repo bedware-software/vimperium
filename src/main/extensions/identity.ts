@@ -14,6 +14,7 @@
 import { BrowserWindow } from 'electron'
 import { log } from '../log'
 import { registerExtensionApiHandler, type ExtensionApiCaller } from './api-ipc'
+import { markNonTabView } from './side-panel'
 
 // Chrome's own error strings — extensions pattern-match on them.
 const ERR_INTERACTION_REQUIRED = 'User interaction required.'
@@ -46,6 +47,10 @@ function launchWebAuthFlow(caller: ExtensionApiCaller, payload: unknown): Promis
     webPreferences: { partition: caller.partition, contextIsolation: true, sandbox: true },
   })
   const wc = win.webContents
+  // Chrome's auth window is no tab. claude.ai asks the extension from it
+  // (set_locale) and, told it's in a tab, answers prompt=none with
+  // consent_required — Claude then needs a fresh login after each restart.
+  markNonTabView(wc)
   log.info('identity: launchWebAuthFlow', { extensionId: caller.extensionId, interactive, abortOnLoad, timeoutMs })
 
   return new Promise<string>((resolve, reject) => {
@@ -65,6 +70,16 @@ function launchWebAuthFlow(caller: ExtensionApiCaller, payload: unknown): Promis
     const intercept = (e: { preventDefault(): void } | null, target: string): boolean => {
       if (!target.startsWith(redirectPrefix)) return false
       e?.preventDefault()
+      // The provider's error code only (login_required, …): the code and
+      // state stay out of the log.
+      let error: string | null = null
+      try {
+        const u = new URL(target)
+        error = u.searchParams.get('error') ?? new URLSearchParams(u.hash.slice(1)).get('error')
+      } catch {
+        /* unparsable — the extension will say so */
+      }
+      log.info('identity: redirect', { extensionId: caller.extensionId, error })
       finish(null, target)
       return true
     }
