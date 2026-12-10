@@ -1,0 +1,6 @@
+{
+  "manifest_version": 3,
+  "name": "Side panel flash check",
+  "version": "1.0.0",
+  "side_panel": { "default_path": "panel.html" }
+}

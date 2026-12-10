@@ -36,6 +36,8 @@ All three must be clean before a change is done — a type error is fixed, never
 
 After touching how a tab's DevTools opens (`src/main/page-devtools.ts`) or anything that sends `Emulation.*` to pages (Dark pages): `npx electron scripts/check-devtools-device-mode.mjs` — device mode must still shrink the page, give touch and a mobile User-Agent.
 
+After touching when or how an extension's side panel view is shown (`src/main/extensions/side-panel.ts`, `side-panel-view.ts`): `npx electron scripts/check-side-panel-flash.mjs` — no light frame while the panel opens (`--old` must still fail, showing the check sees the flash).
+
 ## Website content
 
 bedware.software reads the README intro, the bullets under `## Highlights`, and the `###` sections under `## Feature tour`. Each tour section has a short paragraph and one Markdown image at `docs/screenshots/<frame>.png`. Keep those sections current when changing a featured workflow. The filename matches a frame in `scripts/screenshots.mjs`.

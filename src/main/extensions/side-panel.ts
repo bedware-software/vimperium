@@ -26,6 +26,7 @@ import { BrowserWindow, Menu, WebContentsView, app, ipcMain, session, type WebCo
 import { join } from 'node:path'
 import { log } from '../log'
 import { registerExtensionApiHandler } from './api-ipc'
+import { whenSidePanelReady } from './side-panel-view'
 import { addHelloExtras, sendToExtensionWorkers } from './sw-bridge'
 import { ensureExtensionInSession, getSidePanelDefaultPath } from './manager'
 import { setupPartitionSession, shouldDropExtConsoleMessage } from '../index'
@@ -67,6 +68,8 @@ interface PanelEntry {
   chromeTabId: number | null
   path: string
   view: WebContentsView
+  /** Off screen until whenSidePanelReady says so. */
+  ready: boolean
 }
 
 /** Keyed by partition + extension id: options are per profile, like Chrome's. */
@@ -76,6 +79,10 @@ const visibleByWindow = new Map<number, PanelEntry>()
 /** Latest placeholder rect reported by each window's renderer. */
 const boundsByWindow = new Map<number, Rect>()
 const hookedWindows = new Set<number>()
+
+function placeView(entry: PanelEntry): void {
+  entry.view.setBounds(entry.ready ? boundsByWindow.get(entry.windowId) ?? HIDDEN : HIDDEN)
+}
 
 function stateFor(partition: string, extensionId: string): ExtensionPanelState {
   const key = `${partition}\n${extensionId}`
@@ -164,7 +171,7 @@ function refreshWindow(windowId: number): void {
   }
   if (next && win && !win.isDestroyed()) {
     win.contentView.addChildView(next.view)
-    next.view.setBounds(boundsByWindow.get(windowId) ?? HIDDEN)
+    placeView(next)
     visibleByWindow.set(windowId, next)
   }
   sendState(windowId)
@@ -210,6 +217,10 @@ function wireView(entry: PanelEntry): void {
   // main process.
   ;(wc as unknown as NodeJS.EventEmitter).once('close', () => {
     if (entries.has(entry)) closeEntry(entry, 'page-closed')
+  })
+  whenSidePanelReady(view, () => {
+    entry.ready = true
+    if (visibleByWindow.get(entry.windowId) === entry) placeView(entry)
   })
   wc.on('did-finish-load', () => {
     installFrameStorageBridge(wc, `sidepanel/${extensionId}`).catch((err) => {
@@ -318,9 +329,7 @@ async function showPanel(
         sandbox: true,
       },
     })
-    // Transparent while loading so the column's own background shows.
-    view.setBackgroundColor('#00000000')
-    entry = { windowId, partition, extensionId, chromeTabId, path, view }
+    entry = { windowId, partition, extensionId, chromeTabId, path, view, ready: false }
     entries.add(entry)
     // Before the page loads, so the worker knows this sender is no tab.
     broadcastPanelIds()
@@ -477,7 +486,8 @@ export function registerSidePanelIpc(): void {
       height: Math.max(0, Math.round(Number(bounds?.height) || 0)),
     }
     boundsByWindow.set(win.id, rect)
-    visibleByWindow.get(win.id)?.view.setBounds(rect)
+    const visible = visibleByWindow.get(win.id)
+    if (visible) placeView(visible)
   })
 
   ipcMain.handle('sidepanel:close', (e) => {
