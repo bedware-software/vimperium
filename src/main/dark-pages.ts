@@ -360,6 +360,16 @@ export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: s
     page.url = url
     sync(page)
   })
+  // DevTools is a second client of the page's emulation: opening it sets its
+  // own emulated media and closing it clears the lot, taking the session's
+  // marker with it — the guard then blacks the page out until a reload.
+  const reapply = (): void => {
+    if (!page.held || wc.isDestroyed()) return
+    page.applied = null
+    sync(page)
+  }
+  wc.on('devtools-opened', () => setTimeout(reapply, 600))
+  wc.on('devtools-closed', () => setTimeout(reapply, 150))
   wc.once('destroyed', () => {
     if (page.releaseTimer) clearTimeout(page.releaseTimer)
     pages.delete(wc.id)

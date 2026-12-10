@@ -15,7 +15,7 @@ import {
 } from '../shared/dark-pages-fixes'
 
 type Rgba = [number, number, number, number]
-type BackdropKind = 'dim' | 'invert'
+type BackdropKind = 'dim' | 'invert' | 'before' | 'after'
 interface Behind { c: Rgba; small: boolean }
 
 const SCAN_DELAY_MS = 900
@@ -139,7 +139,13 @@ export function createDarkPagesFixes(): DarkPagesFixes {
     if (el instanceof HTMLCanvasElement) return 'invert'
     if (el instanceof SVGSVGElement && !el.ownerSVGElement) return 'invert'
     if (el instanceof SVGElement) return null
-    return getComputedStyle(el).backgroundImage.includes('url(') ? 'dim' : null
+    if (getComputedStyle(el).backgroundImage.includes('url(')) return 'dim'
+    // elementsFromPoint gives a pseudo's host, never the pseudo.
+    for (const kind of ['before', 'after'] as const) {
+      const cs = getComputedStyle(el, `::${kind}`)
+      if (cs.content !== 'none' && cs.backgroundImage.includes('url(')) return kind
+    }
+    return null
   }
 
   function seeThrough(el: Element, styles: Map<Element, boolean>): boolean {
@@ -212,7 +218,7 @@ export function createDarkPagesFixes(): DarkPagesFixes {
       const samples: unknown = await ipcRenderer.invoke('dark-pages:sample', req)
       if (!active || !Array.isArray(samples)) return
       for (const s of slices) {
-        if (isLightBackdrop(samples.slice(s.from, s.to) as number[], s.kind === 'dim')) {
+        if (isLightBackdrop(samples.slice(s.from, s.to) as number[], s.kind !== 'invert')) {
           backdrops.set(s.el, s.kind)
           s.el.setAttribute(DARK_BACKDROP_ATTR, s.kind)
         } else {

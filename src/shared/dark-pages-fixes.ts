@@ -4,8 +4,10 @@
 // heuristics on computed styles and on what the page actually painted.
 
 /** A large light area Chromium doesn't darken: a background image ('dim':
- *  a dark inset shadow over it, under the content) or a canvas / svg ('invert':
- *  a filter on the leaf itself). */
+ *  a dark inset shadow over it, under the content), a canvas / svg ('invert':
+ *  a filter on the leaf itself), or a background image on the element's
+ *  ::before / ::after ('before' / 'after': the filter on the pseudo, which
+ *  holds nothing else). */
 export const DARK_BACKDROP_ATTR = 'data-vimperium-dark-backdrop'
 /** A border drawn in the colour of what's behind the element (the ring that
  *  cuts a badge out of an avatar): Chromium keeps a light border light, as if
@@ -18,7 +20,7 @@ export function darkFixesCss(): string {
   // #121212 is what Chromium darkens white to; invert(.93) takes white there.
   return [
     `[${DARK_BACKDROP_ATTR}="dim"] { box-shadow: inset 0 0 0 100vmax rgb(18 18 18 / 0.9) !important; }`,
-    `[${DARK_BACKDROP_ATTR}="invert"] { filter: invert(0.93) hue-rotate(180deg) !important; }`,
+    `[${DARK_BACKDROP_ATTR}="invert"], [${DARK_BACKDROP_ATTR}="before"]::before, [${DARK_BACKDROP_ATTR}="after"]::after { filter: invert(0.93) hue-rotate(180deg) !important; }`,
     `[${DARK_CUTOUT_ATTR}] { outline: attr(${DARK_CUTOUT_ATTR} type(<length>)) solid attr(${DARK_CUTOUT_COLOR_ATTR} type(<color>)) !important;`
       + ` outline-offset: calc(-1 * attr(${DARK_CUTOUT_ATTR} type(<length>))) !important; }`,
   ].join('\n')
