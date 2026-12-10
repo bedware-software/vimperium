@@ -1,7 +1,7 @@
-// Patches electron-chrome-extensions in node_modules before a build (see src/main/extensions/lib-patches.ts).
+// Patches electron-chrome-extensions in node_modules before a build (see src/main/extensions/lib-patches.mts).
 // A packaged app can't patch the library at runtime: it sits in app.asar, read-only.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { patchLibIndexSource, patchPreloadSource } from '../src/main/extensions/lib-patches.ts'
+import { patchLibIndexSource, patchPreloadSource } from '../src/main/extensions/lib-patches.mts'
 
 const dir = 'node_modules/electron-chrome-extensions/dist'
 const targets = [

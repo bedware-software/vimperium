@@ -67,6 +67,7 @@ import { registerIdentityIpc } from './extensions/identity'
 import { registerDebuggerIpc } from './extensions/debugger'
 import { registerNativeMessaging } from './extensions/native-messaging'
 import { registerTabGroupsIpc } from './extensions/tab-groups'
+import { registerDnrIpc } from './extensions/dnr'
 import { dispatchActionClicked } from './chrome-extensions-bridge'
 import { privacyController } from './extensions/chrome-settings'
 import {
@@ -1546,6 +1547,7 @@ function alive(p) {
   registerDebuggerIpc()
   registerNativeMessaging()
   registerTabGroupsIpc()
+  registerDnrIpc()
   registerHistoryIpc()
   registerOmniboxSuggestIpc()
   registerBangsIpc()

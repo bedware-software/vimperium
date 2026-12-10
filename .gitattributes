@@ -1,3 +1,5 @@
-# Shell scripts break with CRLF (core.autocrlf=true would convert them on checkout).
-*.sh text eol=lf
-.husky/* text eol=lf
+# LF in the index and the working copy, whatever core.autocrlf says: git stops warning
+# "LF will be replaced by CRLF" on every commit, and shell scripts never get CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf

@@ -538,6 +538,40 @@ function mainWorldApis(
       /* tabs object frozen — nothing we can add */
     }
   }
+  // Electron stores declarativeNetRequest rules but never applies them;
+  // main applies modifyHeaders (main/extensions/dnr.ts). Every rule change
+  // is mirrored there before the call resolves, so the extension's next
+  // request already carries the headers.
+  const dnr = chrome.declarativeNetRequest as Record<string, unknown> | undefined
+  if (
+    dnr &&
+    (permissions.includes('declarativeNetRequest') || permissions.includes('declarativeNetRequestWithHostAccess'))
+  ) {
+    const lists = [
+      ['session', 'updateSessionRules', 'getSessionRules'],
+      ['dynamic', 'updateDynamicRules', 'getDynamicRules'],
+    ] as const
+    for (const [kind, update, get] of lists) {
+      const orig = dnr[update]
+      const read = dnr[get]
+      if (typeof orig !== 'function' || typeof read !== 'function') continue
+      const mirror = (): Promise<unknown> =>
+        Promise.resolve(read.call(dnr))
+          .then((rules) => callMain('dnr', 'sync', { kind, rules }))
+          .catch(() => undefined)
+      try {
+        dnr[update] = (...args: unknown[]): Promise<unknown> | undefined => {
+          const done = trailingCallback(args)
+          if (done) args.pop()
+          return settle(Promise.resolve(orig.apply(dnr, args)).then(() => mirror().then(() => undefined)), done)
+        }
+      } catch {
+        continue
+      }
+      void mirror()
+    }
+  }
+
   if (permissions.includes('tabGroups')) {
     const emitters = {
       created: makeEmitter(),
