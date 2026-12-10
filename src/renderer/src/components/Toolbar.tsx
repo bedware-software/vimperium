@@ -1946,11 +1946,8 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
           <ModeEdge mode={vimMode ?? null} addressBar shape="line" />
         </div>
 
-        {/* A spot to drag the window by: the URL bar would otherwise reach the
-            puzzle. Inherits the bar's drag region; up to two buttons wide, it
-            gives way with the URL bar (1 : 5) on a narrow window. */}
-        <div className="w-px h-5 bg-border shrink-0" />
-        <div className="flex-1 min-w-0 max-w-[72px] self-stretch" aria-hidden />
+        {/* Mirrors the divider after the workspace switch; the gaps around it
+            are where the window is dragged by on this side. */}
         <div className="w-px h-5 bg-border shrink-0" />
 
         {/* Pinned extension icons after the puzzle (extensions' menu); click
