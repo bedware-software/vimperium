@@ -1,7 +1,7 @@
 {
   "name": "vimperium",
   "productName": "Vimperium",
-  "version": "1.1.410",
+  "version": "1.1.411",
   "author": "Dmitry Surin <dmitry.surin@gmail.com>",
   "description": "Workspace-based browser with profiles and tab groups",
   "repository": {
@@ -10,8 +10,8 @@
   },
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "node scripts/build-native.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/patch-lib.mjs && electron-vite dev",
-    "build": "node scripts/build-native.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/patch-lib.mjs && electron-vite build",
+    "dev": "node scripts/build-native.mjs && node scripts/patch-lib.mjs && electron-vite dev",
+    "build": "node scripts/build-native.mjs && node scripts/patch-lib.mjs && electron-vite build",
     "start": "electron-vite preview",
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win --x64",
@@ -27,13 +27,12 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@types/uuid": "^11.0.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "autoprefixer": "^10.7.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "electron": "^45.6.0",
-    "electron-builder": "^26.18.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.1",
     "electron-vite": "^6.0.0",
     "husky": "^9.1.7",
     "lucide-react": "^1.86.0",
@@ -42,7 +41,7 @@
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   },
   "build": {
     "appId": "com.vimperium.browser",
@@ -115,7 +114,15 @@
     "zustand": "^5.1.0"
   },
   "allowScripts": {
-    "electron-winstaller": true,
+    "electron-winstaller": false,
     "koffi": true
+  },
+  "overrides": {
+    "tar": "^8.1.7",
+    "@electron/asar": "^4.3.4",
+    "@electron/universal": "^3.0.6",
+    "app-builder-lib": {
+      "minimatch": "^11.0.12"
+    }
   }
 }

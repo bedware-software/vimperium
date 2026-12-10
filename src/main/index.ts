@@ -72,7 +72,7 @@ import { applyDnrRequestHeaders, applyDnrResponseHeaders, type DnrRequest } from
 import { startSwCdpInspector, setSwCdpAuthHandler, CDP_PORT, type SwCdpAuthResponse } from './extensions/sw-cdp-inspector'
 import { startSwRpcServer, getSwRpcServerInfo, type SwRpcRoutes } from './extensions/sw-rpc-server'
 import { LEGACY_IPC_HOST, LEGACY_IPC_SCHEME } from './extensions/legacy-names'
-import { patchPreloadSource } from './extensions/lib-patches'
+import { patchPreloadSource } from './extensions/lib-patches.mjs'
 import { createExtensionPopupWindow } from './extensions/popup-windows'
 import { extensionSettingsDeactivated, onPrivacySettingChanged } from './extensions/chrome-settings'
 import { SW_IPC_SCHEME, SW_SHIM_HOST } from './extensions/sw-shim'
@@ -2387,7 +2387,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   })
 }
 
-/** Dev only in effect: a build's preload comes patched (scripts/patch-lib.mjs, lib-patches.ts). */
+/** Dev only in effect: a build's preload comes patched (scripts/patch-lib.mjs, lib-patches.mts). */
 function patchLibraryPreloadForMV3SetIcon(): void {
   log.info('extensions: setIcon-patch begin')
   // Try multiple strategies to resolve the preload path. Vite's externalize
