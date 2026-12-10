@@ -130,30 +130,37 @@ function applySnapshot(windowId: number, raw: unknown): void {
     }))
   const prev = snapshots.get(windowId)
   snapshots.set(windowId, next)
-  if (!prev) return // first snapshot of the window: nothing "changed"
 
-  // Group lifecycle, as Chrome sees it (non-empty groups only).
-  const live = (gs: GroupSnapshot[]) => new Map(gs.filter((g) => g.tabIds.length > 0).map((g) => [g.id, g]))
-  const before = live(prev)
-  const after = live(next)
-  for (const [id, g] of after) {
-    const old = before.get(id)
-    if (!old) emitGroupEvent(windowId, 'created', toChrome(windowId, g))
-    else if (old.name !== g.name || old.color !== g.color || old.collapsed !== g.collapsed) {
-      emitGroupEvent(windowId, 'updated', toChrome(windowId, g))
+  // The window's first snapshot is its starting state, not a change: no
+  // group events for it.
+  if (prev) {
+    // Group lifecycle, as Chrome sees it (non-empty groups only).
+    const live = (gs: GroupSnapshot[]) => new Map(gs.filter((g) => g.tabIds.length > 0).map((g) => [g.id, g]))
+    const before = live(prev)
+    const after = live(next)
+    for (const [id, g] of after) {
+      const old = before.get(id)
+      if (!old) emitGroupEvent(windowId, 'created', toChrome(windowId, g))
+      else if (old.name !== g.name || old.color !== g.color || old.collapsed !== g.collapsed) {
+        emitGroupEvent(windowId, 'updated', toChrome(windowId, g))
+      }
+    }
+    for (const [id, g] of before) {
+      if (!after.has(id)) emitGroupEvent(windowId, 'removed', toChrome(windowId, g))
     }
   }
-  for (const [id, g] of before) {
-    if (!after.has(id)) emitGroupEvent(windowId, 'removed', toChrome(windowId, g))
-  }
 
-  // Tabs that changed group get tabs.onUpdated with their new groupId.
+  // Tabs that changed group get tabs.onUpdated with their new groupId. On
+  // the first snapshot too: the library caches tab details, and tabs
+  // created before it (restored at startup) were cached with groupId -1, so
+  // tabs.get / tabs.query({ groupId }) kept saying "no group" while
+  // tabGroups.query listed their group.
   const membership = (gs: GroupSnapshot[]) => {
     const m = new Map<string, string>()
     for (const g of gs) for (const t of g.tabIds) m.set(t, g.id)
     return m
   }
-  const oldOf = membership(prev)
+  const oldOf = membership(prev ?? [])
   const newOf = membership(next)
   for (const tabId of new Set([...oldOf.keys(), ...newOf.keys()])) {
     if (oldOf.get(tabId) === newOf.get(tabId)) continue
