@@ -1,4 +1,4 @@
-import { Badge, Button, ChoiceCards, Chips, Hint, HintBar, HotkeyButton, LinkButton, OverrideNote, ListRow, Nav, NavItem, Panel, PanelRow, Segmented, Switch, Textarea, InputField as TextField, IconButton, Slider, PageHeader, SectionTitle } from '@bedware/ui'
+import { Badge, Button, ChoiceCards, Chips, Hint, HintBar, HotkeyButton, LinkButton, MenuItem, OverrideNote, ListRow, Nav, NavItem, Panel, PanelRow, Segmented, Switch, Textarea, InputField as TextField, IconButton, Slider, PageHeader, SectionTitle } from '@bedware/ui'
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { flushSync } from 'react-dom'
 import { X, RotateCcw, Sun, Moon, Monitor, AlertTriangle, Trash2, Download, Bell, CheckCircle2, Loader2, Puzzle, ExternalLink, Plus, Globe, Pin, PinOff, SlidersHorizontal, Palette, Keyboard, Info, Compass, ShieldCheck, Cloud, FolderOpen, RefreshCw, Wifi, Building2, SquareTerminal, KeyRound, Search, FileUp, FileDown, Pencil, Copy, Check, Eye, EyeOff, ChevronDown, ChevronRight, UserRound, FingerprintPattern } from 'lucide-react'
@@ -2655,15 +2655,8 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                                     {revealed !== undefined ? (
                                       <span className="font-mono text-sm text-foreground break-all select-text">{revealed}</span>
                                     ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => togglePasswordReveal(entry.id)}
-                                        disabled={busy}
-                                        className="font-mono text-sm tracking-[0.2em] text-foreground hover:text-ink disabled:opacity-60"
-                                        title="Show password"
-                                      >
-                                        ••••••••••
-                                      </button>
+                                      // Not a button: the eye beside it shows it.
+                                      <span className="font-mono text-sm tracking-[0.2em] text-foreground">••••••••••</span>
                                     )}
                                   </dd>
                                   <IconButton
@@ -4209,19 +4202,16 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                       <SectionTitle level={2} title={group.label} />
                       <Panel className="flex flex-col p-1">
                         {group.credits.map((credit) => (
-                          <button
+                          <MenuItem
                             key={credit.id}
-                            type="button"
                             data-vim-item={`about:oss:${credit.id}`}
                             onClick={() => openLink(credit.url)}
                             title={credit.url}
-                            className="flex items-center gap-3 rounded px-3 py-1.5 text-left transition-colors hover:bg-accent/50"
+                            actions={<><Badge plain>{credit.license}</Badge><ExternalLink size={11} /></>}
                           >
-                            <span className="shrink-0 text-sm font-medium text-foreground">{credit.name}</span>
-                            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{credit.role}</span>
-                            <Badge plain className="shrink-0">{credit.license}</Badge>
-                            <ExternalLink size={11} className="shrink-0 text-muted-foreground" />
-                          </button>
+                            <span className="font-medium">{credit.name}</span>
+                            <span className="ml-3 text-xs text-muted-foreground">{credit.role}</span>
+                          </MenuItem>
                         ))}
                       </Panel>
                     </div>

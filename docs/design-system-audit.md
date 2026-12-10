@@ -24,7 +24,14 @@ Chosen on bedware-design's `gaps.html`, recorded in its DECISIONS.md (2026-12-10
 - [x] (0.9.0) Address bar as a line with the INSERT plate (`.url-line`, `.mode-line`, light-theme plate, `globals.css` 682–771).
 - [x] (0.9.0) Vim mode label (`.vim-mode`) → `VimModeLabel` from `@bedware/ui/vim-form`. The mode edge (`.mode-edge`, `.mode-line` glint) stays Vimperium's own (owner, bedware-design/DECISIONS.md 2026-12-10).
 
-## D. Look again (complex rows, may stay)
+## D. Looked at 2026-12-10
 
-- [ ] Bookshelf and Sidebar rows (`rounded-lg` rows with drag and drop) vs `ListRow`.
-- [ ] Raw `<button>`s: `DownloadsPage` 886, `PlacePage` 644, `Sidebar` 1482, `SettingsDialog` 2576 / 2657 / 4215 — text-like buttons; `LinkButton` or `ListRow` where they fit.
+Replaced:
+- [x] Settings → About, the open-source credits: hand-made rows → `MenuItem` (license badge and link icon as its actions).
+- [x] Settings → Passwords, the masked password: was a button that revealed it; now plain text, the eye button beside it reveals.
+
+Missing from the design system — a second round in bedware-design, owner picks, then replace:
+- [ ] A two-line list row (title + note under it, icon tile on the left, opens on click): Settings → Passwords' saved logins (`SettingsDialog.tsx` ~2576). `ListRow` is one line.
+- [ ] A row's title that opens what it names (text, underline on hover): Downloads' file name (`DownloadsPage.tsx` ~886). `LinkButton` colours it as a link.
+- [ ] A clickable hint in a hint bar: the place page's "Open in <browser>" (`PlacePage.tsx` ~644). `Hint` is not a control.
+- [ ] Sidebar and Bookshelf rows: tree rows with a group's guide line, drag and drop, inline rename, the New Tab row (`Sidebar.tsx`, `BookshelfPage.tsx`, the sidebar block of `globals.css`). Large: needs its own design pass.
