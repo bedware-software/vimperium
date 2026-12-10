@@ -48,6 +48,7 @@ import {
   tabGoForward,
   tabNavigate,
   tabReload,
+  tabEmptyCacheReload,
   tabSavePage,
   tabSetAutoReload,
   tabSetMuted,
@@ -84,6 +85,7 @@ import {
   applyExtensionManifest,
 } from './extensions/manager'
 import { listExtensionCommands, setExtensionCommandShortcut } from './extensions/commands'
+import { fetchStoreVersion } from './extensions/store'
 import { registerDropdownIpc } from './dropdown-window'
 import { registerUpdateToastIpc } from './update-toast-window'
 import { registerDefaultBrowserIpc } from './default-browser'
@@ -545,6 +547,8 @@ export function registerIpcHandlers(): void {
     tabReload(tabId, ignoreCache)
   })
 
+  ipcMain.handle('tab:empty-cache-reload', (_e, tabId: string) => tabEmptyCacheReload(tabId))
+
   ipcMain.handle('tab:auto-reload', (_e, tabId: string, seconds: number) => {
     tabSetAutoReload(tabId, typeof seconds === 'number' ? seconds : 0)
   })
@@ -621,6 +625,13 @@ export function registerIpcHandlers(): void {
       log.error('extensions: inspect failed', { id, err: String(err) })
       throw err
     }
+  })
+
+  ipcMain.handle('extensions:store-version', (e, extensionId: string) => {
+    if (typeof extensionId !== 'string' || !/^[a-p]{32}$/.test(extensionId)) return null
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const partition = win ? partitionForBrowserWindow(win) : null
+    return fetchStoreVersion(extensionId, partition ? session.fromPartition(partition) : session.defaultSession)
   })
 
   ipcMain.handle('extensions:discard-preview', (_e, extensionId: string) => {

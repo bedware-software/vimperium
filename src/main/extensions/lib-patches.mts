@@ -2,7 +2,8 @@
 // node_modules before every build: in a packaged app the library sits in app.asar, which can't
 // be written at runtime (chrome.privacy and the permission check silently stayed unpatched).
 // index.ts and patch-lib-deps.ts apply them again at startup for a dev node_modules.
-// No imports: the script loads this file through Node's type stripping.
+// No imports: scripts/patch-lib.mjs loads this file through Node's type stripping. .mts so Node knows it is ESM:
+// package.json has no "type", and "type": "module" there would change how main is bundled.
 
 export const PRELOAD_PATCH_MARKER = '// __VIMPERIUM_PRELOAD_PATCH_V6__'
 export const LIB_PATCH_MARKER = '// __VIMPERIUM_LIB_PATCH_V2__'

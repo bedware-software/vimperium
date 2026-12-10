@@ -102,7 +102,7 @@ async function frame(name, options, drive = async () => {}) {
   }
 }
 
-async function shoot(name, { url, theme = 'dark', settings = {}, placeholder = !url }, drive) {
+async function shoot(name, { url, title, theme = 'dark', settings = {}, placeholder = !url, extensions, storeVersion, clip }, drive) {
   if (only && !name.includes(only)) return
   const context = await browser.newContext({
     viewport: WINDOW,
@@ -127,7 +127,9 @@ async function shoot(name, { url, theme = 'dark', settings = {}, placeholder = !
   await context.addInitScript(installStub, {
     ...fixtures({ version }),
     sidebarWidth: SIDEBAR_WIDTH,
-    state: stateFor(url),
+    state: stateFor(url, title),
+    extensions,
+    storeVersion,
     settings: settingsFor({ theme, ...settings }),
   })
   const page = await context.newPage()
@@ -163,8 +165,8 @@ async function shoot(name, { url, theme = 'dark', settings = {}, placeholder = !
   const file = join(outDir, `${name}.png`)
   // A popup alone, as its own window shows it; else the whole window.
   if (clipTo && (await clipTo.count()) === 0) problems.push('the popup closed before it could be shot — no picture')
-  else if (clipTo) await clipTo.screenshot({ path: file })
-  else await page.screenshot({ path: file })
+  else if (clipTo && !clip) await clipTo.screenshot({ path: file })
+  else await page.screenshot({ path: file, ...(clip ? { clip } : {}) })
   await context.close()
   taken.push({ name, problems })
   console.log(`  ${name}.png${problems.length ? `  (${problems.length} page error(s))` : ''}`)
@@ -251,6 +253,28 @@ const settingsPage = (name) => inPopup([','], ...Array(SETTINGS_PAGES.indexOf(na
 for (const name of SETTINGS_PAGES) await frame(`popup-settings-${name}`, {}, settingsPage(name))
 for (const name of ['general', 'appearance']) await frame(`popup-settings-${name}-light`, { theme: 'light' }, settingsPage(name))
 await frame('popup-settings-keys-table', {}, inPopup([','], 'Shift+Slash'))
+
+// The address bar's buttons: Reload's menu, the store listing's button.
+const TOOLBAR = { x: 330, y: 0, width: 760, height: 380 }
+const STORE_URL = 'https://chromewebstore.google.com/detail/lumen-reader/abcdefghijklmnopabcdefghijklmnop'
+const STORE = { url: STORE_URL, title: 'Lumen Reader - Chrome Web Store', placeholder: true, clip: TOOLBAR }
+const lumen = (version) => [{ id: 'abcdefghijklmnopabcdefghijklmnop', name: 'Lumen Reader', version, enabled: true, pinned: false, hasAction: true, hasOptionsPage: true, iconUrl: null }]
+const rightClick = (selector) => async (page) => {
+  await page.click(selector, { button: 'right' })
+  await page.waitForTimeout(700)
+}
+const RELOAD = 'button[aria-label^="Reload page"]'
+const STORE_BUTTON = 'button[title*="xtension"], button[title^="Installed"]'
+await frame('toolbar-reload-menu', { clip: TOOLBAR }, rightClick(RELOAD))
+await frame('toolbar-reload-menu-keys', { clip: TOOLBAR }, keys('Shift+R'))
+await frame('toolbar-reload-menu-light', { clip: TOOLBAR, theme: 'light' }, rightClick(RELOAD))
+await frame('toolbar-store-not-installed', { ...STORE, extensions: [] })
+await frame('toolbar-store-installed', { ...STORE, extensions: lumen('4.1.2'), storeVersion: '4.1.2' })
+await frame('toolbar-store-installed-menu', { ...STORE, extensions: lumen('4.1.2'), storeVersion: '4.1.2' }, rightClick(STORE_BUTTON))
+await frame('toolbar-store-update', { ...STORE, extensions: lumen('3.93.5'), storeVersion: '4.1.2' })
+await frame('toolbar-store-update-menu', { ...STORE, extensions: lumen('3.93.5'), storeVersion: '4.1.2' }, rightClick(STORE_BUTTON))
+await frame('toolbar-store-installed-light', { ...STORE, theme: 'light', extensions: lumen('4.1.2'), storeVersion: '4.1.2' })
+await frame('toolbar-palette-reload', {}, inPopup(['Control+p'], 'r', 'e', 'l', 'o', 'a', 'd'))
 
 await browser.close()
 

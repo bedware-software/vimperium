@@ -1,11 +1,11 @@
-// Applies patchLibIndexSource (lib-patches.ts) to the library's cjs index at module load: it must
+// Applies patchLibIndexSource (lib-patches.mts) to the library's cjs index at module load: it must
 // run before anything requires electron-chrome-extensions, or this run keeps the unpatched copy
 // in require.cache. Imported first in index.ts. A build's copy comes patched (scripts/patch-lib.mjs).
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { log } from '../log'
-import { patchLibIndexSource } from './lib-patches'
+import { patchLibIndexSource } from './lib-patches.mjs'
 
 function locateLibIndex(): string | null {
   const candidates: string[] = []

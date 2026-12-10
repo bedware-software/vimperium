@@ -51,6 +51,9 @@ export type IconName =
   | 'ExternalLink'
   | 'Image'
   | 'Code'
+  | 'Timer'
+  | 'Eraser'
+  | 'RefreshCcwDot'
 
 export interface DropdownItem {
   id: string
@@ -78,6 +81,9 @@ export interface DropdownAction {
   destructive?: boolean
   // 'before' inserts a horizontal rule above this action.
   divider?: 'before'
+  // A group's heading above this action, as spec.header heads the menu;
+  // with a rule above it unless it's the first row.
+  section?: string
   // When true the row is rendered muted and clicks are ignored. Use for
   // affordances that exist but aren't currently available (e.g. updates in
   // a dev build).

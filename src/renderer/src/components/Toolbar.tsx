@@ -34,6 +34,9 @@ import { BANGS_URL, DOWNLOADS_URL, internalPageOf, isInternalUrl } from '../lib/
 import { autoReloadLabel, parseAutoReloadInterval, setAutoReload, useAutoReloadStore } from '../lib/auto-reload'
 import { showNotice } from '../lib/notice'
 import { requestExtensionInstall } from '../lib/extension-install'
+import { isNewerVersion } from '../lib/extension-version'
+import { runAction } from '../lib/run-action'
+import { vimKeyCaps } from './KeyHints'
 
 // Trigger-side icon registry. Only the icons used on dropdown trigger
 // buttons appear here — row icons are resolved inside the popup window
@@ -294,18 +297,43 @@ function extractExtensionIdFromStoreUrl(url: string | undefined): string | null 
   return m ? m[1] : null
 }
 
-/** Toolbar affordance for installing the extension currently shown in the
- *  active tab. Both the Chrome Web Store and Edge Add-ons block their own
- *  install buttons when they detect a non-Chrome/non-Edge browser — this
- *  is the reliable Vimperium-side path. Visible only when the active tab's
- *  URL points at a store detail page. */
-function StoreInstallBadge({ activeTabUrl }: { activeTabUrl: string | undefined }) {
+/** The store listing's button, on a Chrome Web Store or Edge Add-ons detail
+ *  page: both stores refuse their own Install outside Chrome/Edge. Not
+ *  installed: Install. Installed: a state, as other browsers show it — a
+ *  click opens it in Settings, the right click has Reinstall; with a newer
+ *  version in the store it offers the update. */
+function StoreInstallBadge({ activeTabUrl, onManageExtensions }: {
+  activeTabUrl: string | undefined
+  onManageExtensions: (extensionId?: string) => void
+}) {
   const [state, setState] = useState<'idle' | 'installing' | 'ok' | { error: string }>('idle')
+  const [installed, setInstalled] = useState<ExtensionInfo[]>([])
+  const [storeVersion, setStoreVersion] = useState<string | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const extensionId = extractExtensionIdFromStoreUrl(activeTabUrl)
-  // Reset success/error banner when the user navigates away or to a new listing.
   useEffect(() => { setState('idle') }, [extensionId])
 
-  const handleClick = async (): Promise<void> => {
+  useEffect(() => {
+    const api = window.electronAPI
+    void api.listExtensions?.().then((list) => setInstalled((list as ExtensionInfo[]) || []))
+    return api.onExtensionsChanged?.((list) => setInstalled((list as ExtensionInfo[]) || []))
+  }, [])
+
+  const current = extensionId ? installed.find((e) => e.id === extensionId) : undefined
+  // Asked of the store only for an installed one: the install prompt reads
+  // the version from the download anyway.
+  const installedVersion = current?.version
+  useEffect(() => {
+    setStoreVersion(null)
+    if (!extensionId || !installedVersion) return
+    let alive = true
+    window.electronAPI.extensionStoreVersion?.(extensionId)
+      .then((v) => { if (alive) setStoreVersion(v ?? null) })
+      .catch((err: unknown) => log.warn('store-version failed', err))
+    return () => { alive = false }
+  }, [extensionId, installedVersion])
+
+  const install = async (): Promise<void> => {
     if (!extensionId || state === 'installing') return
     setState('installing')
     try {
@@ -324,23 +352,81 @@ function StoreInstallBadge({ activeTabUrl }: { activeTabUrl: string | undefined 
 
   if (!extensionId) return null
 
-  let label = 'Install this extension'
-  if (state === 'installing') label = 'Installing…'
-  else if (state === 'ok') label = 'Installed ✓'
-  else if (typeof state === 'object') label = 'Install failed'
+  const update = current && storeVersion && isNewerVersion(storeVersion, current.version) ? storeVersion : null
 
-  const title =
-    typeof state === 'object' ? state.error : 'Download and install this extension into Vimperium'
+  const openMenu = async (e: React.MouseEvent): Promise<void> => {
+    e.preventDefault()
+    if (!current || state === 'installing') return
+    const actions: DropdownAction[] = [
+      update
+        ? { id: 'install', label: `Update to v${update}`, iconName: 'Download' }
+        : { id: 'install', label: 'Reinstall', iconName: 'RotateCw' },
+      { id: 'manage', label: 'Manage extension', iconName: 'Settings', divider: 'before' },
+    ]
+    setMenuOpen(true)
+    const result = await openDropdownAsync({
+      kind: 'menu',
+      position: { x: e.clientX, y: e.clientY },
+      ...readThemeAttrs(),
+      header: `${current.name} · v${current.version}`,
+      actions,
+    }).finally(() => setMenuOpen(false))
+    if (!result || result.type !== 'action') return
+    if (result.actionId === 'install') await install()
+    else if (result.actionId === 'manage') onManageExtensions(current.id)
+  }
+
+  let label: string
+  let title: string
+  let variant: 'primary' | 'danger' = 'primary'
+  let icon = <Puzzle size={13} />
+  let installedState = false
+  if (state === 'installing') {
+    label = 'Installing…'
+    title = 'Installing this extension'
+  } else if (typeof state === 'object') {
+    label = 'Install failed'
+    title = state.error
+    variant = 'danger'
+  } else if (update) {
+    label = `Update to v${update}`
+    title = `Installed v${current!.version} — the store has v${update}. Right-click for more.`
+  } else if (current || state === 'ok') {
+    label = 'Installed'
+    title = current ? `Installed v${current.version} — click for its settings, right-click to reinstall` : 'Installed'
+    icon = <Check size={13} />
+    installedState = true
+  } else {
+    label = 'Install this extension'
+    title = 'Download and install this extension into Vimperium'
+  }
 
   return (
     <Button
-      variant={typeof state === 'object' ? 'danger' : state === 'ok' ? 'secondary' : 'primary'}
-      icon={<Puzzle size={13} />}
+      variant={variant}
+      icon={icon}
       className="relative shrink-0"
-      onClick={handleClick}
+      aria-expanded={current ? menuOpen : undefined}
+      onClick={() => {
+        if (current && !update && state !== 'installing') onManageExtensions(current.id)
+        else void install()
+      }}
+      onContextMenu={(e) => { void openMenu(e) }}
       disabled={state === 'installing'}
       title={title}
-      style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      // @bedware/ui's Button has no success variant: the primary plate, green.
+      style={{
+        WebkitAppRegion: 'no-drag',
+        ...(installedState ? {
+          '--bw-plate': 'var(--bw-success)',
+          '--bw-plate-pressed': 'var(--bw-success-edge)',
+          '--bw-plate-edge': 'var(--bw-success-edge)',
+          '--bw-plate-outline': 'transparent',
+          // The red plate's text flips as the greens do: black on the dark
+          // theme's light green, white on the light themes' dark one.
+          '--bw-on-plate': 'var(--bw-on-error)',
+        } : {}),
+      } as React.CSSProperties}
     >
       {label}
     </Button>
@@ -983,6 +1069,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
   const urlBarRef = useRef<HTMLDivElement>(null)
 
   const reloadButtonRef = useRef<HTMLButtonElement>(null)
+  const vimKeymap = useWindowVimKeymap()?.main ?? null
   const autoReloadSeconds = useAutoReloadStore((s) => (activeTabId ? s.seconds[activeTabId] : undefined))
   const [autoReloadDialogOpen, setAutoReloadDialogOpen] = useState(false)
   // The tab the custom interval is asked for: another may be active by the
@@ -1276,11 +1363,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
     if (isLoading) {
       window.electronAPI.tabStop?.(activeTabId)
     } else {
-      // Reload, not re-navigate. tabNavigate(currentUrl) would push a
-      // fresh history entry on every refresh click — matches neither
-      // Chrome nor the URL-bar Enter-on-unchanged-URL path. See the
-      // 'reload' case in App.tsx for the same reasoning.
-      window.electronAPI.tabReload?.(activeTabId, true)
+      runAction('reload')
     }
   }
 
@@ -1288,8 +1371,60 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
     setAutoReload(tabId, seconds)
     showNotice(`Reloading every ${autoReloadLabel(seconds)}`)
   }
-  /** Vim's R (App.tsx sends the event), or a right click on Reload: stops
-   *  the tab's auto-reload, or asks how often in a menu hung off the button. */
+  /** The Reload button's menu: Chrome's three reloads (theirs only with
+   *  DevTools open), then reloading by itself. A right click opens it; Vim's
+   *  R too, with the keyboard on it, but R stops a running auto-reload. */
+  const openReloadMenu = async (keyboard: boolean): Promise<void> => {
+    const tabId = activeTabId
+    if (!tabId) return
+    const r = reloadButtonRef.current?.getBoundingClientRect()
+    if (!r) return
+    const running = useAutoReloadStore.getState().seconds[tabId]
+    const webPage = !!activeTab?.url && !isInternalUrl(activeTab.url)
+    // The keymap's keys, as the help shows them; none for an unbound one.
+    const keysOf = (command: string): string[] | undefined => {
+      const cap = vimKeymap ? vimKeyCaps(vimKeymap, command)[0] : undefined
+      return cap ? [cap] : undefined
+    }
+    const actions: DropdownAction[] = [
+      { id: 'reload', label: 'Reload', iconName: 'RotateCw', key: 'r', shortcut: keysOf('reload'), section: 'Reload this tab' },
+      { id: 'hard-reload', label: 'Hard reload', iconName: 'RefreshCcwDot', key: 'f', shortcut: keysOf('hard-reload') },
+      { id: 'empty-cache-reload', label: 'Empty cache and hard reload', iconName: 'Eraser', key: 'e', shortcut: keysOf('empty-cache-reload') },
+    ]
+    if (webPage) {
+      if (running) {
+        actions.push({ id: 'stop', label: `Stop reloading every ${autoReloadLabel(running)}`, iconName: 'X', key: 's', shortcut: keysOf('auto-reload'), section: 'Auto-reload' })
+      } else {
+        actions.push(...AUTO_RELOAD_CHOICES.map(([seconds, label, key], i): DropdownAction => ({
+          id: String(seconds), label, iconName: 'Timer', key,
+          ...(i === 0 ? { section: 'Auto-reload' } : {}),
+        })))
+        actions.push({ id: 'custom', label: 'Custom…', iconName: 'Pencil', key: 'c' })
+      }
+    }
+    const result = await openDropdownAsync({
+      kind: 'menu',
+      anchor: { x: r.left, y: r.top, width: r.width, height: r.height },
+      ...readThemeAttrs(),
+      actions,
+      ...(keyboard ? { keyboard: true } : {}),
+    })
+    if (!result || result.type !== 'action') return
+    const picked = result.actionId
+    if (picked === 'reload' || picked === 'hard-reload' || picked === 'empty-cache-reload') {
+      runAction(picked)
+    } else if (picked === 'stop') {
+      setAutoReload(tabId, 0)
+      showNotice('Auto-reload off')
+    } else if (picked === 'custom') {
+      autoReloadTabRef.current = tabId
+      setAutoReloadDialogOpen(true)
+    } else {
+      startAutoReload(tabId, Number(picked))
+    }
+  }
+  /** Vim's R (App.tsx sends the event): stops the tab's auto-reload, else
+   *  the Reload menu. */
   const toggleAutoReload = async (): Promise<void> => {
     const tabId = activeTabId
     if (!tabId) return
@@ -1298,30 +1433,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
       showNotice('Auto-reload off')
       return
     }
-    if (!activeTab?.url || isInternalUrl(activeTab.url)) {
-      log.info('auto-reload: not a web page')
-      return
-    }
-    const r = reloadButtonRef.current?.getBoundingClientRect()
-    if (!r) return
-    const result = await openDropdownAsync({
-      kind: 'menu',
-      anchor: { x: r.left, y: r.top, width: r.width, height: r.height },
-      ...readThemeAttrs(),
-      header: 'Reload this tab',
-      actions: [
-        ...AUTO_RELOAD_CHOICES.map(([seconds, label, key]): DropdownAction => ({ id: String(seconds), label, iconName: 'RotateCw', key })),
-        { id: 'custom', label: 'Custom…', iconName: 'Pencil', key: 'c', divider: 'before' },
-      ],
-      keyboard: true,
-    })
-    if (!result || result.type !== 'action') return
-    if (result.actionId === 'custom') {
-      autoReloadTabRef.current = tabId
-      setAutoReloadDialogOpen(true)
-      return
-    }
-    startAutoReload(tabId, Number(result.actionId))
+    await openReloadMenu(true)
   }
   const toggleAutoReloadRef = useRef(toggleAutoReload)
   toggleAutoReloadRef.current = toggleAutoReload
@@ -1760,13 +1872,13 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
           onClick={handleReloadOrStop}
           onContextMenu={(e) => {
             e.preventDefault()
-            toggleAutoReload().catch((err: unknown) => log.warn('auto-reload menu failed', err))
+            openReloadMenu(false).catch((err: unknown) => log.warn('reload menu failed', err))
           }}
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           label={
             autoReloadSeconds
               ? `Reloading every ${autoReloadLabel(autoReloadSeconds)} — right-click to stop`
-              : isLoading ? 'Stop loading' : 'Reload page — right-click to reload on a timer'
+              : isLoading ? 'Stop loading' : 'Reload page — right-click for hard reload and auto-reload'
           }
         >
           {reloadHint}
@@ -1778,11 +1890,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
           ) : null}
         </IconButton>
 
-        {/* Install-from-store badge. Appears only when the active tab is a
-            CWS or Edge Add-ons detail page, giving users a one-click path
-            that doesn't rely on the stores' own install buttons (which
-            both stores block when the browser isn't Chrome/Edge). */}
-        <StoreInstallBadge activeTabUrl={activeTab?.url} />
+        <StoreInstallBadge activeTabUrl={activeTab?.url} onManageExtensions={onManageExtensions} />
 
         {/* URL bar with security indicator + tab title */}
         <div

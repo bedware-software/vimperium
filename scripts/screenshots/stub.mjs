@@ -7,6 +7,26 @@ export function installStub(data) {
   // Platform-specific rows and key names go by navigator.platform; the
   // frames show the Windows build wherever they are taken.
   Object.defineProperty(navigator, 'platform', { get: () => 'Win32' })
+  // A toolbar menu's frame (openDropdown below): main's part of dropdown.html.
+  if (window.top !== window && location.pathname.endsWith('/dropdown.html')) {
+    window.electronAPI = {
+      onDropdownPopupSpec: (cb) => {
+        setTimeout(() => cb(window.parent.__shots.dropdownSpec))
+        return () => {}
+      },
+      dropdownPopupEvent: () => {},
+      // The frame stays as big as it starts: shrunk to the menu's first
+      // measure, it clipped the menu, which measured smaller again.
+      dropdownPopupResize: () => {},
+    }
+    // Main's window is transparent round the menu.
+    addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style')
+      style.textContent = 'html, body, #root { background: transparent !important }'
+      document.head.appendChild(style)
+    })
+    return
+  }
   // A popup's frame (below) gets this script too: the API is the window's.
   if (window.top !== window) return
 
@@ -43,7 +63,8 @@ export function installStub(data) {
     downloadsRefresh: async () => data.downloads,
     downloadsFileIcon: async () => null,
     bookshelfList: async () => data.bookshelf,
-    listExtensions: async () => [],
+    listExtensions: async () => data.extensions ?? [],
+    extensionStoreVersion: async () => data.storeVersion ?? null,
     listExtensionCommands: async () => [],
     getBrowserActionState: async () => ({ partition: null, state: { actions: [] } }),
     getSidePanelState: async () => ({ extensionId: null }),
@@ -70,6 +91,18 @@ export function installStub(data) {
     detachedWindowDragStart: async () => false,
     detachedWindowDragEnd: async () => null,
     tabSetBounds: (bounds) => { shots.pageBounds = bounds },
+    // A toolbar menu (main's dropdown window): dropdown.html in a frame,
+    // under its button or at the pointer.
+    openDropdown: (spec) => {
+      shots.dropdownSpec = spec
+      const frame = document.createElement('iframe')
+      frame.dataset.shotsPopup = String(shots.popups.length)
+      const at = spec.anchor ? { x: spec.anchor.x, y: spec.anchor.y + spec.anchor.height + 4 } : spec.position
+      frame.style.cssText = `position:fixed;z-index:2147483000;border:0;background:transparent;width:520px;height:720px;left:${at.x}px;top:${at.y}px`
+      frame.src = '/dropdown.html'
+      document.body.appendChild(frame)
+      shots.popups.push({ width: 520, height: 720 })
+    },
   }
 
   window.electronAPI = new Proxy(known, {

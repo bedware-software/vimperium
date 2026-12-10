@@ -24,12 +24,12 @@ import { log } from '../log'
 // is above `prodversion`, so advertise the Chromium we actually embed.
 const CHROME_VERSION = process.versions.chrome || '125.0.0.0'
 
-function buildChromeUrl(extensionId: string): string {
+function buildChromeUrl(extensionId: string, response: 'redirect' | 'updatecheck' = 'redirect'): string {
   // Params mirror what stable Chrome sends for an on-demand install. `os` is
   // hardcoded to "linux" because the CDN doesn't actually gate on OS for
   // cross-platform extensions and our users run all three desktop OSes.
   const params = new URLSearchParams({
-    response: 'redirect',
+    response,
     os: 'linux',
     arch: 'x64',
     os_arch: 'x86_64',
@@ -44,14 +44,14 @@ function buildChromeUrl(extensionId: string): string {
   return `https://clients2.google.com/service/update2/crx?${params.toString()}`
 }
 
-function buildEdgeUrl(extensionId: string): string {
+function buildEdgeUrl(extensionId: string, response: 'redirect' | 'updatecheck' = 'redirect'): string {
   // Edge Add-ons CDN — same .crx format as Chrome, different host. Edge
   // requires a `prodversion` query param that looks like an Edge build
   // number; we pass a recent Stable build. Edge IDs also follow the
   // same 32-char [a-p] shape that Chrome IDs do, so the caller's regex
   // doesn't need to change.
   const params = new URLSearchParams({
-    response: 'redirect',
+    response,
     os: 'win',
     arch: 'x64',
     os_arch: 'x86_64',
@@ -149,4 +149,19 @@ function fetchFrom(url: string, source: 'chrome' | 'edge', ses: Session): Promis
     })
     request.end()
   })
+}
+
+/** The version the store offers now, from its update check (a few hundred
+ *  bytes, no CRX): Chrome's, else Edge's. Null when neither answers. */
+export async function fetchStoreVersion(extensionId: string, ses: Session): Promise<string | null> {
+  for (const [url, source] of [[buildChromeUrl(extensionId, 'updatecheck'), 'chrome'], [buildEdgeUrl(extensionId, 'updatecheck'), 'edge']] as const) {
+    try {
+      const xml = (await fetchFrom(url, source, ses)).toString('utf8')
+      const version = /<updatecheck\b[^>]*\bversion="([^"]+)"/.exec(xml)?.[1]
+      if (version) return version
+    } catch (err) {
+      log.info('store-version: no answer', { extensionId, source, err: String(err) })
+    }
+  }
+  return null
 }

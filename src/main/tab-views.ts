@@ -1669,6 +1669,19 @@ export function tabReload(tabId: string, ignoreCache: boolean): void {
   focusTabPage(rec)
 }
 
+/** Chrome's "Empty cache and hard reload": the cache is the profile's
+ *  session's, so every tab of the profile loses it, as in Chrome. */
+export async function tabEmptyCacheReload(tabId: string): Promise<void> {
+  const rec = tabs.get(tabId)
+  if (!rec) return
+  try {
+    await rec.view.webContents.session.clearCache()
+  } catch (err) {
+    log.warn('empty-cache-reload: clearCache failed', { tabId, err: String(err) })
+  }
+  tabReload(tabId, true)
+}
+
 /** Who is muted is kept by the renderer (lib/tab-audio.ts). */
 export function tabSetMuted(tabId: string, muted: boolean): void {
   const wc = tabs.get(tabId)?.view.webContents

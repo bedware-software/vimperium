@@ -16,6 +16,8 @@ export const ACTION_LABELS: Record<string, string> = {
   back: 'Navigate Back',
   forward: 'Navigate Forward',
   reload: 'Reload Page',
+  'hard-reload': 'Hard Reload Page',
+  'empty-cache-reload': 'Empty Cache and Hard Reload',
   'auto-reload': 'Reload Page on a Timer (On / Off)',
   settings: 'Open Settings',
   'page-devtools': 'Toggle Page Developer Tools',
