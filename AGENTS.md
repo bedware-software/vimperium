@@ -22,6 +22,10 @@ Defaults live in `src/shared/vim-default-keymap.ts`; saved keymaps are migrated,
 
 There are no tests: check a migration by running `migrateVimKeymap` on a hand-made old text with `npx tsx`.
 
+## Look comes from the design system
+
+Every control and surface is a `@bedware/ui` component on its tokens. No look of our own: no hand-built segmented controls, rows, plates or states, no overrides of `bw-*` classes in `globals.css`. If the design system lacks what a task needs (a component, a variant, a state), it is added in `bedware-design` first, the owner approves it there, and only then Vimperium uses it (owner, 2026-12-10). A bug in a `@bedware/ui` component is fixed in `bedware-design`, not patched here. Inventory of what still deviates: `docs/design-system-audit.md`.
+
 ## Checks
 
 All three must be clean before a change is done — a type error is fixed, never listed as known:
