@@ -68,6 +68,7 @@ import {
 } from './chrome-extensions-bridge'
 import { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { backfillOriginalManifests, loadEnabledExtensionsInto, readBgSourceWindow, rehydrateExtensionsOnStartup, getExtensionEntry, onExtensionDeactivated } from './extensions/manager'
+import { applyDnrRequestHeaders, applyDnrResponseHeaders, type DnrRequest } from './extensions/dnr'
 import { startSwCdpInspector, setSwCdpAuthHandler, CDP_PORT, type SwCdpAuthResponse } from './extensions/sw-cdp-inspector'
 import { startSwRpcServer, getSwRpcServerInfo, type SwRpcRoutes } from './extensions/sw-rpc-server'
 import { LEGACY_IPC_HOST, LEGACY_IPC_SCHEME } from './extensions/legacy-names'
@@ -1565,25 +1566,42 @@ function configureSession(ses: Electron.Session, partition: string): void {
   // the headers ourselves on the response.
   const extOriginByRequest = new Map<number, { origin: string; credentialed: boolean }>()
 
+  // Extensions' declarativeNetRequest modifyHeaders rules (extensions/dnr.ts).
+  const dnrRequest = (details: {
+    url: string
+    method: string
+    resourceType: string
+    webContentsId?: number
+    referrer: string
+  }, origin?: unknown): DnrRequest => ({
+    url: details.url,
+    method: details.method,
+    resourceType: details.resourceType,
+    webContentsId: details.webContentsId,
+    initiator: typeof origin === 'string' && origin !== 'null' ? origin : details.referrer || undefined,
+  })
+
   ses.webRequest.onBeforeSendHeaders(externalFilter, (details, callback) => {
-    const headers = { ...details.requestHeaders }
+    let headers = { ...details.requestHeaders }
     delete headers['X-Electron-Version']
     const origin = headers['Origin'] ?? headers['origin']
     if (typeof origin === 'string' && origin.startsWith('chrome-extension://')) {
       const credentialed = Boolean(headers['Cookie'] ?? headers['cookie'])
       extOriginByRequest.set(details.id, { origin, credentialed })
     }
+    headers = applyDnrRequestHeaders(partition, dnrRequest(details, origin), headers)
     callback({ requestHeaders: headers })
   })
 
   ses.webRequest.onHeadersReceived(externalFilter, (details, callback) => {
     const tracked = extOriginByRequest.get(details.id)
+    const dnrHeaders = applyDnrResponseHeaders(partition, dnrRequest(details), details.responseHeaders ?? {})
     if (!tracked) {
-      callback({})
+      callback(dnrHeaders ? { responseHeaders: dnrHeaders } : {})
       return
     }
     const headers: Record<string, string[]> = {}
-    for (const [k, v] of Object.entries(details.responseHeaders ?? {})) {
+    for (const [k, v] of Object.entries(dnrHeaders ?? details.responseHeaders ?? {})) {
       const lower = k.toLowerCase()
       // Drop server-set CORS allow headers — we replace them so a "*"
       // doesn't conflict with our credentialed allow-origin (the spec
