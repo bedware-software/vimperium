@@ -172,7 +172,7 @@ function normalizeVimKeymap(raw: unknown): string | null {
 
 /** The Vim keymap version this build writes, the one migrateVimKeymap
  *  below moves a saved keymap to. */
-export const VIM_KEYMAP_VERSION = 26
+export const VIM_KEYMAP_VERSION = 27
 
 /** Settings with the keymap's version stamp set for what's stored on this
  *  device: none without a keymap text, else the current version — every
@@ -325,6 +325,8 @@ export const DEFAULT_KEYBINDINGS: Record<string, string[]> = {
   'manage-extensions': [],
   'site-info': [],
   'auto-reload': [],
+  'hard-reload': [],
+  'empty-cache-reload': [],
   go: [],
   'dark-pages-menu': [],
   'dark-pages-settings': [],
@@ -551,7 +553,7 @@ function migrateNewKeybindingDefaults(): void {
  *  marker (steps: CLAUDE.md, "Changing a default Vim key"). */
 function migrateVimKeymap(): void {
   const raw = store as unknown as { get(key: string): unknown; set(key: string, value: unknown): void }
-  const marker = 'vim-keymap-v26'
+  const marker = 'vim-keymap-v27'
   const migratedList = raw.get('migratedKeybindingDefaults')
   const migrated = new Set(Array.isArray(migratedList) ? (migratedList as string[]) : [])
   if (migrated.has(marker)) return
@@ -565,7 +567,7 @@ function migrateVimKeymap(): void {
   if (saved && typeof saved.vimKeymap === 'string' && !alreadyCurrent) {
     // The text's own stamp, when a newer build wrote it (Cloud Sync brought
     // it before this device had that build), says better than the markers.
-    const byMarker = migrated.has('vim-keymap-v25') ? 25 : migrated.has('vim-keymap-v24') ? 24 : migrated.has('vim-keymap-v23') ? 23 : migrated.has('vim-keymap-v22') ? 22 : migrated.has('vim-keymap-v21') ? 21 : migrated.has('vim-keymap-v20') ? 20 : migrated.has('vim-keymap-v19') ? 19 : migrated.has('vim-keymap-v18') ? 18 : migrated.has('vim-keymap-v17') ? 17 : migrated.has('vim-keymap-v16') ? 16 : migrated.has('vim-keymap-v15') ? 15 : migrated.has('vim-keymap-v14') ? 14 : migrated.has('vim-keymap-v13') ? 13 : migrated.has('vim-keymap-v12') ? 12 : migrated.has('vim-keymap-v11') ? 11 : migrated.has('vim-keymap-v10') ? 10 : migrated.has('vim-keymap-v9') ? 9 : migrated.has('vim-keymap-v8') ? 8 : migrated.has('vim-keymap-v7') ? 7 : migrated.has('vim-keymap-v6') ? 6 : migrated.has('vim-keymap-v5') ? 5 : migrated.has('vim-keymap-v4') ? 4 : migrated.has('vim-keymap-v3') ? 3 : migrated.has('vim-keymap-v2') ? 2 : 1
+    const byMarker = migrated.has('vim-keymap-v26') ? 26 : migrated.has('vim-keymap-v25') ? 25 : migrated.has('vim-keymap-v24') ? 24 : migrated.has('vim-keymap-v23') ? 23 : migrated.has('vim-keymap-v22') ? 22 : migrated.has('vim-keymap-v21') ? 21 : migrated.has('vim-keymap-v20') ? 20 : migrated.has('vim-keymap-v19') ? 19 : migrated.has('vim-keymap-v18') ? 18 : migrated.has('vim-keymap-v17') ? 17 : migrated.has('vim-keymap-v16') ? 16 : migrated.has('vim-keymap-v15') ? 15 : migrated.has('vim-keymap-v14') ? 14 : migrated.has('vim-keymap-v13') ? 13 : migrated.has('vim-keymap-v12') ? 12 : migrated.has('vim-keymap-v11') ? 11 : migrated.has('vim-keymap-v10') ? 10 : migrated.has('vim-keymap-v9') ? 9 : migrated.has('vim-keymap-v8') ? 8 : migrated.has('vim-keymap-v7') ? 7 : migrated.has('vim-keymap-v6') ? 6 : migrated.has('vim-keymap-v5') ? 5 : migrated.has('vim-keymap-v4') ? 4 : migrated.has('vim-keymap-v3') ? 3 : migrated.has('vim-keymap-v2') ? 2 : 1
     const from = (typeof stamp === 'number' && Number.isInteger(stamp) && stamp > byMarker
       ? Math.min(stamp, VIM_KEYMAP_VERSION - 1)
       : byMarker) as Parameters<typeof migrateVimKeymapText>[1]
@@ -596,6 +598,7 @@ function migrateVimKeymap(): void {
   migrated.add('vim-keymap-v23')
   migrated.add('vim-keymap-v24')
   migrated.add('vim-keymap-v25')
+  migrated.add('vim-keymap-v26')
   migrated.add(marker)
   raw.set('migratedKeybindingDefaults', [...migrated])
 }
@@ -630,6 +633,7 @@ type VimKeymapVersion = Parameters<typeof migrateVimKeymapText>[1] | typeof VIM_
  *  Versions that added no command read as the newest that looks the same:
  *  v8 to v10 as v10, v3 to v5 as v5, v14 to v19 as v13, v21 as v20 (stamped since v13, so it isn't read here). */
 const VIM_KEYMAP_VERSION_MARKS: ReadonlyArray<readonly [VimKeymapVersion, readonly string[]]> = [
+  [27, ['hard-reload', 'empty-cache-reload']],
   [26, ['one-command']],
   [24, ['go']],
   [23, ['auto-reload']],

@@ -164,9 +164,11 @@ toggle-bookshelf    tb
 " address bar, the address in place. <C-6> goes back to the tab you were on before this one
 " (vim's alternate buffer), and again returns. . does the last change
 " again: a tab closed, a row moved, the zoom, a number in the address.
-" r reloads the page. R has it reload by itself: a menu at the Reload
+" r reloads the page, gr reloads it hard (past the cache), gR empties the
+" profile's cache first. R has it reload by itself: a menu at the Reload
 " button asks how often — a second, 5, 10… or your own — and R again
-" stops it. Each tab has its own; the button shows how often.
+" stops it. Each tab has its own; the button shows how often. A right
+" click on the button has all of these.
 " <Space> is Go: a box low in the window for the page's links, buttons
 " and tabs. Type a part of what one says — every match lights up, one of
 " them the pick; the arrows move the pick, <CR> presses it as a mouse
@@ -194,6 +196,8 @@ copy-url            y
 paste-url
 paste-url-new-tab   P
 reload              r
+hard-reload         gr
+empty-cache-reload  gR
 auto-reload         R
 settings            ,
 page-devtools       I
@@ -563,6 +567,9 @@ const NEW_IN_V24 = new Set(['go'])
 /** Commands v26 added. Their keys yield to an owner's as v12's do. */
 const NEW_IN_V26 = new Set(['one-command'])
 
+/** Commands v27 added. Their keys yield to an owner's as v12's do. */
+const NEW_IN_V27 = new Set(['hard-reload', 'empty-cache-reload'])
+
 /** v17 defaults of the commands v18 rebound: Search Everything's filters,
  *  back on p w g t. */
 const V17_DEFAULT_KEYS: Record<string, string> = {
@@ -689,7 +696,7 @@ function sameKeys(a: string, b: string): boolean {
  */
 export function migrateVimKeymap(
   saved: string,
-  fromVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25,
+  fromVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26,
   log: (message: string) => void = () => {},
 ): string | null {
   // What the owner had, by the old name.
@@ -726,7 +733,7 @@ export function migrateVimKeymap(
   // Whether the saved keymap's version had the command: one it lacks isn't
   // missing because its owner unbound it.
   const existed = (command: string): boolean =>
-    (fromVersion <= 25 && NEW_IN_V26.has(command)) || (fromVersion <= 23 && NEW_IN_V24.has(command)) || (fromVersion <= 22 && NEW_IN_V23.has(command)) || (fromVersion <= 21 && NEW_IN_V22.has(command)) || (fromVersion <= 19 && NEW_IN_V20.has(command)) || (fromVersion <= 12 && NEW_IN_V13.has(command)) || (fromVersion <= 11 && NEW_IN_V12.has(command)) || (fromVersion <= 10 && NEW_IN_V11.has(command)) || (fromVersion <= 7 && NEW_IN_V8.has(command)) || (fromVersion <= 6 && NEW_IN_V7.has(command)) || (fromVersion <= 5 && NEW_IN_V6.has(command)) ? false
+    (fromVersion <= 26 && NEW_IN_V27.has(command)) || (fromVersion <= 25 && NEW_IN_V26.has(command)) || (fromVersion <= 23 && NEW_IN_V24.has(command)) || (fromVersion <= 22 && NEW_IN_V23.has(command)) || (fromVersion <= 21 && NEW_IN_V22.has(command)) || (fromVersion <= 19 && NEW_IN_V20.has(command)) || (fromVersion <= 12 && NEW_IN_V13.has(command)) || (fromVersion <= 11 && NEW_IN_V12.has(command)) || (fromVersion <= 10 && NEW_IN_V11.has(command)) || (fromVersion <= 7 && NEW_IN_V8.has(command)) || (fromVersion <= 6 && NEW_IN_V7.has(command)) || (fromVersion <= 5 && NEW_IN_V6.has(command)) ? false
     : fromVersion >= 3
       ? !(command in RENAMED_IN_V3)
       : !NEW_IN_V3.has(command) && !(fromVersion === 1 && NEW_IN_V2.has(command))
@@ -842,6 +849,7 @@ export function migrateVimKeymap(
     ...(fromVersion <= 23 ? NEW_IN_V24 : []),
     ...(fromVersion <= 24 ? Object.keys(V24_DEFAULT_KEYS) : []),
     ...(fromVersion <= 25 ? NEW_IN_V26 : []),
+    ...(fromVersion <= 26 ? NEW_IN_V27 : []),
   ])
   // Commands that lost every key that way, with what took them ("dd (your
   // d, half-page-down)").

@@ -211,6 +211,8 @@ const DEFAULT_KEYBINDINGS: Record<string, string[]> = {
   'manage-extensions': [],
   'site-info': [],
   'auto-reload': [],
+  'hard-reload': [],
+  'empty-cache-reload': [],
   go: [],
   'dark-pages-menu': [],
   'dark-pages-settings': [],

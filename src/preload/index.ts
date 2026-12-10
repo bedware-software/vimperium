@@ -259,6 +259,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   tabGoForward: (tabId: string): Promise<void> => ipcRenderer.invoke('tab:go-forward', tabId),
   tabReload: (tabId: string, ignoreCache = false): Promise<void> =>
     ipcRenderer.invoke('tab:reload', tabId, ignoreCache),
+  tabEmptyCacheReload: (tabId: string): Promise<void> => ipcRenderer.invoke('tab:empty-cache-reload', tabId),
   tabSetAutoReload: (tabId: string, seconds: number): Promise<void> =>
     ipcRenderer.invoke('tab:auto-reload', tabId, seconds),
   tabSetMuted: (tabId: string, muted: boolean): Promise<void> => ipcRenderer.invoke('tab:set-muted', tabId, muted),
@@ -303,6 +304,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Extensions
   listExtensions: (): Promise<unknown[]> => ipcRenderer.invoke('extensions:list'),
+  extensionStoreVersion: (extensionId: string): Promise<string | null> => ipcRenderer.invoke('extensions:store-version', extensionId),
   installExtension: (idOrUrl: string): Promise<unknown> => ipcRenderer.invoke('extensions:install', idOrUrl),
   inspectExtension: (idOrUrl: string): Promise<unknown> => ipcRenderer.invoke('extensions:inspect', idOrUrl),
   discardExtensionPreview: (extensionId: string): Promise<void> =>

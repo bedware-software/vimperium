@@ -42,6 +42,7 @@ import { HttpAuthDialog } from './components/HttpAuthDialog'
 import { DOWNLOADS_FIND_EVENT, DOWNLOADS_RELOAD_EVENT } from './components/DownloadsPage'
 import { BANGS_FIND_EVENT, BANGS_RELOAD_EVENT } from './components/BangsPage'
 import { BANGS_URL, BOOKSHELF_URL, DOWNLOADS_URL, internalPageOf, isInternalUrl } from './lib/internal-pages'
+import { RUN_ACTION_EVENT } from './lib/run-action'
 import { runInternalPageCommand } from './lib/internal-page-commands'
 import { resolveFamily, resolveVariantId, normalizeLightVariant, normalizeDarkVariant, normalizeDensity, applyDensity, type ThemeChoice, type Density } from './lib/theme'
 import { applyVimIndicator, normalizeVimIndicator, type VimIndicator } from './lib/vim-indicator'
@@ -377,6 +378,7 @@ declare global {
       tabGoBack?: (tabId: string) => Promise<void>
       tabGoForward?: (tabId: string) => Promise<void>
       tabReload?: (tabId: string, ignoreCache?: boolean) => Promise<void>
+      tabEmptyCacheReload?: (tabId: string) => Promise<void>
       tabSetAutoReload?: (tabId: string, seconds: number) => Promise<void>
       tabSetMuted?: (tabId: string, muted: boolean) => Promise<void>
       tabStop?: (tabId: string) => Promise<void>
@@ -401,6 +403,7 @@ declare global {
 
       // Extensions
       listExtensions?: () => Promise<unknown[]>
+      extensionStoreVersion?: (extensionId: string) => Promise<string | null>
       installExtension?: (idOrUrl: string) => Promise<unknown>
       inspectExtension?: (idOrUrl: string) => Promise<unknown>
       discardExtensionPreview?: (extensionId: string) => Promise<void>
@@ -1205,7 +1208,9 @@ export default function App() {
           if (s.activeTabId) window.electronAPI.tabGoForward?.(s.activeTabId)
           break
         }
-        case 'reload': {
+        case 'reload':
+        case 'hard-reload':
+        case 'empty-cache-reload': {
           if (!s.activeTabId) break
           if (internalPageOf(s.getActiveTab()?.url) === 'downloads') {
             window.dispatchEvent(new Event(DOWNLOADS_RELOAD_EVENT))
@@ -1215,13 +1220,11 @@ export default function App() {
             window.dispatchEvent(new Event(BANGS_RELOAD_EVENT))
             break
           }
-          // Reload, not re-navigate. Going through tabNavigate(currentUrl)
-          // would push a fresh history entry every time the user hits Cmd+R
-          // and diverge from the URL-bar-Enter-on-unchanged-URL path, which
-          // already lands here via tabReload. Match Chrome's behaviour and
-          // keep all three refresh entry points (Cmd+R, refresh icon,
-          // Enter on unchanged URL) on the same call.
-          window.electronAPI.tabReload?.(s.activeTabId, true)
+          // Reload, not re-navigate: tabNavigate(currentUrl) would push a
+          // history entry on every reload. Chrome's three: reload revalidates
+          // from the cache, hard ignores it, the last empties the profile's.
+          if (action === 'empty-cache-reload') window.electronAPI.tabEmptyCacheReload?.(s.activeTabId)
+          else window.electronAPI.tabReload?.(s.activeTabId, action === 'hard-reload')
           break
         }
         case 'auto-reload':
@@ -1437,6 +1440,12 @@ export default function App() {
       log.event('shortcut received', action)
       handleAction(action)
     })
+    // A command run from the window's own buttons (the Reload menu, Toolbar.tsx).
+    const onRunAction = (e: Event): void => {
+      const action = (e as CustomEvent<string>).detail
+      if (typeof action === 'string') handleAction(action)
+    }
+    window.addEventListener(RUN_ACTION_EVENT, onRunAction)
 
     const cleanupState = window.electronAPI.onStateUpdated((state) => {
       log.ipc('state:updated received from another window')
@@ -1589,6 +1598,7 @@ export default function App() {
 
     return () => {
       cleanupShortcut()
+      window.removeEventListener(RUN_ACTION_EVENT, onRunAction)
       cleanupState()
       cleanupPopup()
       cleanupBackground()

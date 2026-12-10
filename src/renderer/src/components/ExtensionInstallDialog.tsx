@@ -5,6 +5,7 @@ import { ExtensionPermissionList } from './ExtensionPermissionList'
 import { describeExtensionPermissions } from '../lib/extension-permissions'
 import { useYesNoKeys } from '../lib/dialog-keys'
 import { Button, Hint, LinkButton, Dot } from '@bedware/ui'
+import { isNewerVersion } from '../lib/extension-version'
 
 export interface ExtensionInstallPreview {
   id: string
@@ -48,7 +49,10 @@ export function ExtensionInstallDialog({ preview, installing, error, onConfirm, 
 
   const warnings = describeExtensionPermissions(preview)
   const update = preview.installedVersion !== null
-  const title = update ? `Reinstall “${preview.name}”?` : `Add “${preview.name}”?`
+  // The same install either way; a newer download is an update.
+  const newer = update && isNewerVersion(preview.version, preview.installedVersion!)
+  const verb = newer ? 'Update' : update ? 'Reinstall' : null
+  const title = verb ? `${verb} “${preview.name}”?` : `Add “${preview.name}”?`
 
   return (
     <DetachedWindow
@@ -137,7 +141,7 @@ export function ExtensionInstallDialog({ preview, installing, error, onConfirm, 
             disabled={installing}
           >
             {installing && <Loader2 size={12} className="animate-spin" />}
-            {installing ? 'Installing…' : update ? 'Reinstall' : 'Add extension'}
+            {installing ? 'Installing…' : verb ?? 'Add extension'}
           </Button>
         </div>
       </div>

@@ -51,6 +51,9 @@ export type IconName =
   | 'ExternalLink'
   | 'Image'
   | 'Code'
+  | 'Timer'
+  | 'Eraser'
+  | 'RefreshCcwDot'
 
 export interface DropdownItem {
   id: string

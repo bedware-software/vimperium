@@ -50,6 +50,8 @@ const SHORT_LABELS: Record<string, string> = {
   'page-top': 'Top',
   'focus-input': 'Text field',
   'set-comment': 'Comment',
+  'hard-reload': 'Hard reload',
+  'empty-cache-reload': 'Empty cache, reload',
 }
 
 // Shown only once the prefix has been held this long, so a quick dd or gg

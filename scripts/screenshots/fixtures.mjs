@@ -87,13 +87,13 @@ function profiles() {
 
 /** The saved state main would load, with the active tab showing `url` — a
  *  web page by default, or one of the app's own pages (vimperium://…). */
-export function stateFor(url) {
+export function stateFor(url, titleOf) {
   const all = profiles()
   const ws = all[0].workspaces[0]
   if (url) {
     const page = url.startsWith('vimperium://') ? url.slice('vimperium://'.length) : ''
     const title = page ? page[0].toUpperCase() + page.slice(1) : 'New Tab'
-    ws.tabs[0] = { ...ws.tabs[0], url, title, favicon: '' }
+    ws.tabs[0] = { ...ws.tabs[0], url, title: titleOf ?? title, favicon: '' }
   }
   ws.lastActiveTabId = WEB_TAB
   return { profiles: all, activeProfileId: 'p1', activeWorkspaceId: 'w1', activeTabGroupId: null, activeTabId: WEB_TAB }
