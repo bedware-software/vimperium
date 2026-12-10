@@ -25,6 +25,7 @@ body{margin:0;font:13px sans-serif;background:#fff;color:#222}
 <div class="p"><b>ring: border #fff</b><div class="av"><div class="badge" data-probe data-at="border" data-expect="dark" style="border:2px solid #fff">+</div></div></div>
 <div class="p" style="background:#f3f6f9"><b>ring: border = card</b><div class="av"><div class="badge" data-probe data-at="border" data-expect="dark" style="border:3px solid #f3f6f9">+</div></div></div>
 <div class="p"><b>ring: box-shadow #fff</b><div class="av"><div class="badge" data-probe data-at="shadow" data-expect="dark" style="box-shadow:0 0 0 2px #fff">+</div></div></div>
+<div class="p"><b>ring: svg stroke = card</b><svg style="position:absolute;right:30px;bottom:30px" width="50" height="50" viewBox="0 0 50 50" fill="none"><circle cx="22" cy="22" r="18" fill="#cbe6ff"/><rect data-probe data-at="stroke" data-expect="dark" x="28.75" y="28.75" width="22.5" height="22.5" rx="11.25" stroke="white" stroke-width="2.5"/><circle cx="40" cy="40" r="10" fill="#4799e3"/><path data-probe data-at="center" data-expect="light" d="M39 34h2v12h-2zM34 39h12v2h-12z" fill="white"/></svg></div>
 <div class="p"><b>visible border stays</b><div class="av"><div class="badge" data-probe data-at="border" data-expect="light" style="border:2px solid #ccc">+</div></div></div>
 </div>
 <script>

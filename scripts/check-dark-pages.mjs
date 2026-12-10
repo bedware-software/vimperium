@@ -85,8 +85,8 @@ app.whenReady().then(async () => {
         const at = e.dataset.at
         const label = (e.closest('.p').querySelector('b') || e.closest('.p')).textContent.trim().slice(0, 24)
         return { label, expect: e.dataset.expect,
-          x: at === 'border' ? r.left + r.width / 2 : at === 'shadow' ? r.right + 1 : r.right - 12,
-          y: at === 'border' ? r.top + 1 : at === 'shadow' ? r.top + r.height / 2 : r.top + 12 }
+          x: at === 'border' || at === 'stroke' || at === 'center' ? r.left + r.width / 2 : at === 'shadow' ? r.right + 1 : r.right - 12,
+          y: at === 'border' ? r.top + 1 : at === 'stroke' ? r.top : at === 'center' ? r.top + r.height / 2 : at === 'shadow' ? r.top + r.height / 2 : r.top + 12 }
       })`)
       console.log(fixes ? '\nwith the fixes' : 'Chromium alone')
       for (const p of probes) {

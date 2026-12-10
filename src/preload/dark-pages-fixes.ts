@@ -10,6 +10,7 @@ import {
   DARK_BACKDROP_ATTR,
   DARK_CUTOUT_ATTR,
   DARK_CUTOUT_COLOR_ATTR,
+  DARK_STROKE_ATTR,
   isLightBackdrop,
   type SampleRequest,
 } from '../shared/dark-pages-fixes'
@@ -18,8 +19,9 @@ type Rgba = [number, number, number, number]
 type BackdropKind = 'dim' | 'invert' | 'before' | 'after'
 interface Behind { c: Rgba; small: boolean }
 
-const SCAN_DELAY_MS = 900
-const SCAN_MIN_GAP_MS = 1500
+// Short: until a scan the backdrop shows light.
+const SCAN_DELAY_MS = 250
+const SCAN_MIN_GAP_MS = 600
 /** A backdrop found dark this many times is left alone: a canvas a page
  *  paints late gets a few looks, not one per mutation forever. */
 const BACKDROP_TRIES = 4
@@ -81,6 +83,11 @@ export function createDarkPagesFixes(): DarkPagesFixes {
   function checkCutout(el: Element): void {
     if (checked.has(el) || !el.isConnected) return
     checked.add(el)
+    if (el instanceof SVGGeometryElement) {
+      if (isCutoutStroke(el)) el.setAttribute(DARK_STROKE_ATTR, '')
+      else el.removeAttribute(DARK_STROKE_ATTR)
+      return
+    }
     const width = cutoutWidth(el)
     if (width) {
       el.setAttribute(DARK_CUTOUT_ATTR, `${width}px`)
@@ -89,6 +96,19 @@ export function createDarkPagesFixes(): DarkPagesFixes {
       el.removeAttribute(DARK_CUTOUT_ATTR)
       el.removeAttribute(DARK_CUTOUT_COLOR_ATTR)
     }
+  }
+
+  /** An outline-only shape stroked in the colour of what's behind its svg
+   *  (the ring between an icon and its badge). Fills are left alone: a
+   *  white plus on a badge is white whatever's behind. */
+  function isCutoutStroke(el: SVGGeometryElement): boolean {
+    const cs = getComputedStyle(el)
+    if (cs.fill !== 'none' && !(parseColor(cs.fill)?.[3] === 0)) return false
+    const c = parseColor(cs.stroke)
+    if (!c || c[3] < 0.95 || !(parseFloat(cs.strokeWidth) > 0)) return false
+    const svg = el.ownerSVGElement
+    const behind = colorsBehind(svg?.parentElement ?? null)
+    return behind.length > 0 && sameColor(c, behind[0].c)
   }
 
   /** The width of a border in the colour of what's behind the element, 0 if

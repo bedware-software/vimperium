@@ -15,12 +15,15 @@ export const DARK_BACKDROP_ATTR = 'data-vimperium-dark-backdrop'
  *  colour over it is darkened like a background. */
 export const DARK_CUTOUT_ATTR = 'data-vimperium-dark-cutout'
 export const DARK_CUTOUT_COLOR_ATTR = 'data-vimperium-dark-cutout-color'
+/** The same ring drawn by an svg shape's stroke: Chromium keeps a light
+ *  stroke light and lightens a dark one, so the shape is inverted after it. */
+export const DARK_STROKE_ATTR = 'data-vimperium-dark-stroke'
 
 export function darkFixesCss(): string {
   // #121212 is what Chromium darkens white to; invert(.93) takes white there.
   return [
     `[${DARK_BACKDROP_ATTR}="dim"] { box-shadow: inset 0 0 0 100vmax rgb(18 18 18 / 0.9) !important; }`,
-    `[${DARK_BACKDROP_ATTR}="invert"], [${DARK_BACKDROP_ATTR}="before"]::before, [${DARK_BACKDROP_ATTR}="after"]::after { filter: invert(0.93) hue-rotate(180deg) !important; }`,
+    `[${DARK_BACKDROP_ATTR}="invert"], [${DARK_STROKE_ATTR}], [${DARK_BACKDROP_ATTR}="before"]::before, [${DARK_BACKDROP_ATTR}="after"]::after { filter: invert(0.93) hue-rotate(180deg) !important; }`,
     `[${DARK_CUTOUT_ATTR}] { outline: attr(${DARK_CUTOUT_ATTR} type(<length>)) solid attr(${DARK_CUTOUT_COLOR_ATTR} type(<color>)) !important;`
       + ` outline-offset: calc(-1 * attr(${DARK_CUTOUT_ATTR} type(<length>))) !important; }`,
   ].join('\n')
