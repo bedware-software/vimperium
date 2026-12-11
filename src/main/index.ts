@@ -15,7 +15,7 @@ import { removeBorderFromAllWindows, setWindowBorderColor } from './window-borde
 import './extensions/patch-lib-deps'
 import { app, BrowserWindow, crashReporter, ipcMain, session, Menu, nativeImage, screen, protocol, systemPreferences, webContents as allWebContents } from 'electron'
 import { dirname, isAbsolute, join, resolve } from 'path'
-import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'fs'
 import { pathToFileURL } from 'url'
 import { is } from '@electron-toolkit/utils'
 import { registerIpcHandlers, registerDetachedPopup, modalPopupOf } from './ipc'
@@ -1523,40 +1523,41 @@ export function resolvePermissionRequest(
   pending.settle(decision === 'allow')
 }
 
-// Cloudflare refuses Claude's voice socket from the side panel (403,
-// cf-mitigated) though a tab passes. A few seconds of Chromium's net log
-// around it: the refusal line, the request headers, and only the NAMES of
-// the cookies sent. Sensitive capture is needed for cookie names; the file
-// is read here and deleted, values never reach the app log.
-let handshakeCapture = false
-function captureRefusedHandshake(ses: Electron.Session, from: string): void {
-  if (handshakeCapture || ses.netLog.currentlyLogging) return
-  handshakeCapture = true
-  const file = join(app.getPath('temp'), `vimperium-ws-${Date.now()}.json`)
-  ses.netLog
-    .startLogging(file, { captureMode: 'includeSensitive' })
-    .then(() => new Promise((r) => setTimeout(r, 4000)))
-    .then(() => ses.netLog.stopLogging())
-    .then(() => {
-      const text = readFileSync(file, 'utf8')
-      const found = [...new Set(text.match(/Error during WebSocket handshake[^"]*|Unexpected response code: \d+/g) ?? [])]
-      const raw = /"headers":(\[(?:"(?:[^"\\]|\\.)*",?)*\]),"line":"GET \/api\/ws\//.exec(text)?.[1]
-      const headers: string[] = raw ? JSON.parse(raw) : []
-      const cookieLine = headers.find((h) => /^cookie:/i.test(h)) ?? ''
-      const cookieNames = cookieLine
-        .replace(/^cookie:\s*/i, '')
-        .split(';')
-        .map((c) => c.split('=')[0].trim())
-        .filter(Boolean)
-        .sort()
-      const request = headers.filter((h) => !/^(cookie|authorization):/i.test(h))
-      log.info('websocket handshake (net log)', { from, found, request, cookieNames })
-    })
-    .catch((err) => log.warn('websocket net log failed', { err: String(err) }))
-    .finally(() => {
-      handshakeCapture = false
-      try { unlinkSync(file) } catch { /* not written */ }
-    })
+// A site framed in an extension page (Claude in Chrome's side panel frames
+// claude.ai) is first-party in Chrome; Electron treats it as third-party and
+// leaves out its SameSite cookies, so Cloudflare refuses the voice socket
+// (403, cf-mitigated). For a WebSocket the frame opens to its own site, send
+// that site's full cookie set as a tab would. A Cookie header set here
+// replaces the one the network stack would add.
+function isSiteSocketInExtensionPage(
+  details: Electron.OnBeforeSendHeadersListenerDetails,
+  origin: unknown,
+): boolean {
+  if (!details.url.startsWith('wss://') || typeof origin !== 'string' || !origin.startsWith('https://')) return false
+  if (!(details.webContents?.getURL() ?? '').startsWith('chrome-extension://')) return false
+  try {
+    return new URL(origin).host === new URL(details.url).host
+  } catch {
+    return false
+  }
+}
+
+async function withFirstPartyCookies(
+  ses: Electron.Session,
+  url: string,
+  headers: Record<string, string>,
+): Promise<Record<string, string>> {
+  try {
+    const cookies = await ses.cookies.get({ url: url.replace(/^wss:/, 'https:') })
+    if (cookies.length === 0) return headers
+    const out = { ...headers }
+    for (const k of Object.keys(out)) if (k.toLowerCase() === 'cookie') delete out[k]
+    out['Cookie'] = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
+    return out
+  } catch (err) {
+    log.warn('first-party cookies for socket failed', { err: String(err) })
+    return headers
+  }
 }
 
 /** Configure a session: strip Electron branding from the UA, gate site
@@ -1633,27 +1634,14 @@ function configureSession(ses: Electron.Session, partition: string): void {
       extOriginByRequest.set(details.id, { origin, credentialed })
     }
     headers = applyDnrRequestHeaders(partition, dnrRequest(details, origin), headers)
-    if (details.url.startsWith('wss://claude.ai/api/ws/')) {
-      // Top page's origin: a tab shows claude.ai, the side panel chrome-extension://.
-      const top = details.webContents?.getURL() ?? ''
-      captureRefusedHandshake(ses, top.split('/').slice(0, 3).join('/') || 'unknown')
-    }
-    if (details.url.startsWith('ws')) {
-      log.info('websocket open', {
-        url: details.url.split('?')[0],
-        origin,
-        resourceType: details.resourceType,
-        webContentsId: details.webContentsId,
-        authorization: Boolean(headers['Authorization'] ?? headers['authorization']),
-      })
+    if (isSiteSocketInExtensionPage(details, origin)) {
+      withFirstPartyCookies(ses, details.url, headers).then((h) => callback({ requestHeaders: h }))
+      return
     }
     callback({ requestHeaders: headers })
   })
 
   ses.webRequest.onHeadersReceived(externalFilter, (details, callback) => {
-    if (details.url.startsWith('ws')) {
-      log.info('websocket answer', { url: details.url.split('?')[0], statusCode: details.statusCode })
-    }
     const tracked = extOriginByRequest.get(details.id)
     const dnrHeaders = applyDnrResponseHeaders(partition, dnrRequest(details), details.responseHeaders ?? {})
     if (!tracked) {
@@ -1742,9 +1730,6 @@ function configureSession(ses: Electron.Session, partition: string): void {
   ses.webRequest.onCompleted(bothFilter, (details) => {
     if (!isIpcUrl(details.url)) {
       dropTracked(details)
-      if (details.url.startsWith('ws')) {
-        log.info('websocket done', { url: details.url.split('?')[0], statusCode: details.statusCode })
-      }
       return
     }
     // Track even successful IPC requests so we can correlate
