@@ -17,7 +17,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronRight, Download, FolderMinus, FolderPlus,
+  Archive, ArchiveRestore, BookOpen, Download, FolderMinus, FolderPlus,
   Loader2, Pencil, Plus, Trash2, WifiOff, X,
 } from 'lucide-react'
 import { getSidebarOrder, useAppStore, type AppState } from '../store/app-store'
@@ -39,7 +39,7 @@ import { keyTokenFromEvent } from '../lib/vim-keymap'
 import { log } from '../lib/log'
 import type { VimKeymap } from '../lib/vim-keymap'
 import type { VimMode } from '../lib/vim-mode'
-import { Button, Count, GroupTitle, IconButton, Kbd, TreeDrop, TreeGroup, TreeList, TreeRow } from '@bedware/ui'
+import { Button, Count, GroupTitle, IconButton, Kbd, TreeDrop, TreeEmpty, TreeGroup, TreeList, TreeRow, TreeSection } from '@bedware/ui'
 
 export interface BookshelfPageProps {
   /** The profile this window belongs to: its shelf is the one shown. */
@@ -1046,7 +1046,6 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
   const isDropAtEnd = (container: string): boolean =>
     drop?.type === 'reading' && !drop.into && drop.container === container && drop.beforeId === null
 
-  const cursorClass = 'bg-selected text-accent-foreground'
 
   const renderRow = (r: Reading, container: string) => {
     const row: ShelfRow = { kind: 'reading', id: r.id, reading: r, container }
@@ -1079,6 +1078,7 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
           current={isCursor}
           picked={selected && !isCursor}
           ghost={dragged}
+          muted={isArchived}
           title={r.url}
           lead={rowHint(row)}
           icon={<TabFavicon favicon={r.favicon} />}
@@ -1181,7 +1181,7 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
           }
         >
           {items.length === 0 ? (
-            <div data-drop-into={g.id} className="px-3 py-2 text-xs text-muted-foreground/60">Drop readings here</div>
+            <TreeEmpty data-drop-into={g.id} dropTarget={isDropInto(g.id)}>Drop readings here</TreeEmpty>
           ) : (
             <>
               {items.map((r) => renderRow(r, g.id))}
@@ -1285,46 +1285,40 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
                 </div>
               )}
 
-              <div
-                // Once it's empty, the whole strip takes a drop back into To Read.
-                {...(view.ungrouped.length === 0 && !q ? { 'data-drop-into': UNGROUPED } : {})}
-                className={`rounded-lg transition-colors ${isDropInto(UNGROUPED) ? 'ring-1 ring-inset ring-ink/50 bg-primary/5' : ''}`}
-              >
-                {view.ungrouped.length === 0 && !q && (
-                  <div className="px-3 py-2 text-xs text-muted-foreground/60">
-                    {drag?.type === 'reading' ? 'Drop here to take it out of its group' : 'Every reading is in a group'}
-                  </div>
-                )}
-                {view.ungrouped.map((r) => renderRow(r, UNGROUPED))}
-                {isDropAtEnd(UNGROUPED) && view.ungrouped.length > 0 && <TreeDrop />}
-              </div>
+              {/* Once To Read is empty, this row takes a drop back into it. */}
+              {view.ungrouped.length === 0 && !q && (
+                <TreeEmpty data-drop-into={UNGROUPED} dropTarget={isDropInto(UNGROUPED)}>
+                  {drag?.type === 'reading' ? 'Drop here to take it out of its group' : 'Every reading is in a group'}
+                </TreeEmpty>
+              )}
+              {view.ungrouped.map((r) => renderRow(r, UNGROUPED))}
+              {isDropAtEnd(UNGROUPED) && view.ungrouped.length > 0 && <TreeDrop />}
 
               {view.groups.map(renderGroup)}
               {drop?.type === 'group' && drop.beforeId === null && view.groups.length > 0 && <TreeDrop />}
 
               {view.archived.length > 0 && (
-                <div className="mt-5">
-                  <div
-                    data-drop-into={ARCHIVE_ROW_ID}
-                    data-shelf-row={ARCHIVE_ROW_ID}
-                    role="option"
-                    aria-selected={archiveIsCursor}
-                    aria-expanded={view.archiveOpen}
-                    onMouseMove={() => hoverRow(ARCHIVE_ROW_ID)}
-                    onClick={() => { setCursorId(ARCHIVE_ROW_ID); if (!q) setArchiveCollapsed((v) => !v) }}
-                    className={`relative flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider ${
-                      isDropInto(ARCHIVE_ROW_ID)
-                        ? 'bg-primary/30 ring-1 ring-inset ring-ink/40 text-foreground'
-                        : archiveIsCursor ? cursorClass : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
-                    }`}
-                  >
-                    {rowHint(archiveRow)}
-                    {view.archiveOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                    Archive · {view.archived.length}
-                  </div>
-                  {view.archiveOpen && view.archived.map((r) => renderRow(r, ARCHIVE_ROW_ID))}
-                  {view.archiveOpen && isDropAtEnd(ARCHIVE_ROW_ID) && <TreeDrop />}
-                </div>
+                <TreeSection
+                  className="mt-5"
+                  title="Archive"
+                  count={view.archived.length}
+                  expanded={view.archiveOpen}
+                  current={archiveIsCursor}
+                  dropTarget={isDropInto(ARCHIVE_ROW_ID)}
+                  lead={rowHint(archiveRow)}
+                  headProps={{
+                    ...({ 'data-drop-into': ARCHIVE_ROW_ID, 'data-shelf-row': ARCHIVE_ROW_ID } as React.HTMLAttributes<HTMLDivElement>),
+                    onMouseMove: () => hoverRow(ARCHIVE_ROW_ID),
+                  }}
+                  onHeadClick={() => { setCursorId(ARCHIVE_ROW_ID); if (!q) setArchiveCollapsed((v) => !v) }}
+                >
+                  {view.archiveOpen && (
+                    <>
+                      {view.archived.map((r) => renderRow(r, ARCHIVE_ROW_ID))}
+                      {isDropAtEnd(ARCHIVE_ROW_ID) && <TreeDrop />}
+                    </>
+                  )}
+                </TreeSection>
               )}
             </>
           )}

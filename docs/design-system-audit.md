@@ -35,5 +35,5 @@ Missing from the design system — a second round in bedware-design, owner picks
 - [x] (0.11.0) A row's title that opens what it names (text, underline on hover): Downloads' file name (`DownloadsPage.tsx` ~886). `LinkButton` colours it as a link.
 - [x] (0.11.0) A clickable hint in a hint bar: the place page's "Open in <browser>" (`PlacePage.tsx` ~644). `Hint` is not a control.
 - [x] (0.12.0) Sidebar and Bookshelf rows → TreeList / TreeRow / TreeGroup / TreeDrop / TreeNewRow; the sidebar's own CSS (label column, guide lines, group-row padding, density padding) deleted from globals.css.
-- [ ] Bookshelf still hand-made: the Archive fold header, the To Read drop strip's ring, an archived reading's 60% fade.
+- [x] (0.13.0) Bookshelf's Archive fold header → TreeSection; the empty-list rows and their drop highlight → TreeEmpty; an archived reading's fade → TreeRow muted.
 - [ ] Lost with the tree, DS has no equivalent: the current row's cap in accent, New Tab's key in the label column while the keys' help is open (now on hover).
