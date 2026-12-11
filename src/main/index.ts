@@ -1523,27 +1523,34 @@ export function resolvePermissionRequest(
   pending.settle(decision === 'allow')
 }
 
-/** Configure a session: strip Electron branding from the UA, gate site
- *  permissions, apply proxy settings. Applied to both the default session and
- *  partitioned webview sessions. */
-// A refused WebSocket handshake reaches webRequest and CDP only as
-// ERR_FAILED; Chromium's net log keeps "Unexpected response code: N". A few
-// seconds of it around Claude's voice socket; the log strips auth headers.
+// Cloudflare refuses Claude's voice socket from the side panel (403,
+// cf-mitigated) though a tab passes. A few seconds of Chromium's net log
+// around it: the refusal line, the request headers, and only the NAMES of
+// the cookies sent. Sensitive capture is needed for cookie names; the file
+// is read here and deleted, values never reach the app log.
 let handshakeCapture = false
-function captureRefusedHandshake(ses: Electron.Session): void {
+function captureRefusedHandshake(ses: Electron.Session, from: string): void {
   if (handshakeCapture || ses.netLog.currentlyLogging) return
   handshakeCapture = true
   const file = join(app.getPath('temp'), `vimperium-ws-${Date.now()}.json`)
   ses.netLog
-    .startLogging(file)
+    .startLogging(file, { captureMode: 'includeSensitive' })
     .then(() => new Promise((r) => setTimeout(r, 4000)))
     .then(() => ses.netLog.stopLogging())
     .then(() => {
       const text = readFileSync(file, 'utf8')
       const found = [...new Set(text.match(/Error during WebSocket handshake[^"]*|Unexpected response code: \d+/g) ?? [])]
-      // The net log already replaces Cookie / Authorization values with their length.
-      const request = /"headers":(\[(?:"[^"]*",?)*\]),"line":"GET \/api\/ws\//.exec(text)?.[1]
-      log.info('websocket handshake (net log)', { found, request: request ? JSON.parse(request) : null })
+      const raw = /"headers":(\[(?:"(?:[^"\\]|\\.)*",?)*\]),"line":"GET \/api\/ws\//.exec(text)?.[1]
+      const headers: string[] = raw ? JSON.parse(raw) : []
+      const cookieLine = headers.find((h) => /^cookie:/i.test(h)) ?? ''
+      const cookieNames = cookieLine
+        .replace(/^cookie:\s*/i, '')
+        .split(';')
+        .map((c) => c.split('=')[0].trim())
+        .filter(Boolean)
+        .sort()
+      const request = headers.filter((h) => !/^(cookie|authorization):/i.test(h))
+      log.info('websocket handshake (net log)', { from, found, request, cookieNames })
     })
     .catch((err) => log.warn('websocket net log failed', { err: String(err) }))
     .finally(() => {
@@ -1552,6 +1559,9 @@ function captureRefusedHandshake(ses: Electron.Session): void {
     })
 }
 
+/** Configure a session: strip Electron branding from the UA, gate site
+ *  permissions, apply proxy settings. Applied to both the default session and
+ *  partitioned webview sessions. */
 function configureSession(ses: Electron.Session, partition: string): void {
   ses.setUserAgent(stripAppUaTokens(ses.getUserAgent()))
   installPermissionHandlers(ses, partition)
@@ -1623,7 +1633,11 @@ function configureSession(ses: Electron.Session, partition: string): void {
       extOriginByRequest.set(details.id, { origin, credentialed })
     }
     headers = applyDnrRequestHeaders(partition, dnrRequest(details, origin), headers)
-    if (details.url.startsWith('wss://claude.ai/api/ws/')) captureRefusedHandshake(ses)
+    if (details.url.startsWith('wss://claude.ai/api/ws/')) {
+      // Top page's origin: a tab shows claude.ai, the side panel chrome-extension://.
+      const top = details.webContents?.getURL() ?? ''
+      captureRefusedHandshake(ses, top.split('/').slice(0, 3).join('/') || 'unknown')
+    }
     if (details.url.startsWith('ws')) {
       log.info('websocket open', {
         url: details.url.split('?')[0],
