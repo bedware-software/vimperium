@@ -31,7 +31,7 @@ import { log } from '../lib/log'
 import { focusAddressFilter, useAddressFilter, type AddressFilterKeyEvent } from '../lib/address-filter'
 import { openDropdownAsync, type DropdownAction } from './dropdown-protocol'
 import { KeysHelp, KeysHelpButton } from './KeyHints'
-import { Badge, Button, GroupTitle, Hint, HintBar, Segmented, Progress } from '@bedware/ui'
+import { Badge, Button, GroupTitle, Hint, HintBar, RowTitle, Segmented, Progress } from '@bedware/ui'
 
 type SortKey = 'date' | 'size' | 'name'
 type SortDir = 'asc' | 'desc'
@@ -883,17 +883,16 @@ function DownloadRow({
 
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <button
+          <RowTitle
             onClick={(e) => { e.stopPropagation(); onOpen() }}
             disabled={!openable}
+            gone={struck}
             tabIndex={-1}
-            className={`min-w-0 truncate text-left text-sm font-medium ${
-              struck ? 'text-muted-foreground line-through' : 'text-foreground'
-            } ${openable ? 'hover:underline' : 'cursor-default'}`}
+            className="min-w-0 truncate"
             title={openable ? `Open ${entry.filename}` : entry.filename}
           >
             {entry.filename}
-          </button>
+          </RowTitle>
           {failed && <Badge tone="error" className="shrink-0">Failed</Badge>}
         </div>
         <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={source} style={{ fontVariantNumeric: 'tabular-nums' }}>

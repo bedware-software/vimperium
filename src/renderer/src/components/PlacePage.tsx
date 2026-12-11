@@ -32,7 +32,7 @@ import { ColumnsSwitch, usePageColumns } from './ColumnsSwitch'
 import { ColourTile, LIST_PAGE_ROOT, LIST_ROW_SCROLL, ListPageHeader, PageScopeSwitch, SortSwitch, listBoxClass, listColumnCount } from './ListPage'
 import { GroupPill } from './GroupPill'
 import { RowCap } from './KeyHints'
-import { Hint, HintBar, Kbd, Segmented } from '@bedware/ui'
+import { Hint, HintBar, HintButton, Kbd, Segmented } from '@bedware/ui'
 import { SORT_NEXT_KEY, SORT_REVERSE_KEY, WORKSPACE_ORDERS, WORKSPACE_ORDER_LABELS, WORKSPACE_ORDER_TITLES, orderWorkspaces, useWorkspaceSort, useWorkspaceUsage } from '../lib/workspace-order'
 import { profileColour } from '../lib/profile-colour'
 
@@ -641,20 +641,15 @@ export function PlacePage({ page, tabId, windowWorkspaceId, vimMode, vimPending,
       : [
           <Hint key="here" label="Open it there" keys={[enterKey]} />,
           ...(canPassOn ? [
-            <button
+            <HintButton
               key="pass"
-              type="button"
               tabIndex={-1}
               onClick={() => { void passOn() }}
               title={`Pass the link on to another browser (${passOnKeys}); Settings → General changes which`}
-              className="flex items-center gap-1 rounded hover:text-foreground"
-            >
-              <Globe size={12} className="shrink-0" />
-              <Hint
-                label={otherBrowser ? `Open in ${otherBrowser.name}` : 'Other browser'}
-                keys={[<span key="k" className="flex items-center gap-0.5">{isMac ? '⌘' : 'Ctrl+'}{enterCap}</span>]}
-              />
-            </button>,
+              icon={<Globe size={12} />}
+              label={otherBrowser ? `Open in ${otherBrowser.name}` : 'Other browser'}
+              keys={[<span key="k" className="flex items-center gap-0.5">{isMac ? '⌘' : 'Ctrl+'}{enterCap}</span>]}
+            />,
           ] : []),
         ]
 
