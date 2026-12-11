@@ -108,157 +108,12 @@ html[data-page-fullscreen] body {
   background-color: #000 !important;
 }
 
-/* ── Layout density ──
- * `normal` (default) gives sidebar rows toolbar-height padding so they
- * breathe like the top chrome. `compact` is the legacy tighter look.
- * Both vertical AND horizontal padding scale together so tabs and tab
- * groups gain the same amount of breathing room — they share the
- * `[data-sidebar-row]` selector so a single rule covers both.
- */
-[data-density="normal"] [data-sidebar-row] {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  padding-left: 8px;
-  padding-right: 8px;
-}
-
-/* ── The Sidebar's label column ──
- * Down the Sidebar's left edge: a column of the rows' label caps — a tab's,
- * a group's and a nested tab's all in one line — then a rule from top to
- * bottom, then the rows themselves, nested as they are. The caps are always
- * there, lettered only while COMMAND's labels are up (Sidebar's rowHint), so
- * no row moves as the mode changes.
- *
- * The column is each row's own left border (--row-inset wide): the row is
- * as wide as the Sidebar, and so is its fill — hover, cursor, selected,
- * shown — which runs under the border to the Sidebar's edge; its cap sits
- * in that border. The rule is the list's background, so it runs the list's
- * whole height and stays put as the rows scroll; a row draws it again over
- * its own fill. --hint-w is every cap's width, lettered or
- * not: one that holds a label of three letters (the longest there is), so
- * the column is never wider or narrower for what the labels are. */
-[data-sidebar-list] {
-  --hint-pad: 4px;
-  --hint-w: 20px;
-  --gutter: calc(var(--hint-pad) * 2 + var(--hint-w) + 1px);
-  background: linear-gradient(var(--color-border), var(--color-border)) calc(var(--gutter) - 1px) 0 / 1px 100% no-repeat;
-}
-[data-density="normal"] [data-sidebar-list] {
-  --hint-pad: 6px;
-}
-[data-sidebar-list] [data-sidebar-row] {
-  --row-inset: var(--gutter);
-  border-left: var(--row-inset) solid transparent;
-  background-clip: border-box;
-  background-origin: border-box;
-  background-image: linear-gradient(var(--color-border), var(--color-border));
-  background-size: 1px 100%;
-  background-position: calc(var(--gutter) - 1px) 0;
-  background-repeat: no-repeat;
-}
-/* The row shown (data-row-current: the active tab, the group parked on or
- * holding it): the accent's bar at the Sidebar's edge too, as a selected
- * row of the Command Palette. */
-[data-sidebar-list] [data-sidebar-row][data-row-current] {
-  background-image: linear-gradient(var(--bw-accent), var(--bw-accent)), linear-gradient(var(--color-border), var(--color-border));
-  background-size: 3px 100%, 1px 100%;
-  background-position: 0 0, calc(var(--gutter) - 1px) 0;
-}
-/* Its cap, on that fill. */
-[data-row-current] > [data-sidebar-hint] > span {
-  border-color: var(--bw-accent);
-}
-/* The row's cap (or, on New Tab, its key while the keys' help is open). */
-[data-sidebar-hint] {
-  position: absolute;
-  left: calc(var(--hint-pad) - var(--row-inset));
-  top: 50%;
-  translate: 0 -50%;
-  display: flex;
-  pointer-events: none;
-}
-[data-sidebar-hint] > span {
-  width: var(--hint-w);
-  padding-inline: 0;
-}
-/* A drop line that isn't inside a row starts where the rows' fill does. */
-[data-sidebar-drop-line] {
-  margin-left: var(--gutter);
-}
-
-/* A group's tabs — their rows start at the horizontal centre of the count
- * badge above them. The 2px guide line then drops straight down from inside
- * the badge (hidden by the badge fill) through every nested row's ::before,
- * to the bottom of the last row. With the line at the rows' left edge and a
- * row padding-left, the favicon column sits cleanly to the right of the
- * line — the "nested" look the user expects, just routed through the badge
- * centre instead of the badge's bottom-left.
- *
- * The indent is part of the row's left border, past the label column, so a
- * nested row too is as wide as the Sidebar and its cap stays in the column.
- * Its values: compact badge spans x=4..20 → centre x=12, so the rows' edge
- * is at x=11 (one pixel left of centre, so a 2px line lands flush over the
- * centre). Normal badge spans x=8..24 → centre x=16 → indent 15. */
-[data-group-children] {
-  --group-indent: 11px;
-}
-[data-density="normal"] [data-group-children] {
-  --group-indent: 15px;
-}
-[data-sidebar-list] [data-group-children] > [data-sidebar-row] {
-  --row-inset: calc(var(--gutter) + var(--group-indent));
-}
-[data-group-children] > [data-sidebar-drop-line] {
-  margin-left: calc(var(--gutter) + var(--group-indent));
-}
-/* A nested tab's content starts where its group's name column does — past
- * the count badge (16px) and the gap after it — so a tab's icon lines up
- * with the group's pill. */
-[data-group-children] > [data-sidebar-row],
-[data-density="normal"] [data-group-children] > [data-sidebar-row] {
-  padding-left: 13px;
-}
-
-/* Bottom segment of the guide line, drawn in the group-header row
- * from just below the badge to the row's bottom. The line's x sits at
- * the badge's horizontal centre so it visually drops out of the
- * counter; the line then continues through every nested row's ::before
- * down to the bottom of the last row. */
-[data-sidebar-row][data-sidebar-group-row][data-group-expanded]::after {
-  content: "";
-  position: absolute;
-  left: 11px;            /* compact: badge centre - 1 (for 2px line) */
-  top: calc(50% + 8px);  /* row centre + half-badge-height = badge bottom */
-  bottom: 0;             /* down to row bottom = first nested row top */
-  width: 2px;
-  background: var(--gc-resolved);
-  pointer-events: none;
-}
-[data-density="normal"] [data-sidebar-row][data-sidebar-group-row][data-group-expanded]::after {
-  left: 15px;            /* normal: badge centre (x=16) - 1 */
-}
-
-/* Continuation of the guide line through every nested row. Drawn at
- * the left edge of the row's fill (past its left border — the label column
- * and the indent — which is the badge centre's x). Runs the full row height so consecutive
- * rows stack into a single uninterrupted line, terminating at the
- * bottom of the last row. */
-[data-group-children] > [data-sidebar-row]::before {
-  content: "";
-  position: absolute;
-  left: 0;               /* flush with the fill's left edge = line's x in sidebar */
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--gc-resolved);
-  pointer-events: none;
-}
-
 /* ── Tab-group color resolution ──
  * The group container carries `--gc` inline (set by React from the
  * stored hex) and resolves it to `--gc-resolved` per theme so every
  * descendant — badge, pill, the per-row backdrop strips — reads the
- * same colour. Dark theme uses the stored hex verbatim (the Edge-style
+ * same colour (GroupPill, the Bookshelf, the pickers; the sidebar's tree
+ * colours itself). Dark theme uses the stored hex verbatim (the Edge-style
  * palette is tuned for dark sidebars); light theme lifts perceptual
  * lightness and boosts chroma so the same hues read as crisp pills on
  * a pale surface. The transform applies to any hue without per-colour
@@ -294,24 +149,6 @@ html[data-page-fullscreen] body {
   [data-theme="system"] [data-group-container] {
     --gc-text: #ffffff;
   }
-}
-
-/* Group-header rows have a taller pill (it carries an internal py
- * for its rounded look) so the row's content area is already a few
- * pixels bigger than a tab row's. Strip the outer vertical padding on
- * the group row so the pill becomes the row's full height and the
- * total height of a group-header row equals a tab row's. Without this,
- * group rows sit a noticeable strip above and below the pill, creating
- * "big gaps" between the pill and the next tab. The selector outranks
- * the generic `[data-density="normal"] [data-sidebar-row]` rule above
- * because it matches two attributes on the same element. */
-[data-sidebar-row][data-sidebar-group-row] {
-  padding-top: 0;
-  padding-bottom: 0;
-}
-[data-density="normal"] [data-sidebar-row][data-sidebar-group-row] {
-  padding-top: 4px;
-  padding-bottom: 4px;
 }
 
 /* ── Title beside a comment chip ──

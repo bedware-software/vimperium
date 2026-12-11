@@ -1,12 +1,13 @@
-import { IconButton } from '@bedware/ui'
-import { Fragment, useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { IconButton, TreeDrop, TreeGroup, TreeList, TreeNewRow, TreeRow } from '@bedware/ui'
+import { Fragment, useState, useRef, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react'
+import type { Density } from '../lib/theme'
 import { useAppStore, getSidebarOrder, GROUP_COLORS, alternateTabId } from '../store/app-store'
 import { log } from '../lib/log'
-import { InlineRenameInput } from './InlineRenameInput'
+import { useInlineRename } from './InlineRenameInput'
 import { InputDialog } from './InputDialog'
 import { TabFavicon } from './TabFavicon'
 import { CommentChip } from './CommentChip'
-import { ChevronRight, ChevronDown, Plus, RotateCw, Volume2, VolumeX, X } from 'lucide-react'
+import { Plus, RotateCw, Volume2, VolumeX, X } from 'lucide-react'
 import { autoReloadLabel, useAutoReloadStore } from '../lib/auto-reload'
 import { toggleTabMuted, useTabAudioStore } from '../lib/tab-audio'
 import { openDropdownAsync, type DropdownAction, type DropdownSpec } from './dropdown-protocol'
@@ -15,7 +16,6 @@ import { actionHint, type HintSettings } from '../lib/shortcut-hints'
 import { type SidebarCommand, type VimKeymap } from '../lib/vim-keymap'
 import { RowHint, vimKeyCaps } from './KeyHints'
 import { setSidebarCursorAway, setSidebarRowsPicked } from '../lib/sidebar-cursor'
-import { useHelpPanelStore } from '../lib/help-panel'
 import { useHintLabels, useHintTargets } from '../lib/hint-labels'
 import { SplitGlyph } from './SplitPanes'
 import { isSplitShown, useSplitStore } from '../lib/split-view'
@@ -179,6 +179,19 @@ interface Props {
 // group page lists too wears the same label there (lib/hint-labels.ts).
 const hintId = (rowId: string, group: boolean): string => `${group ? 'group' : 'tab'}:${rowId}`
 
+// Settings → Appearance's density, as lib/theme.ts puts it on the root.
+function readDensity(): Density {
+  return document.documentElement.getAttribute('data-density') === 'compact' ? 'compact' : 'normal'
+}
+function subscribeDensity(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-density'] })
+  return () => observer.disconnect()
+}
+function useDensity(): Density {
+  return useSyncExternalStore(subscribeDensity, readDensity)
+}
+
 export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hintsOn }: Props) {
   const activeTabId = useAppStore((s) => s.activeTabId)
   const activeTabGroupId = useAppStore((s) => s.activeTabGroupId)
@@ -232,9 +245,7 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
     return () => { cancelled = true; cleanup?.() }
   }, [])
 
-  const helpOpen = useHelpPanelStore((s) => s.open)
-  // A popup over the window: no keys shown under it.
-  const hintsBlocked = !hintsOn
+  const density = useDensity()
 
   const handleNewTab = useCallback(() => {
     if (activeWorkspaceId) addTabNearActive(activeWorkspaceId)
@@ -631,9 +642,7 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
    *  labels' length; lettered while COMMAND's labels are up, the row's
    *  number (1, 2, 3…) the rest of the time. */
   const rowHint = (rowId: string): React.ReactNode => (
-    <span data-sidebar-hint="">
-      <RowHint mode="command" label={rowLabel(rowId)} pending={vimPending} always index={visibleRowIds.indexOf(rowId)} />
-    </span>
+    <RowHint mode="command" label={rowLabel(rowId)} pending={vimPending} always index={visibleRowIds.indexOf(rowId)} />
   )
   const findVimRow = (id: string): Element | null =>
     sidebarRef.current?.querySelector(`[data-vim-row="${CSS.escape(id)}"]`) ?? null
@@ -696,6 +705,13 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
     if (editValue.trim()) renameTabGroup(id, editValue.trim())
     setEditingGroupId(null)
   }
+  const renameField = useInlineRename({
+    active: editingGroupId !== null,
+    value: editValue,
+    onChange: setEditValue,
+    onCommit: () => { if (editingGroupId) commitGroupRename(editingGroupId) },
+    onCancel: () => setEditingGroupId(null),
+  })
 
   /** The multi-selection a context menu on `rowId` acts on, in sidebar order:
    *  whole groups, plus the tabs that aren't inside one of those groups.
@@ -1136,7 +1152,6 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
     const selected = selectedIds.has(tab.id)
     const active = tab.id === activeTabId
     const alternate = tab.id === alternateId
-    const marked = !!audibleTabs[tab.id] || !!mutedTabs[tab.id] || !!autoReloads[tab.id]
     const splitPane = split ? (tab.id === split.first ? 'first' : tab.id === split.second ? 'second' : null) : null
     const splitVisible = !active && splitPane !== null && splitOnScreen
     const showBefore = containerId === null
@@ -1145,87 +1160,58 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
     const containerAttr = containerId ?? '__ungrouped__'
 
     return (
-      <div
-        key={tab.id}
-        data-sidebar-row=""
-        data-vim-row={tab.id}
-        data-drop-tab-id={tab.id}
-        data-drop-container={containerAttr}
-        data-drop-index={index}
-        {...(active && !selected ? { 'data-row-current': '' } : {})}
-        {...(containerId === null ? { 'data-sidebar-block': index } : {})}
-        className={`relative flex items-center gap-1 px-1 py-1 cursor-pointer group/tab transition-colors ${
-          selected ? 'bg-primary/20 text-foreground'
-          : active ? 'bg-selected text-accent-foreground'
-          : splitVisible ? 'bg-accent/60 text-foreground'
-          : 'hover:bg-accent/50 text-muted-foreground hover:text-foreground'
-        } ${isBeingDragged ? 'opacity-30' : ''}`}
-        onClick={(e) => handleTabClick(tab.id, e)}
-        onMouseDown={(e) => {
-          // Middle press would start Chromium's autoscroll; the close runs on auxclick.
-          if (e.button === 1) { e.preventDefault(); return }
-          if (e.button !== 0) return
-          // Selected group headers stay put: a drag carries only the tabs.
-          const ids = selectedIds.has(tab.id) && selectedIds.size > 1
-            ? getOrderedDraggedTabIds([...selectedIds])
-            : [tab.id]
-          startDragStable('tab', tab.id, ids, e)
-        }}
-        onAuxClick={(e) => {
-          if (e.button !== 1) return
-          e.preventDefault()
-          closeTab(tab.id)
-        }}
-        onContextMenu={(e) => openTabMenu(tab.id, contextMenuPoint(e))}
-      >
-        {showBefore && (
-          <div className="absolute left-1 right-1 -top-px h-[3px] bg-ink z-10" />
-        )}
-        {rowHint(tab.id)}
-        <TabFavicon favicon={tab.favicon} />
-        {split && splitPane && (
-          <span
-            className="shrink-0 flex items-center"
-            title={`Split view — ${split.direction === 'right'
-              ? splitPane === 'first' ? 'left' : 'right'
-              : splitPane === 'first' ? 'top' : 'bottom'} pane`}
-          >
-            <SplitGlyph
-              direction={split.direction}
-              pane={splitPane}
-              className={active && splitOnScreen ? 'text-ink' : 'text-muted-foreground'}
-            />
-          </span>
-        )}
-        {tab.comment && <CommentChip comment={tab.comment} />}
-        <span className={`min-w-title-stub flex-1 truncate text-xs ${alternate && !marked ? 'pr-5' : ''}`} title={tab.title}>
-          {tab.title}
-        </span>
-        {/* Clear of the right-edge slot (the # and the close X over it), so
-            the speaker stays clickable while the row is hovered. */}
-        <TabMarks
-          audible={!!audibleTabs[tab.id]}
-          muted={!!mutedTabs[tab.id]}
-          onToggleMute={() => toggleTabMuted(tab.id)}
-          reloadSeconds={autoReloads[tab.id]}
-          className="mr-6"
-        />
-        {/* Right-edge slot: the hover-only close X, keeping the full 24×24
-            click target so it stays easy to hit. Under it, on the tab you
-            were on before (alternate-tab's, vim's alternate buffer): its
-            mark, #. */}
-        <div className="absolute right-1 top-0 bottom-0 flex items-center">
-          <div className="relative h-6 w-6 flex items-center justify-center">
-            {alternate && (
-              <span
-                aria-label="The tab you were on before"
-                title={`The tab you were on before${alternateKeys ? ` (${alternateKeys})` : ''}`}
-                // Gone under the pointer: the close X, which has no fill of its own, takes its place.
-                className="font-mono text-xs font-semibold text-ink group-hover/tab:opacity-0"
-              >
-                #
-              </span>
-            )}
+      <Fragment key={tab.id}>
+        {showBefore && <TreeDrop />}
+        <TreeRow
+          data-vim-row={tab.id}
+          data-drop-tab-id={tab.id}
+          data-drop-container={containerAttr}
+          data-drop-index={index}
+          {...(containerId === null ? { 'data-sidebar-block': index } : {})}
+          current={active && !selected}
+          picked={selected}
+          shown={splitVisible && !selected}
+          ghost={isBeingDragged}
+          lead={rowHint(tab.id)}
+          icon={<TabFavicon favicon={tab.favicon} />}
+          onClick={(e) => handleTabClick(tab.id, e)}
+          onMouseDown={(e) => {
+            // Middle press would start Chromium's autoscroll; the close runs on auxclick.
+            if (e.button === 1) { e.preventDefault(); return }
+            if (e.button !== 0) return
+            // Selected group headers stay put: a drag carries only the tabs.
+            const ids = selectedIds.has(tab.id) && selectedIds.size > 1
+              ? getOrderedDraggedTabIds([...selectedIds])
+              : [tab.id]
+            startDragStable('tab', tab.id, ids, e)
+          }}
+          onAuxClick={(e) => {
+            if (e.button !== 1) return
+            e.preventDefault()
+            closeTab(tab.id)
+          }}
+          onContextMenu={(e) => openTabMenu(tab.id, contextMenuPoint(e))}
+          marks={(alternate || audibleTabs[tab.id] || mutedTabs[tab.id] || autoReloads[tab.id]) ? (
+            <>
+              <TabMarks
+                audible={!!audibleTabs[tab.id]}
+                muted={!!mutedTabs[tab.id]}
+                onToggleMute={() => toggleTabMuted(tab.id)}
+                reloadSeconds={autoReloads[tab.id]}
+              />
+              {/* The tab you were on before (alternate-tab's, vim's alternate buffer). */}
+              {alternate && (
+                <span
+                  aria-label="The tab you were on before"
+                  title={`The tab you were on before${alternateKeys ? ` (${alternateKeys})` : ''}`}
+                  className="font-mono text-xs font-semibold text-ink"
+                >
+                  #
+                </span>
+              )}
+            </>
+          ) : undefined}
+          side={
             <IconButton
               bare
               danger
@@ -1237,187 +1223,140 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
                 e.stopPropagation()
                 closeTab(tab.id)
               }}
-              className="absolute inset-0 opacity-0 group-hover/tab:opacity-100 pointer-events-none group-hover/tab:pointer-events-auto transition-opacity"
             >
               <X size={14} />
             </IconButton>
-          </div>
-        </div>
-      </div>
+          }
+        >
+          <span className="flex min-w-0 items-center gap-1">
+            {split && splitPane && (
+              <span
+                className="shrink-0 flex items-center"
+                title={`Split view — ${split.direction === 'right'
+                  ? splitPane === 'first' ? 'left' : 'right'
+                  : splitPane === 'first' ? 'top' : 'bottom'} pane`}
+              >
+                <SplitGlyph
+                  direction={split.direction}
+                  pane={splitPane}
+                  className={active && splitOnScreen ? 'text-ink' : 'text-muted-foreground'}
+                />
+              </span>
+            )}
+            {tab.comment && <CommentChip comment={tab.comment} />}
+            <span className="min-w-title-stub flex-1 truncate" title={tab.title}>{tab.title}</span>
+          </span>
+        </TreeRow>
+      </Fragment>
     )
   }
 
-  const renderGroupHeader = (group: GroupItem, sidebarIdx: number) => {
+  const renderGroup = (group: GroupItem, sidebarIdx: number) => {
     const isEditing = editingGroupId === group.id
     const isBeingDragged = dragging?.type === 'group' && dragging.id === group.id
     const showGroupBefore = isSidebarDropBefore(sidebarIdx)
-    // "Drop into" highlight: when dragging a tab and the drop target is this group
     const isDropIntoTarget = isDraggingTab && dropTarget?.containerId === group.id
-    // When the group is expanded with children, the group-header row carries
-    // the bottom half of the guide line that drops from the badge centre
-    // down into the nested rows. Skipped for collapsed or empty groups —
-    // there's nothing below to connect to. Read by the [data-group-expanded]
-    // ::after rule in globals.css.
-    const expanded = !group.isCollapsed && group.tabs.length > 0
-    // Collapsed group containing the active tab gets the same accent
-    // highlight as an active tab row, so the user can still see where
-    // their current tab lives when its row isn't visible. When the
-    // group is expanded the active tab is already shown directly —
-    // highlighting the header on top would be redundant noise.
+    // Folded with the active tab inside: the header stands for it.
     const containsActive = group.isCollapsed
       && activeTabId != null
       && group.tabs.some((t) => t.id === activeTabId)
     // Parked on this group (a click or Ctrl+Tab): no tab is active, the header is.
     const parked = activeTabId === null && activeTabGroupId === group.id
     const selected = selectedIds.has(group.id)
+    // A plain click parks on the group, the way Ctrl+Tab does; modifier clicks select it.
+    const headClick = (e: React.MouseEvent): void => {
+      if (isEditing) return
+      if (handleSelectionClick(group.id, e)) return
+      setSelectedIds(new Set())
+      setActiveGroup(group.id)
+      selectionAnchorRef.current = group.id
+    }
+    // Folded, its rows don't show: the header says a tab inside plays sound
+    // or reloads (the shortest interval, if several do).
+    const foldedReload = group.isCollapsed
+      ? group.tabs.reduce<number | undefined>((least, t) => {
+        const sec = autoReloads[t.id]
+        return sec && (least === undefined || sec < least) ? sec : least
+      }, undefined)
+      : undefined
+    const foldedAudible = group.isCollapsed && group.tabs.some((t) => audibleTabs[t.id])
 
     return (
-      <div
-        data-sidebar-row=""
-        data-sidebar-group-row=""
-        data-vim-row={group.id}
-        data-drop-group-header={group.id}
-        data-sidebar-index={sidebarIdx}
-        {...(expanded ? { 'data-group-expanded': '' } : {})}
-        {...(!isDraggingTab && !selected && (containsActive || parked) ? { 'data-row-current': '' } : {})}
-        className={`relative flex items-center gap-1 px-1 py-1 cursor-pointer group ${
-          isBeingDragged ? 'opacity-30' : ''
-        } ${
-          // During tab drag: "drop into" highlight wins over every other
-          // state; otherwise a selected group takes the same tint as a
-          // selected tab row, active-containing and parked-on groups stay
-          // lit, and the rest get the standard hover treatment.
-          isDraggingTab
-            ? isDropIntoTarget
-              ? 'bg-primary/30 ring-1 ring-inset ring-ink/40'
-              : ''
-            : selected
-              ? 'bg-primary/20'
-              : containsActive || parked
-                ? 'bg-selected text-accent-foreground'
-                : 'hover:bg-accent'
-        }`}
-        onMouseDown={(e) => {
-          if (e.button === 1 && !isEditing) { e.preventDefault(); return }
-          if (e.button !== 0 || isEditing) return
-          startDragStable('group', group.id, [group.id], e)
-        }}
-        onAuxClick={(e) => {
-          if (e.button !== 1 || isEditing) return
-          e.preventDefault()
-          closeGroup(group.id)
-        }}
-        onClick={(e) => {
-          if (isEditing) return
-          // Modifier clicks select the group. A plain click parks on it, the
-          // way Ctrl+Tab does — collapsing lives on the chevron.
-          if (handleSelectionClick(group.id, e)) return
-          setSelectedIds(new Set())
-          setActiveGroup(group.id)
-          selectionAnchorRef.current = group.id
-        }}
-        onContextMenu={(e) => openGroupMenu(group.id, contextMenuPoint(e))}
-      >
-        {showGroupBefore && (
-          <div className="absolute left-1 right-1 -top-px h-[3px] bg-ink z-10" />
-        )}
-        {/* Count badge — leading-edge column. Sized to match a tab row's
-            favicon (w-4 h-4) so the leftmost glyph in every sidebar row
-            sits on the same vertical axis. Colored with the group's hue
-            so it visually pairs with the pill that follows. Always
-            visible (not hover-only) so collapsed groups always advertise
-            their tab count. */}
-        <span
-          data-group-badge=""
-          className="shrink-0 w-4 h-4 inline-flex items-center justify-center rounded text-[10px] font-semibold tabular-nums leading-none"
-          title={`${group.tabs.length} ${group.tabs.length === 1 ? 'tab' : 'tabs'}`}
-        >
-          {group.tabs.length}
-        </span>
-        {rowHint(group.id)}
-        {/* Edge-style colored pill. SWALLOWS the chevron, content-sized
-            via inline-flex (no flex-1), with `max-w-full` letting it grow
-            up to the row's right edge for long names — at which point
-            the inner name truncates. Action buttons are floated above
-            the pill (see absolute overlay below) so the pill always has
-            the full row to use; we don't have to leave a fixed gap on
-            the right for them. */}
-        {/* A plain click on the pill collapses or expands without parking on
-            the group, and leaves the selection alone, so a group can be
-            opened halfway through picking tabs out of it. Modifier clicks
-            fall through to the row and select the group. */}
-        <span
-          data-group-pill=""
-          className={`inline-flex items-center gap-1 min-w-0 pl-1.5 pr-3 py-1 rounded-md text-xs font-medium overflow-hidden ${
-            isEditing ? '' : 'hover:brightness-110'
-          }`}
-          onClick={(e) => {
-            if (isEditing || e.shiftKey || e.metaKey || e.ctrlKey) return
-            e.stopPropagation()
+      <Fragment key={group.id}>
+        {showGroupBefore && <TreeDrop />}
+        <TreeGroup
+          data-sidebar-block={sidebarIdx}
+          name={group.name}
+          count={group.tabs.length}
+          color={group.color}
+          expanded={!group.isCollapsed}
+          lead={rowHint(group.id)}
+          current={!isDraggingTab && !selected && (containsActive || parked)}
+          picked={!isDraggingTab && selected}
+          ghost={isBeingDragged}
+          dropTarget={isDropIntoTarget}
+          rename={isEditing ? renameField : undefined}
+          headProps={{
+            ...({ 'data-vim-row': group.id, 'data-drop-group-header': group.id, 'data-sidebar-index': sidebarIdx } as React.HTMLAttributes<HTMLDivElement>),
+            onMouseDown: (e) => {
+              if (e.button === 1 && !isEditing) { e.preventDefault(); return }
+              if (e.button !== 0 || isEditing) return
+              startDragStable('group', group.id, [group.id], e)
+            },
+            onAuxClick: (e) => {
+              if (e.button !== 1 || isEditing) return
+              e.preventDefault()
+              closeGroup(group.id)
+            },
+            onContextMenu: (e) => openGroupMenu(group.id, contextMenuPoint(e)),
+          }}
+          onHeadClick={headClick}
+          // A plain click on the pill folds or unfolds without parking on the
+          // group, and leaves the selection alone, so a group can be opened
+          // halfway through picking tabs out of it.
+          onPillClick={(e) => {
+            if (isEditing) return
+            if (e.shiftKey || e.metaKey || e.ctrlKey) { headClick(e); return }
             toggleTabGroupCollapse(group.id)
           }}
+          marks={(foldedAudible || foldedReload) ? <TabMarks inGroup audible={foldedAudible} reloadSeconds={foldedReload} /> : undefined}
+          side={
+            <>
+              <IconButton bare size={24}
+                onMouseDown={(e) => e.stopPropagation()}
+                // A middle click on "Add tab" must not fall through and close the group.
+                onAuxClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  addTab(group.id)
+                }}
+                label="Add tab"
+              >
+                <Plus size={14} />
+              </IconButton>
+              <IconButton bare size={24} danger
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  closeGroup(group.id)
+                }}
+                label="Close group"
+              >
+                <X size={14} />
+              </IconButton>
+            </>
+          }
         >
-          <span className="shrink-0 inline-flex items-center">
-            {group.isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-          </span>
-          {isEditing ? (
-            <InlineRenameInput
-              value={editValue}
-              onChange={setEditValue}
-              onCommit={() => commitGroupRename(group.id)}
-              onCancel={() => setEditingGroupId(null)}
-              className="flex-1 min-w-0 bg-transparent outline-none placeholder:opacity-60 text-inherit"
-            />
-          ) : (
-            <span className="flex-1 min-w-0 truncate">{group.name}</span>
-          )}
-        </span>
-        {/* Folded, its rows don't show: the header says a tab inside plays
-            sound or reloads (the shortest interval, if several do). */}
-        {group.isCollapsed && (
-          <TabMarks
-            inGroup
-            audible={group.tabs.some((t) => audibleTabs[t.id])}
-            reloadSeconds={group.tabs.reduce<number | undefined>((least, t) => {
-              const s = autoReloads[t.id]
-              return s && (least === undefined || s < least) ? s : least
-            }, undefined)}
-          />
-        )}
-        {/* Over the pill's end while the row is hovered, so the pill isn't
-            squeezed by room kept for them. */}
-        <div className="absolute right-1 top-0 bottom-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto">
-          <IconButton bare size={24}
-            onMouseDown={(e) => e.stopPropagation()}
-            // A middle click on "Add tab" must not fall through and close the group.
-            onAuxClick={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation()
-              addTab(group.id)
-            }}
-            label="Add tab"
-          >
-            <Plus size={14} />
-          </IconButton>
-          <IconButton bare size={24} danger
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation()
-              closeGroup(group.id)
-            }}
-            label="Close group"
-          >
-            <X size={14} />
-          </IconButton>
-        </div>
-      </div>
+          {group.tabs.length > 0 || showAfterLastInGroup(group.id, group.tabs.length) ? (
+            <>
+              {group.tabs.map((tab, tabIndex) => renderTabRow(tab, group.id, tabIndex))}
+              {showAfterLastInGroup(group.id, group.tabs.length) && <TreeDrop />}
+            </>
+          ) : undefined}
+        </TreeGroup>
+      </Fragment>
     )
   }
-
-  // New Tab's key, while the keys' help is open and no popup is over the
-  // window; the label column's cap holds three letters.
-  const newTabKey = helpOpen && !hintsBlocked ? newTabHint : ''
-  const newTabKeyFits = newTabKey.length <= 3
 
   // Show "after last tab in group" indicator
   const showAfterLastInGroup = (groupId: string, tabCount: number) =>
@@ -1430,76 +1369,30 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
   return (
     <>
       <div ref={sidebarRef} style={{ width }} className="bg-toolbar border-r border-border flex flex-col shrink-0 overflow-hidden select-none relative">
-        <div data-sidebar-list="" className="flex-1 overflow-y-auto pt-0 pb-0.5">
-          {sidebarItems.map((item, sidebarIdx) => {
-            if (item.type === 'tab') {
-              return renderTabRow(item.tab, null, sidebarIdx)
-            }
-            const group = item.group
-            return (
-              <div
-                key={item.id}
-                data-group-container=""
-                className="mb-0 relative"
-                data-sidebar-block={sidebarIdx}
-                style={{ ['--gc' as string]: group.color }}
-              >
-                {renderGroupHeader(group as GroupItem, sidebarIdx)}
+        <TreeList
+          data-sidebar-list=""
+          density={density}
+          gutter={density === 'compact' ? 29 : 33}
+          className="flex-1 overflow-y-auto pb-0.5"
+        >
+          {sidebarItems.map((item, sidebarIdx) =>
+            item.type === 'tab'
+              ? renderTabRow(item.tab, null, sidebarIdx)
+              : renderGroup(item.group as GroupItem, sidebarIdx))}
 
-                {!group.isCollapsed && (
-                  <div data-group-children="">
-                    {group.tabs.map((tab, tabIndex) => renderTabRow(tab, group.id, tabIndex))}
-                    {showAfterLastInGroup(group.id, group.tabs.length) && (
-                      <div data-sidebar-drop-line="" className="relative h-0">
-                        <div className="absolute left-1 right-1 -top-px h-[3px] bg-ink z-10" />
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )
-          })}
+          {(showAfterLastSidebarItem || (dragging && dropTarget?.containerId === null && sidebarItems.length === 0)) && <TreeDrop />}
 
-          {/* "After last item" indicator */}
-          {showAfterLastSidebarItem && (
-            <div data-sidebar-drop-line="" className="relative h-0">
-              <div className="absolute left-1 right-1 -top-px h-[3px] bg-ink z-10" />
-            </div>
-          )}
-
-          {/* Empty sidebar drop target */}
-          {dragging && dropTarget?.containerId === null && sidebarItems.length === 0 && (
-            <div data-sidebar-drop-line="" className="relative h-0">
-              <div className="absolute left-1 right-1 top-0 h-[3px] bg-ink z-10" />
-            </div>
-          )}
-
-          {/* "New Tab" row — rendered inside the scroll area as the
-              always-last item, so it sits right under the user's last
-              tab/group and floats up to the top when the workspace has no
-              tabs yet. Tooltip + inline accelerator surface the user's
-              bound shortcut. */}
-          <button
-            type="button"
-            data-sidebar-row=""
+          {/* Always the last row, so it sits right under the last tab or
+              group and floats to the top of an empty workspace. */}
+          <TreeNewRow
             onClick={handleNewTab}
             title={newTabHint ? `New Tab (${newTabHint})` : 'New Tab'}
-            className="relative w-full flex items-center gap-1 px-1 py-1 text-muted-foreground hover:bg-accent/50 hover:text-foreground transition-colors"
+            icon={<Plus size={16} />}
+            keys={newTabHint ? (newTabHint.includes('+') ? newTabHint.split('+') : [newTabHint]) : undefined}
           >
-            {/* Its key, in the column the rows' labels take — while the
-                keys' help is open, as the header's buttons show theirs. No
-                cap of its own otherwise: no label picks it. A key too long
-                for the column (Ctrl+T) goes at the row's end instead. */}
-            <span data-sidebar-hint="">
-              {newTabKey && newTabKeyFits && <RowHint mode="command" label={newTabKey} className="opacity-70" />}
-            </span>
-            <Plus size={16} className="shrink-0" />
-            <span className="flex-1 text-left text-xs truncate">New Tab</span>
-            {newTabKey && !newTabKeyFits && <RowHint mode="command" label={newTabKey} className="shrink-0 -my-px opacity-70" />}
-          </button>
-        </div>
-
-        {/* Its keys, while the keys' help is open (?) and no popup is up. */}
+            New Tab
+          </TreeNewRow>
+        </TreeList>
 
         <div
           className="absolute top-0 right-0 w-1.5 h-full cursor-col-resize hover:bg-ink/30 active:bg-ink/50 transition-colors"

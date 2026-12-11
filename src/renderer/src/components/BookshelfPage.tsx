@@ -15,7 +15,7 @@
 // address, ng makes a group of it, nb adds the page you were on; i and gi
 // type in the filter. Each row wears a label that picks it.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive, ArchiveRestore, BookOpen, ChevronDown, ChevronRight, Download, FolderMinus, FolderPlus,
   Loader2, Pencil, Plus, Trash2, WifiOff, X,
@@ -24,7 +24,7 @@ import { getSidebarOrder, useAppStore, type AppState } from '../store/app-store'
 import type { Tab } from '../store/types'
 import type { Reading, ReadingGroup, ReadingStatus } from './Bookshelf'
 import { TabFavicon } from './TabFavicon'
-import { InlineRenameInput } from './InlineRenameInput'
+import { InlineRenameInput, useInlineRename } from './InlineRenameInput'
 import { openDropdownAsync, type DropdownAction } from './dropdown-protocol'
 import { MoveBookshelfDialog, type BookshelfMoveTarget } from './MoveBookshelfDialog'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -39,7 +39,7 @@ import { keyTokenFromEvent } from '../lib/vim-keymap'
 import { log } from '../lib/log'
 import type { VimKeymap } from '../lib/vim-keymap'
 import type { VimMode } from '../lib/vim-mode'
-import { Button, Count, GroupTitle, IconButton, Kbd } from '@bedware/ui'
+import { Button, Count, GroupTitle, IconButton, Kbd, TreeDrop, TreeGroup, TreeList, TreeRow } from '@bedware/ui'
 
 export interface BookshelfPageProps {
   /** The profile this window belongs to: its shelf is the one shown. */
@@ -169,16 +169,6 @@ type ShelfDrop =
 function placeTarget(container: string): { groupId: string | null; archived?: boolean } {
   if (container === ARCHIVE_ROW_ID) return { groupId: null, archived: true }
   return { groupId: container === UNGROUPED ? null : container }
-}
-
-/** The drop-position line, like the sidebar's. */
-function DropLine() {
-  return <div className="absolute left-1 right-1 -top-px h-[3px] bg-ink z-10 pointer-events-none" />
-}
-
-/** The drop line after a container's last row. */
-function EndDropLine() {
-  return <div className="relative h-0"><DropLine /></div>
 }
 
 /** A row the selection can sit on, in the order they're drawn. */
@@ -344,6 +334,13 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
     setEditingGroupId(null)
     setGroupEditValue('')
   }, [profileId, groupEditValue])
+  const groupRename = useInlineRename({
+    active: editingGroupId !== null,
+    value: groupEditValue,
+    onChange: setGroupEditValue,
+    onCommit: () => { if (editingGroupId) commitGroupRename(editingGroupId) },
+    onCancel: () => { setEditingGroupId(null); setGroupEditValue('') },
+  })
 
   const toggleGroup = useCallback((g: ReadingGroup) => {
     if (profileId) window.electronAPI.bookshelfUpdateGroup?.(profileId, g.id, { isCollapsed: !g.isCollapsed })
@@ -1056,16 +1053,15 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
     const isArchived = container === ARCHIVE_ROW_ID
     if (editingId === r.id) {
       return (
-        <div key={r.id} data-shelf-row={r.id} className="relative flex items-center gap-2 rounded-lg py-2 pl-3 pr-4">
-          <span className="flex w-5 shrink-0 items-center"><TabFavicon favicon={r.favicon} /></span>
+        <TreeRow key={r.id} data-shelf-row={r.id} icon={<TabFavicon favicon={r.favicon} />}>
           <InlineRenameInput
             value={editValue}
             onChange={setEditValue}
             onCommit={() => commitRename(r.id)}
             onCancel={() => { setEditingId(null); setEditValue('') }}
-            className="bw-field bw-field--sm flex-1 min-w-0 px-2 text-sm"
+            className="bw-field bw-field--sm w-full px-2 text-sm"
           />
-        </div>
+        </TreeRow>
       )
     }
     const saving = savingIds.has(r.id)
@@ -1074,72 +1070,69 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
     const isCursor = cursorRow?.id === r.id
     const dragged = drag?.type === 'reading' && drag.ids.includes(r.id)
     return (
-      <div
-        key={r.id}
-        data-shelf-row={r.id}
-        data-drop-reading={r.id}
-        data-drop-container={container}
-        role="option"
-        aria-selected={isCursor}
-        className={`relative flex cursor-pointer items-center gap-2 rounded-lg py-2 pl-3 pr-4 group/row ${
-          isCursor ? cursorClass : selected ? 'bg-primary/20 text-foreground' : 'hover:bg-accent/50'
-        } ${dragged ? 'opacity-30' : isArchived && !isCursor ? 'opacity-60' : ''}`}
-        title={r.url}
-        onMouseDown={(e) => {
-          // A selected row carries the whole selection, in display order.
-          const ids = selected && selectedIds.size > 1
-            ? orderedIds().filter((id) => selectedIds.has(id))
-            : [r.id]
-          startDrag({ type: 'reading', ids }, e)
-        }}
-        onMouseMove={() => hoverRow(r.id)}
-        onClick={(e) => handleReadingClick(r, e)}
-        onContextMenu={(e) => { setCursorId(r.id); void openReadingMenu(r, contextMenuPoint(e)) }}
-      >
-        {drop?.type === 'reading' && !drop.into && drop.beforeId === r.id && <DropLine />}
-        {rowHint(row)}
-        <span className="flex w-5 shrink-0 items-center"><TabFavicon favicon={r.favicon} /></span>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-sm">{r.title || r.url}</span>
-            {hasOffline && <WifiOff size={11} className="shrink-0 text-muted-foreground" aria-label="Saved offline" />}
-          </div>
-          <div className="truncate text-[10px] text-muted-foreground">{r.url}</div>
-        </div>
-        {/* Action overlay floated at the right edge so it never changes the
-            row height — same pattern as the sidebar's close button. */}
-        <div className="absolute right-2 top-0 bottom-0 flex items-center gap-0.5 opacity-0 group-hover/row:opacity-100 transition-opacity pointer-events-none group-hover/row:pointer-events-auto">
-          <RowBtn label="Rename" onClick={() => { setEditingId(r.id); setEditValue(r.title) }}>
-            <Pencil size={13} />
-          </RowBtn>
-          {saving ? (
-            <span className="flex h-7 w-7 items-center justify-center rounded bg-card/85 backdrop-blur-sm text-muted-foreground">
-              <Loader2 size={13} className="animate-spin" />
-            </span>
-          ) : (
-            <RowBtn
-              label={hasOffline ? 'Open offline copy' : 'Save for offline'}
-              onClick={() => { if (hasOffline) openReading(r, true); else void saveOffline(r.id) }}
-            >
-              {hasOffline ? <WifiOff size={13} /> : <Download size={13} />}
-              {/* A copy is there: the system's green mark on the button's corner. */}
-              {hasOffline && <Count tone="success">✓</Count>}
-            </RowBtn>
-          )}
-          {isArchived ? (
-            <RowBtn label="Move to To Read" onClick={() => setStatus(r.id, 'toread')}>
-              <ArchiveRestore size={13} />
-            </RowBtn>
-          ) : (
-            <RowBtn label="Archive" onClick={() => setStatus(r.id, 'archived')}>
-              <Archive size={13} />
-            </RowBtn>
-          )}
-          <RowBtn label="Remove" onClick={() => remove(r.id)} danger>
-            <Trash2 size={13} />
-          </RowBtn>
-        </div>
-      </div>
+      <Fragment key={r.id}>
+        {drop?.type === 'reading' && !drop.into && drop.beforeId === r.id && <TreeDrop />}
+        <TreeRow
+          data-shelf-row={r.id}
+          data-drop-reading={r.id}
+          data-drop-container={container}
+          current={isCursor}
+          picked={selected && !isCursor}
+          ghost={dragged}
+          title={r.url}
+          lead={rowHint(row)}
+          icon={<TabFavicon favicon={r.favicon} />}
+          onMouseDown={(e) => {
+            // A selected row carries the whole selection, in display order.
+            const ids = selected && selectedIds.size > 1
+              ? orderedIds().filter((id) => selectedIds.has(id))
+              : [r.id]
+            startDrag({ type: 'reading', ids }, e)
+          }}
+          onMouseMove={() => hoverRow(r.id)}
+          onClick={(e) => handleReadingClick(r, e)}
+          onContextMenu={(e) => { setCursorId(r.id); void openReadingMenu(r, contextMenuPoint(e)) }}
+          marks={hasOffline ? <WifiOff size={11} aria-label="Saved offline" /> : undefined}
+          side={
+            <>
+              <RowBtn label="Rename" onClick={() => { setEditingId(r.id); setEditValue(r.title) }}>
+                <Pencil size={13} />
+              </RowBtn>
+              {saving ? (
+                <IconButton bare size={24} label="Saving for offline" disabled>
+                  <Loader2 size={13} className="animate-spin" />
+                </IconButton>
+              ) : (
+                <RowBtn
+                  label={hasOffline ? 'Open offline copy' : 'Save for offline'}
+                  onClick={() => { if (hasOffline) openReading(r, true); else void saveOffline(r.id) }}
+                >
+                  {hasOffline ? <WifiOff size={13} /> : <Download size={13} />}
+                  {/* A copy is there: the system's green mark on the button's corner. */}
+                  {hasOffline && <Count tone="success">✓</Count>}
+                </RowBtn>
+              )}
+              {isArchived ? (
+                <RowBtn label="Move to To Read" onClick={() => setStatus(r.id, 'toread')}>
+                  <ArchiveRestore size={13} />
+                </RowBtn>
+              ) : (
+                <RowBtn label="Archive" onClick={() => setStatus(r.id, 'archived')}>
+                  <Archive size={13} />
+                </RowBtn>
+              )}
+              <RowBtn label="Remove" onClick={() => remove(r.id)} danger>
+                <Trash2 size={13} />
+              </RowBtn>
+            </>
+          }
+        >
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-foreground">{r.title || r.url}</span>
+            <span className="truncate text-[10px] text-muted-foreground">{r.url}</span>
+          </span>
+        </TreeRow>
+      </Fragment>
     )
   }
 
@@ -1147,86 +1140,56 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
     const row: ShelfRow = { kind: 'group', id: g.id, group: g }
     const isCursor = cursorRow?.id === g.id
     return (
-      <div
-        key={g.id}
-        data-group-container=""
-        data-drop-group-block={g.id}
-        className={`relative mt-3 ${drag?.type === 'group' && drag.id === g.id ? 'opacity-30' : ''}`}
-        style={{ ['--gc' as string]: g.color }}
-      >
-        {drop?.type === 'group' && drop.beforeId === g.id && <DropLine />}
-        {/* The Sidebar's tab group: a coloured count badge, its label, then
-            the coloured pill with the fold chevron and the name. Colours
-            come from globals.css via --gc. */}
-        <div
-          data-shelf-row={g.id}
-          data-drop-into={g.id}
-          role="option"
-          aria-selected={isCursor}
-          aria-expanded={open}
-          className={`group/gh relative flex cursor-pointer items-center gap-2 rounded-lg py-1.5 pl-3 pr-4 ${
-            isDropInto(g.id) ? 'bg-primary/30 ring-1 ring-inset ring-ink/40' : isCursor ? cursorClass : 'hover:bg-accent/50'
-          }`}
-          onMouseDown={(e) => { if (editingGroupId !== g.id) startDrag({ type: 'group', id: g.id }, e) }}
-          onMouseMove={() => hoverRow(g.id)}
-          onClick={() => {
+      <Fragment key={g.id}>
+        {drop?.type === 'group' && drop.beforeId === g.id && <TreeDrop />}
+        <TreeGroup
+          data-drop-group-block={g.id}
+          className="mt-3"
+          name={g.name}
+          count={all}
+          color={g.color}
+          expanded={open}
+          lead={rowHint(row)}
+          current={isCursor}
+          ghost={drag?.type === 'group' && drag.id === g.id}
+          dropTarget={isDropInto(g.id)}
+          rename={editingGroupId === g.id ? groupRename : undefined}
+          headProps={{
+            ...({ 'data-shelf-row': g.id, 'data-drop-into': g.id } as React.HTMLAttributes<HTMLDivElement>),
+            title: `${all} ${all === 1 ? 'reading' : 'readings'}`,
+            onMouseDown: (e) => { if (editingGroupId !== g.id) startDrag({ type: 'group', id: g.id }, e) },
+            onMouseMove: () => hoverRow(g.id),
+            onContextMenu: (e) => { setCursorId(g.id); void openGroupMenu(g, contextMenuPoint(e)) },
+          }}
+          onHeadClick={() => {
             if (suppressClick.current || editingGroupId === g.id) return
             setCursorId(g.id)
             if (!q) toggleGroup(g)
           }}
-          onContextMenu={(e) => { setCursorId(g.id); void openGroupMenu(g, contextMenuPoint(e)) }}
+          side={
+            <>
+              <RowBtn label="Rename group" onClick={() => { setEditingGroupId(g.id); setGroupEditValue(g.name) }}>
+                <Pencil size={13} />
+              </RowBtn>
+              <RowBtn label="Ungroup (keep readings)" onClick={() => ungroup(g.id)}>
+                <FolderMinus size={13} />
+              </RowBtn>
+              <RowBtn label="Delete group & its readings" danger onClick={() => askDeleteGroup(g)}>
+                <Trash2 size={13} />
+              </RowBtn>
+            </>
+          }
         >
-          {/* Its cap first, as on every row. */}
-          {rowHint(row)}
-          <span
-            data-group-badge=""
-            className="shrink-0 w-5 h-5 inline-flex items-center justify-center rounded text-[11px] font-semibold tabular-nums leading-none"
-            title={`${all} ${all === 1 ? 'reading' : 'readings'}`}
-          >
-            {all}
-          </span>
-          <span
-            data-group-pill=""
-            className="inline-flex items-center gap-1 min-w-0 max-w-full pl-1.5 pr-3 py-1 rounded-md text-sm font-medium overflow-hidden"
-          >
-            <span className="shrink-0 inline-flex items-center">
-              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            </span>
-            {editingGroupId === g.id ? (
-              <InlineRenameInput
-                value={groupEditValue}
-                onChange={setGroupEditValue}
-                onCommit={() => commitGroupRename(g.id)}
-                onCancel={() => { setEditingGroupId(null); setGroupEditValue('') }}
-                className="flex-1 min-w-0 bg-transparent outline-none text-inherit placeholder:opacity-60"
-              />
-            ) : (
-              <span className="flex-1 min-w-0 truncate">{g.name}</span>
-            )}
-          </span>
-          <div className="absolute right-2 top-0 bottom-0 flex items-center gap-1 opacity-0 group-hover/gh:opacity-100 transition-opacity pointer-events-none group-hover/gh:pointer-events-auto">
-            <RowBtn label="Rename group" onClick={() => { setEditingGroupId(g.id); setGroupEditValue(g.name) }}>
-              <Pencil size={13} />
-            </RowBtn>
-            <RowBtn label="Ungroup (keep readings)" onClick={() => ungroup(g.id)}>
-              <FolderMinus size={13} />
-            </RowBtn>
-            <RowBtn label="Delete group & its readings" danger onClick={() => askDeleteGroup(g)}>
-              <Trash2 size={13} />
-            </RowBtn>
-          </div>
-        </div>
-        {open && (
-          <div className="ml-4 mt-0.5 border-l border-border/60 pl-2">
-            {items.length === 0 ? (
-              <div data-drop-into={g.id} className="px-3 py-2 text-xs text-muted-foreground/60">Drop readings here</div>
-            ) : (
-              items.map((r) => renderRow(r, g.id))
-            )}
-            {isDropAtEnd(g.id) && items.length > 0 && <EndDropLine />}
-          </div>
-        )}
-      </div>
+          {items.length === 0 ? (
+            <div data-drop-into={g.id} className="px-3 py-2 text-xs text-muted-foreground/60">Drop readings here</div>
+          ) : (
+            <>
+              {items.map((r) => renderRow(r, g.id))}
+              {isDropAtEnd(g.id) && <TreeDrop />}
+            </>
+          )}
+        </TreeGroup>
+      </Fragment>
     )
   }
 
@@ -1287,10 +1250,11 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
 
       {/* The shelf: the same padding above and below, scrolled or not. */}
       <div ref={scrollRef} data-vim-scroll="" className="min-h-0 flex-1 overflow-y-auto">
-        <div
+        <TreeList
           ref={listRef}
+          size="lg"
+          gutter={33}
           className="mx-auto max-w-2xl px-4 py-4"
-          role="listbox"
           aria-label="Readings"
         >
           {loaded && isEmpty && (
@@ -1332,11 +1296,11 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
                   </div>
                 )}
                 {view.ungrouped.map((r) => renderRow(r, UNGROUPED))}
-                {isDropAtEnd(UNGROUPED) && view.ungrouped.length > 0 && <EndDropLine />}
+                {isDropAtEnd(UNGROUPED) && view.ungrouped.length > 0 && <TreeDrop />}
               </div>
 
               {view.groups.map(renderGroup)}
-              {drop?.type === 'group' && drop.beforeId === null && view.groups.length > 0 && <EndDropLine />}
+              {drop?.type === 'group' && drop.beforeId === null && view.groups.length > 0 && <TreeDrop />}
 
               {view.archived.length > 0 && (
                 <div className="mt-5">
@@ -1359,12 +1323,12 @@ export function BookshelfPage({ profileId, vimKeymap, vimMode, vimPending, hints
                     Archive · {view.archived.length}
                   </div>
                   {view.archiveOpen && view.archived.map((r) => renderRow(r, ARCHIVE_ROW_ID))}
-                  {view.archiveOpen && isDropAtEnd(ARCHIVE_ROW_ID) && <EndDropLine />}
+                  {view.archiveOpen && isDropAtEnd(ARCHIVE_ROW_ID) && <TreeDrop />}
                 </div>
               )}
             </>
           )}
-        </div>
+        </TreeList>
       </div>
 
       <MoveBookshelfDialog

@@ -26,10 +26,14 @@ interface Props {
  *  ask main to pull OS keyboard focus back to the renderer, then focus the
  *  input — retried, because the popup's hide can land after our first attempt
  *  and knock focus straight back out. */
-export function InlineRenameInput({ value, onChange, onCommit, onCancel, className }: Props) {
+/** The field's props, for a field drawn by someone else (@bedware/ui's
+ *  TreeGroup rename). Called once per list, `active` while a rename is open:
+ *  the focus pass runs each time it turns on. */
+export function useInlineRename({ active, value, onChange, onCommit, onCancel }: Omit<Props, 'className'> & { active: boolean }): React.InputHTMLAttributes<HTMLInputElement> & { ref: React.RefObject<HTMLInputElement | null> } {
   const ref = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    if (!active) return
     window.electronAPI?.focusWindowRenderer?.()
     const attempt = (): void => {
       const el = ref.current
@@ -59,29 +63,31 @@ export function InlineRenameInput({ value, onChange, onCommit, onCancel, classNa
       window.removeEventListener('focus', attempt)
       for (const t of timers) clearTimeout(t)
     }
-  }, [])
+  }, [active])
 
-  return (
-    <input
-      ref={ref}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') onCommit()
-        else if (e.key === 'Escape') onCancel()
-      }}
-      onBlur={() => {
-        // Window-level focus loss (the context-menu popup hiding, or the user
-        // switching apps) also fires blur here. Committing on those would end
-        // the rename before the caret ever lands — only a real click-away
-        // inside our own window counts; the focus pass above re-grabs the
-        // input when focus comes back.
-        if (document.hasFocus()) onCommit()
-      }}
-      // The rows underneath treat clicks as select / collapse-toggle.
-      onClick={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.stopPropagation()}
-      className={className}
-    />
-  )
+  return {
+    ref,
+    value,
+    onChange: (e) => onChange(e.target.value),
+    onKeyDown: (e) => {
+      if (e.key === 'Enter') onCommit()
+      else if (e.key === 'Escape') onCancel()
+    },
+    onBlur: () => {
+      // Window-level focus loss (the context-menu popup hiding, or the user
+      // switching apps) also fires blur here. Committing on those would end
+      // the rename before the caret ever lands — only a real click-away
+      // inside our own window counts; the focus pass above re-grabs the
+      // input when focus comes back.
+      if (document.hasFocus()) onCommit()
+    },
+    // The rows underneath treat clicks as select / collapse-toggle.
+    onClick: (e) => e.stopPropagation(),
+    onMouseDown: (e) => e.stopPropagation(),
+  }
+}
+
+export function InlineRenameInput({ className, ...props }: Props) {
+  const field = useInlineRename({ ...props, active: true })
+  return <input {...field} className={className} />
 }
