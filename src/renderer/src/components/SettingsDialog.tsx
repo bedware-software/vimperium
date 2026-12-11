@@ -2572,62 +2572,63 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                         copiedPasswordField?.id === entry.id && copiedPasswordField.field === field
                       return (
                         <div key={entry.id} data-password-item>
-                          <div data-vim-item={`pw-row:${entry.id}`} data-vim-kind="row" className="group flex items-center gap-1 py-2 rounded-md">
+                          <div data-vim-item={`pw-row:${entry.id}`} data-vim-kind="row" className="py-1">
                             {/* The row opens the record — Edge's password details. */}
-                            <button
-                              type="button"
+                            <ListRow
                               data-password-row
                               data-vim-cell="open"
+                              tabIndex={0}
                               onClick={() => setOpenPasswordId(isOpen ? null : entry.id)}
-                              aria-expanded={isOpen}
-                              className="min-w-0 flex-1 flex items-center gap-3 rounded-md py-1 pl-1 pr-2 text-left outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
+                              onKeyDown={(e) => {
+                                if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+                                e.preventDefault()
+                                setOpenPasswordId(isOpen ? null : entry.id)
+                              }}
+                              expanded={isOpen}
+                              icon={<Globe size={14} />}
+                              title={entry.origin}
+                              subtitle={`${entry.username} · ${host}`}
+                              side={
+                                // Its buttons don't open the record.
+                                <span className="contents" onClick={(e) => e.stopPropagation()}>
+                              <IconButton
+                                data-vim-cell="copy"
+                                onClick={() => copyPasswordEntryField(entry, 'username')}
+                                label={`Copy username ${entry.username}`}
+                                title="Copy username"
+                              >
+                                {copied('username') ? <Check size={12} className="text-success" /> : <UserRound size={12} />}
+                              </IconButton>
+                              <IconButton
+                                data-vim-cell="copy-password"
+                                onClick={() => copyPasswordEntryField(entry, 'password')}
+                                disabled={busy}
+                                label={`Copy password for ${entry.username}`}
+                                title="Copy password"
+                              >
+                                {busy ? <Loader2 size={12} className="animate-spin" /> : copied('password') ? <Check size={12} className="text-success" /> : <KeyRound size={12} />}
+                              </IconButton>
+                              <IconButton
+                                data-vim-cell="edit"
+                                onClick={() => startEditPassword(entry)}
+                                label={`Edit ${entry.username}`}
+                                title="Edit"
+                              >
+                                <Pencil size={12} />
+                              </IconButton>
+                              <IconButton danger
+                                data-vim-cell="remove"
+                                onClick={() => handleDeletePassword(entry.id)}
+                                label={`Remove ${entry.username}`}
+                                title="Remove"
+                              >
+                                <Trash2 size={12} />
+                              </IconButton>
+                                </span>
+                              }
                             >
-                              <div className="h-8 w-8 rounded-md bg-secondary flex items-center justify-center text-muted-foreground shrink-0">
-                                <Globe size={14} />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-sm text-foreground truncate" title={entry.origin}>
-                                  {entry.name || host}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground truncate">
-                                  {entry.username} · {host}
-                                </p>
-                              </div>
-                              <ChevronDown size={14} className={`shrink-0 text-muted-foreground transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-                            </button>
-                            <IconButton
-                              data-vim-cell="copy"
-                              onClick={() => copyPasswordEntryField(entry, 'username')}
-                              label={`Copy username ${entry.username}`}
-                              title="Copy username"
-                            >
-                              {copied('username') ? <Check size={12} className="text-success" /> : <UserRound size={12} />}
-                            </IconButton>
-                            <IconButton
-                              data-vim-cell="copy-password"
-                              onClick={() => copyPasswordEntryField(entry, 'password')}
-                              disabled={busy}
-                              label={`Copy password for ${entry.username}`}
-                              title="Copy password"
-                            >
-                              {busy ? <Loader2 size={12} className="animate-spin" /> : copied('password') ? <Check size={12} className="text-success" /> : <KeyRound size={12} />}
-                            </IconButton>
-                            <IconButton
-                              data-vim-cell="edit"
-                              onClick={() => startEditPassword(entry)}
-                              label={`Edit ${entry.username}`}
-                              title="Edit"
-                            >
-                              <Pencil size={12} />
-                            </IconButton>
-                            <IconButton danger
-                              data-vim-cell="remove"
-                              onClick={() => handleDeletePassword(entry.id)}
-                              label={`Remove ${entry.username}`}
-                              title="Remove"
-                            >
-                              <Trash2 size={12} />
-                            </IconButton>
+                              {entry.name || host}
+                            </ListRow>
                           </div>
 
                           {isOpen && (
