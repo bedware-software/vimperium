@@ -1186,13 +1186,18 @@ function installShortcutInterceptor(source: Electron.WebContents, targetWindow: 
     // with an empty `code`: Chromium derives it from the scan code. So each
     // check takes `key` as well; `code` alone keeps Ctrl+[ working in the
     // Russian layout, where `key` is 'х'.
-    // Ctrl+[ — vim's other Esc. In a page's INSERT it is the page's Esc
-    // (Esc there is Vim's, so the page would never get one); anywhere else it
-    // leaves INSERT, as Esc does.
+    // Ctrl+[ — vim's other Esc — leaves INSERT from anywhere, even a page
+    // that keeps Esc to itself.
     if (input.control && !input.meta && !input.alt && !input.shift && (input.code === 'BracketLeft' || input.key === '[')) {
       event.preventDefault()
-      if (sendEscapeToPage(source)) return
       if (!targetWindow.isDestroyed()) targetWindow.webContents.send('shortcut', 'command-mode')
+      return
+    }
+    // Ctrl+] in a page's INSERT is the page's Esc: Esc there is Vim's, so
+    // the page would never get one. Elsewhere it's left alone ('ъ' in the
+    // Russian layout, hence `code`).
+    if (input.control && !input.meta && !input.alt && !input.shift && (input.code === 'BracketRight' || input.key === ']')) {
+      if (sendEscapeToPage(source)) event.preventDefault()
       return
     }
     // Ctrl+Tab / Ctrl+Shift+Tab — the next and the previous tab, as in

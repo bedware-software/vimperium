@@ -16,8 +16,8 @@ import { sidebarCursorAway, sidebarRowsPicked } from './sidebar-cursor'
 //             tabs; this module passes the page's keys on to the page then.
 //   INSERT  — keys go where you type: a page field, the page itself (i),
 //             the URL bar, a rename box.
-// Clicking a text field is INSERT, anywhere else COMMAND; Esc (or Ctrl+[,
-// except in a page, where main gives it to the page as Esc) leaves INSERT — in a popup's field Ctrl+C (or Ctrl+[) does, and Esc closes
+// Clicking a text field is INSERT, anywhere else COMMAND; Esc (or Ctrl+[)
+// leaves INSERT — in a popup's field Ctrl+C (or Ctrl+[) does, and Esc closes
 // the popup (usePopupVimMode). A Sidebar key in COMMAND (Ctrl+J/K step through the rows,
 // Ctrl+H/L fold and unfold) is the Sidebar's turn: a cursor on the active
 // row — with the keyboard kept in the chrome, so a page's text field can't

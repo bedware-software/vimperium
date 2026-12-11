@@ -18,14 +18,13 @@ export const DEFAULT_VIM_KEYMAP = `" Vim mode keys.
 "            commands. Typing keys not bound here do nothing; Enter,
 "            Tab and Esc still reach the page (the arrows are the Sidebar's).
 "   INSERT   keys go to the page or the field you type in
-" i (or gi, picking a text field) goes into INSERT; Esc comes back to
-" COMMAND, and Ctrl+[ there is the page's own Esc (closing its menu or
-" cancelling its edit); in the address bar Ctrl+[ comes back too. In a
-" popup — Search Everything, Find, the address editor, a dialog — Ctrl+C
-" or Ctrl+[ leaves its field for COMMAND, and Esc closes the popup.
-" Clicking a text field is INSERT, anywhere else COMMAND. The browser's
-" commands are these keys, not ⌘T or ⌘L; the system's copy, paste and undo
-" work as ever.
+" i (or gi, picking a text field) goes into INSERT; Esc or Ctrl+[ comes back
+" to COMMAND, and Ctrl+] there gives the page its own Esc (closing its menu
+" or cancelling its edit). In a popup — Search Everything, Find, the address
+" editor, a dialog — Ctrl+C or Ctrl+[ leaves its field for COMMAND, and Esc
+" closes the popup. Clicking a text field is INSERT, anywhere else COMMAND.
+" The browser's commands are these keys, not ⌘T or ⌘L; the system's copy,
+" paste and undo work as ever.
 "
 " COMMAND reads like vim. The motions are vim's: j/k scroll, <C-d>/<C-u>
 " half a page, gg/G to the top and the bottom, <C-o>/<C-i> back and

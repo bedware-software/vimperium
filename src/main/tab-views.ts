@@ -2757,7 +2757,7 @@ const PAGE_CLICK_SETTLE_MS = 40
 /** Vim mode as a window's renderer last reported it, for its pages: COMMAND
  *  mode runs in the page (webview-stealth.ts) with these keys; a new
  *  `leaveInsert` count is a trip out of INSERT the page's field must let go
- *  for (Ctrl+[ from the chrome). */
+ *  for (Ctrl+[). */
 interface VimState {
   mode: 'command' | 'insert' | null
   keymap: Array<[string, string]>
@@ -2779,7 +2779,7 @@ function readVimState(raw: unknown): VimState | null {
   return { mode, keymap, leaveInsert, ignorePageFocus: r.ignorePageFocus === true }
 }
 
-// Ctrl+[ in a page's INSERT presses Esc for the page (sendEscapeToPage);
+// Ctrl+] in a page's INSERT presses Esc for the page (sendEscapeToPage);
 // whoever would take that Esc for Vim lets it through once within this long.
 const PAGE_ESCAPE_MS = 1000
 const escapeForFrameAt = new WeakMap<WebContents, number>()
@@ -2790,7 +2790,7 @@ function pressEscape(wc: WebContents): void {
   wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
 }
 
-/** Ctrl+[ typed in a tab's page while in INSERT: the page gets a real Esc
+/** Ctrl+] typed in a tab's page while in INSERT: the page gets a real Esc
  *  (closing its popup, cancelling its edit) and INSERT stays — Esc itself
  *  is Vim's and leaves it. False when it isn't that case. */
 export function sendEscapeToPage(wc: WebContents): boolean {
