@@ -740,8 +740,9 @@ function installVimPage(): void {
   type Mode = 'command' | 'insert' | null
   let mode: Mode = null
   let keymap: VimKeymap = new Map()
-  // The renderer's count of explicit trips out of INSERT (Ctrl+[): a new one
-  // makes a focused field here let go. Null until the first state.
+  // The renderer's count of explicit trips out of INSERT (Ctrl+[ from the
+  // chrome): a new one makes a focused field here let go. Null until the
+  // first state.
   let leaveInsertSeq: number | null = null
   // INSERT because a field took focus (leaving it is COMMAND again), not by i.
   let insertFromField = false
@@ -829,7 +830,7 @@ function installVimPage(): void {
       sequencer.reset()
       hints?.close()
     }
-    // Ctrl+[ (a trip out of INSERT on purpose) is vim's Esc: a prefix pending
+    // Ctrl+[ from the chrome (a trip out of INSERT on purpose) is vim's Esc: a prefix pending
     // in COMMAND goes too — no timeout drops it any more.
     if (mode === 'command' && leaving) sequencer.reset()
     if (mode === 'command' && leaving && keysBelongToElement(deepActiveElement())) {
@@ -898,6 +899,16 @@ function installVimPage(): void {
     if (mode === 'insert') leaveInsert()
   })
 
+  // Ctrl+[ in INSERT: main presses a real Esc for the page once we say we're
+  // ready (main/tab-views.ts sendEscapeToPage); that one isn't Vim's.
+  let escapeForPageAt = -Infinity
+  const PAGE_ESCAPE_MS = 1000
+  ipcRenderer.on('vimperium-vim-pass-escape', () => {
+    if (mode !== 'insert') return
+    escapeForPageAt = performance.now()
+    ipcRenderer.send('vimperium-vim-pass-escape')
+  })
+
   window.addEventListener('keydown', (e) => {
     if (!e.isTrusted || e.isComposing) return
     // A fresh press is decided anew below.
@@ -907,6 +918,10 @@ function installVimPage(): void {
       userActedAt = performance.now()
       if (e.key === 'Tab' && !modified) tabbedAt = performance.now()
       if (e.key !== 'Escape' || modified || e.shiftKey) return
+      if (performance.now() - escapeForPageAt < PAGE_ESCAPE_MS) {
+        escapeForPageAt = -Infinity
+        return
+      }
       consume(e)
       leaveInsert()
       return

@@ -869,6 +869,11 @@ function wireEvents(rec: TabRecord): void {
   // frame never reach it, so Esc out of INSERT is caught here and handed on.
   wc.on('before-input-event', (event, input) => {
     if (input.key !== 'Escape' || (input.type !== 'keyDown' && input.type !== 'rawKeyDown')) return
+    // The Esc sendEscapeToPage pressed for the frame: the page's, not Vim's.
+    if (Date.now() - (escapeForFrameAt.get(wc) ?? -Infinity) < PAGE_ESCAPE_MS) {
+      escapeForFrameAt.delete(wc)
+      return
+    }
     if (input.shift || input.control || input.alt || input.meta) return
     if (vimStateByWindow.get(rec.windowId)?.mode !== 'insert' || !wc.focusedFrame?.parent) return
     event.preventDefault()
@@ -2752,7 +2757,7 @@ const PAGE_CLICK_SETTLE_MS = 40
 /** Vim mode as a window's renderer last reported it, for its pages: COMMAND
  *  mode runs in the page (webview-stealth.ts) with these keys; a new
  *  `leaveInsert` count is a trip out of INSERT the page's field must let go
- *  for (Ctrl+[). */
+ *  for (Ctrl+[ from the chrome). */
 interface VimState {
   mode: 'command' | 'insert' | null
   keymap: Array<[string, string]>
@@ -2772,6 +2777,35 @@ function readVimState(raw: unknown): VimState | null {
     : []
   const leaveInsert = typeof r.leaveInsert === 'number' && Number.isFinite(r.leaveInsert) ? r.leaveInsert : 0
   return { mode, keymap, leaveInsert, ignorePageFocus: r.ignorePageFocus === true }
+}
+
+// Ctrl+[ in a page's INSERT presses Esc for the page (sendEscapeToPage);
+// whoever would take that Esc for Vim lets it through once within this long.
+const PAGE_ESCAPE_MS = 1000
+const escapeForFrameAt = new WeakMap<WebContents, number>()
+
+function pressEscape(wc: WebContents): void {
+  if (wc.isDestroyed()) return
+  wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+  wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+}
+
+/** Ctrl+[ typed in a tab's page while in INSERT: the page gets a real Esc
+ *  (closing its popup, cancelling its edit) and INSERT stays — Esc itself
+ *  is Vim's and leaves it. False when it isn't that case. */
+export function sendEscapeToPage(wc: WebContents): boolean {
+  const tabId = wcIdToTabId.get(wc.id)
+  const rec = tabId ? tabs.get(tabId) : undefined
+  if (!rec || vimStateByWindow.get(rec.windowId)?.mode !== 'insert') return false
+  if (wc.focusedFrame?.parent) {
+    escapeForFrameAt.set(wc, Date.now())
+    pressEscape(wc)
+  } else {
+    // The top frame's Vim code (webview-stealth.ts) must know before the key
+    // lands: it answers on the same channel, and the Esc goes then.
+    wc.send('vimperium-vim-pass-escape')
+  }
+  return true
 }
 
 export function installTabPreloadListeners(): void {
@@ -2799,6 +2833,9 @@ export function installTabPreloadListeners(): void {
       const wc = rec.view.webContents
       if (!wc.isDestroyed()) wc.send('vimperium-vim-state', state)
     }
+  })
+  ipcMain.on('vimperium-vim-pass-escape', (event) => {
+    if (wcIdToTabId.has(event.sender.id)) pressEscape(event.sender)
   })
   ipcMain.handle('vimperium-vim-state', (event) => {
     const tabId = wcIdToTabId.get(event.sender.id)
