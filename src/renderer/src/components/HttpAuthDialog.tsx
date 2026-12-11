@@ -7,7 +7,7 @@ import { usePopupVimMode } from '../lib/vim-mode'
 import { paletteKeymap } from '../lib/vim-keymap'
 import { keymapOnly, useWindowVimKeymap } from '../lib/window-vim-keymap'
 import type { HttpAuthRequest } from '../App'
-import { Button, Checkbox, Hint, IconPlate } from '@bedware/ui'
+import { Button, Checkbox, Hint, HintBar, IconPlate } from '@bedware/ui'
 
 interface Props {
   request: HttpAuthRequest
@@ -113,7 +113,7 @@ export function HttpAuthDialog({ request, onDone }: Props) {
       open
       title="Sign in - Vimperium"
       width={440}
-      height={288 + (wantsDomain ? 24 : 0) + (canSave ? 40 : 0) + (request.hadSavedCredential ? 32 : 0)}
+      height={328 + (wantsDomain ? 24 : 0) + (canSave ? 40 : 0) + (request.hadSavedCredential ? 32 : 0)}
       resizable={false}
       // In Vim mode Esc is the dialog's Vim keys' (usePopupVimMode).
       closeOnEscape={!vimKeymap}
@@ -136,7 +136,7 @@ export function HttpAuthDialog({ request, onDone }: Props) {
           </div>
         </div>
 
-        <div className="flex-1 px-5 flex flex-col gap-3 justify-center">
+        <div className="flex-1 min-h-0 px-5 flex flex-col gap-3 justify-center">
           {request.hadSavedCredential ? (
             <p className="text-[11px] text-warning">
               Your saved sign-in for this site didn&apos;t work — update it below.
@@ -191,25 +191,23 @@ export function HttpAuthDialog({ request, onDone }: Props) {
           ) : null}
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-border bg-toolbar shrink-0">
-          {/* The keys, at the bar's start — the hint bars' look. */}
-          <div className="mr-auto flex items-center gap-x-3 text-[11px] font-medium text-muted-foreground whitespace-nowrap">
-            <Hint label="Sign in" keys={['Enter']} />
-            {vim.mode === 'command' && <Hint label="Type" keys={vimKeyCaps(vimKeymap, 'insert-mode')} />}
-            {vim.mode === 'insert' && <Hint label="Command mode" keys={[LEAVE_INSERT_CAP]} />}
-            <Hint label="Cancel" keys={['Esc']} />
-          </div>
-          <Button variant="ghost"
-            onClick={cancel}
-          >
+        <div className="flex justify-end gap-2 px-5 pt-3 pb-5 shrink-0">
+          <Button variant="ghost" onClick={cancel}>
             Cancel
           </Button>
-          <Button variant="primary"
-            type="submit"
-          >
+          <Button variant="primary" type="submit">
             Sign in
           </Button>
         </div>
+
+        {/* Own row, as the package's dialogs have it: beside the buttons the
+            keys ran off the window's left edge at 440px. */}
+        <HintBar wrap>
+          <Hint label="Sign in" keys={['Enter']} />
+          {vim.mode === 'command' && <Hint label="Type" keys={vimKeyCaps(vimKeymap, 'insert-mode')} />}
+          {vim.mode === 'insert' && <Hint label="Command mode" keys={[LEAVE_INSERT_CAP]} />}
+          <Hint label="Cancel" keys={['Esc']} />
+        </HintBar>
       </form>
     </DetachedWindow>
   )

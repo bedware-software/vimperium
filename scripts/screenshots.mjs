@@ -244,6 +244,16 @@ await frame('popup-command-palette-labels', {}, inPopup(['Control+p'], 'Control+
 await frame('popup-go', {}, inPopup(['Space']))
 await frame('popup-go-query', {}, inPopup(['Space'], 'd', 'o', 'c', 's'))
 await frame('popup-address-editor', {}, inPopup(['e']))
+// Sign-in for a site (main's 401 challenge): NTLM, the user name typed, the password next.
+const httpAuth = (request) => async (page, popup) => {
+  await popup(() => page.evaluate((req) => window.__shots.emit('onHttpAuthRequest', req), {
+    id: 'a1', url: 'https://intranet.example.test/', host: 'intranet.example.test', port: 443, realm: '', isProxy: false, canSave: true, ...request,
+  }))
+  await keys('a', 'l', 'e', 'x', 'Tab')(page)
+}
+await frame('popup-http-auth', {}, httpAuth({ scheme: 'ntlm' }))
+await frame('popup-http-auth-light', { theme: 'light' }, httpAuth({ scheme: 'ntlm' }))
+await frame('popup-http-auth-rejected', {}, httpAuth({ scheme: 'basic', realm: 'Staff area', hadSavedCredential: true, savedUsername: 'alex' }))
 // Dark pages from the moon (oD): this site, one of its sliders its own; then all pages.
 await frame('popup-dark-pages', {}, inPopup(['o', 'Shift+D'], 'b', 'h', 'h', 'm', 'Shift+L'))
 await frame('popup-dark-pages-all', {}, inPopup(['o', 'Shift+D'], 'Tab'))
