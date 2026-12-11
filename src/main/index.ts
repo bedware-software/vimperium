@@ -1558,7 +1558,9 @@ function configureSession(ses: Electron.Session, partition: string): void {
     callback(-3)
   })
 
-  const externalFilter = { urls: ['http://*/*', 'https://*/*'] }
+  // ws(s) too: Claude in Chrome's side-panel dictation gets its Bearer token
+  // from a DNR rule on its wss:// voice stream; without it the socket drops.
+  const externalFilter = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }
 
   // Track per-request the Origin header for fetches initiated from
   // chrome-extension:// contexts (SW + popup). Used by the
@@ -1590,7 +1592,7 @@ function configureSession(ses: Electron.Session, partition: string): void {
     let headers = { ...details.requestHeaders }
     delete headers['X-Electron-Version']
     const origin = headers['Origin'] ?? headers['origin']
-    if (typeof origin === 'string' && origin.startsWith('chrome-extension://')) {
+    if (typeof origin === 'string' && origin.startsWith('chrome-extension://') && !details.url.startsWith('ws')) {
       const credentialed = Boolean(headers['Cookie'] ?? headers['cookie'])
       extOriginByRequest.set(details.id, { origin, credentialed })
     }
