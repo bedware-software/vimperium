@@ -208,6 +208,42 @@ function hookWindow(windowId: number, win: BrowserWindow): void {
   })
 }
 
+// webRequest never sees a WebSocket handshake that the server refuses
+// (Electron reports only ERR_FAILED); CDP does. Status and error text only,
+// no headers: they carry the Bearer token.
+function watchSocketHandshakes(wc: WebContents, extensionId: string): void {
+  const dbg = wc.debugger
+  try {
+    if (!dbg.isAttached()) dbg.attach('1.3')
+  } catch (err) {
+    log.warn('sidepanel: debugger attach failed', { extensionId, err: String(err) })
+    return
+  }
+  const enable = (sessionId?: string): void => {
+    dbg.sendCommand('Network.enable', {}, sessionId).catch(() => undefined)
+    dbg
+      .sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId)
+      .catch(() => undefined)
+  }
+  const urls = new Map<string, string>()
+  dbg.on('message', (_e, method, params, sessionId) => {
+    const p = params as Record<string, unknown>
+    if (method === 'Target.attachedToTarget') {
+      enable((p.sessionId as string) ?? undefined)
+    } else if (method === 'Network.webSocketCreated') {
+      urls.set(String(p.requestId), String(p.url).split('?')[0])
+    } else if (method === 'Network.webSocketHandshakeResponseReceived') {
+      const r = p.response as { status?: number; statusText?: string } | undefined
+      log.info('sidepanel: websocket handshake', { extensionId, url: urls.get(String(p.requestId)), status: r?.status, statusText: r?.statusText, sessionId })
+    } else if (method === 'Network.webSocketFrameError') {
+      log.warn('sidepanel: websocket error', { extensionId, url: urls.get(String(p.requestId)), message: p.errorMessage })
+    } else if (method === 'Network.webSocketClosed') {
+      log.info('sidepanel: websocket closed', { extensionId, url: urls.get(String(p.requestId)) })
+    }
+  })
+  enable()
+}
+
 function wireView(entry: PanelEntry): void {
   const { view, extensionId } = entry
   const wc = view.webContents
@@ -222,6 +258,8 @@ function wireView(entry: PanelEntry): void {
     entry.ready = true
     if (visibleByWindow.get(entry.windowId) === entry) placeView(entry)
   })
+  // Attached before the first load, the debugger hung the page in a test.
+  wc.once('did-finish-load', () => watchSocketHandshakes(wc, extensionId))
   wc.on('did-finish-load', () => {
     installFrameStorageBridge(wc, `sidepanel/${extensionId}`).catch((err) => {
       log.warn('sidepanel: storage bridge install threw', { extensionId, err: String(err) })
