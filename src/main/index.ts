@@ -1549,10 +1549,14 @@ async function withFirstPartyCookies(
 ): Promise<Record<string, string>> {
   try {
     const cookies = await ses.cookies.get({ url: url.replace(/^wss:/, 'https:') })
-    if (cookies.length === 0) return headers
+    if (cookies.length === 0) {
+      log.info('socket from extension page: site has no cookies', { host: new URL(url).host })
+      return headers
+    }
     const out = { ...headers }
     for (const k of Object.keys(out)) if (k.toLowerCase() === 'cookie') delete out[k]
     out['Cookie'] = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
+    log.info('socket from extension page: site cookies sent', { host: new URL(url).host, names: cookies.map((c) => c.name) })
     return out
   } catch (err) {
     log.warn('first-party cookies for socket failed', { err: String(err) })
@@ -1634,6 +1638,12 @@ function configureSession(ses: Electron.Session, partition: string): void {
       extOriginByRequest.set(details.id, { origin, credentialed })
     }
     headers = applyDnrRequestHeaders(partition, dnrRequest(details, origin), headers)
+    if (details.url.startsWith('wss://') && !isSiteSocketInExtensionPage(details, origin)) {
+      const top = details.webContents?.getURL() ?? '(no webContents)'
+      if (top.startsWith('chrome-extension://') || !details.webContents) {
+        log.info('socket from extension page: not same-site', { url: details.url.split('?')[0], origin, top: top.split('/').slice(0, 3).join('/') })
+      }
+    }
     if (isSiteSocketInExtensionPage(details, origin)) {
       withFirstPartyCookies(ses, details.url, headers).then((h) => callback({ requestHeaders: h }))
       return
