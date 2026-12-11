@@ -1559,8 +1559,8 @@ function configureSession(ses: Electron.Session, partition: string): void {
     callback(-3)
   })
 
-  // ws(s) too: Claude in Chrome's side-panel dictation gets its Bearer token
-  // from a DNR rule on its wss:// voice stream; without it the socket drops.
+  // ws(s) too: extensions' DNR rules apply to sockets (Claude's sidebar
+  // dictation gets its Bearer token that way), and so do frame-socket cookies.
   const externalFilter = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }
 
   // Track per-request the Origin header for fetches initiated from

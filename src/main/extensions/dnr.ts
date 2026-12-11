@@ -11,7 +11,6 @@
 // iframe transport switched off, the worker refuses the panel's anchor tab
 // group, and every browser tool fails with "anchor tab group not established".
 
-import { log } from '../log'
 import { registerExtensionApiHandler } from './api-ipc'
 import { extensionIdsWithPermission } from './manager'
 import { getTabLocationForChromeTabId } from '../tab-views'
@@ -123,13 +122,6 @@ export function setDnrRules(partition: string, extensionId: string, kind: string
   let byKind = byExt.get(extensionId)
   if (!byKind) byExt.set(extensionId, (byKind = new Map()))
   byKind.set(kind, compiled)
-  // Filters only: header values can be Bearer tokens.
-  log.info('dnr: rules', {
-    extensionId,
-    kind,
-    count: compiled.length,
-    filters: compiled.map((r) => r.condition.urlFilter ?? r.condition.regexFilter ?? '(any)').slice(0, 10),
-  })
 }
 
 function hostOf(url: string | undefined): string | null {
