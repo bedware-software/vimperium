@@ -1597,10 +1597,22 @@ function configureSession(ses: Electron.Session, partition: string): void {
       extOriginByRequest.set(details.id, { origin, credentialed })
     }
     headers = applyDnrRequestHeaders(partition, dnrRequest(details, origin), headers)
+    if (details.url.startsWith('ws')) {
+      log.info('websocket open', {
+        url: details.url.split('?')[0],
+        origin,
+        resourceType: details.resourceType,
+        webContentsId: details.webContentsId,
+        authorization: Boolean(headers['Authorization'] ?? headers['authorization']),
+      })
+    }
     callback({ requestHeaders: headers })
   })
 
   ses.webRequest.onHeadersReceived(externalFilter, (details, callback) => {
+    if (details.url.startsWith('ws')) {
+      log.info('websocket answer', { url: details.url.split('?')[0], statusCode: details.statusCode })
+    }
     const tracked = extOriginByRequest.get(details.id)
     const dnrHeaders = applyDnrResponseHeaders(partition, dnrRequest(details), details.responseHeaders ?? {})
     if (!tracked) {
