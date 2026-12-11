@@ -16,7 +16,7 @@ interface Props {
 
 const MODE_STYLE: Record<VimMode, { title: string }> = {
   command: { title: 'Vim: COMMAND mode — the page and the browser, driven by Vim keys' },
-  insert: { title: 'Vim: INSERT mode — keys go where you type; Esc or Ctrl+[ to leave, Ctrl+] sends the page Esc (in a popup Ctrl+C, where Esc closes it)' },
+  insert: { title: 'Vim: INSERT mode — keys go where you type; Esc to leave, Ctrl+[ sends the page Esc (in a popup Ctrl+C, where Esc closes it)' },
 }
 
 /** Vim's mode as a label, COMMAND or INSERT, looking the way Settings →

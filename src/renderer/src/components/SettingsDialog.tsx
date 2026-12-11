@@ -3635,7 +3635,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                   Vimperium runs on two modes, shown in the address bar. COMMAND: plain keys drive the
                   page and the browser, the way Vimium does — scrolling, history, tabs, app commands;
                   keys not bound reach the page. INSERT: keys go to the page or the field you're typing in.
-                  i goes into INSERT, Esc or Ctrl+[ comes back, Ctrl+] gives the page its own Esc; in a popup (Find, the address
+                  i goes into INSERT, Esc comes back, Ctrl+[ gives the page its own Esc; in a popup (Find, the address
                   editor, a dialog, Settings) Ctrl+C or Ctrl+[ leaves its field and Esc
                   closes it. Clicking a text field is INSERT,
                   anywhere else COMMAND. Ctrl+J/K move the tab or group you're on a row down or
