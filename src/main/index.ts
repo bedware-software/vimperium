@@ -1650,32 +1650,20 @@ function configureSession(ses: Electron.Session, partition: string): void {
   const dropTracked = (details: { id: number }): void => {
     extOriginByRequest.delete(details.id)
   }
-  ses.webRequest.onCompleted(externalFilter, dropTracked)
 
-  // Diagnostic: log network errors for any URL Browsec or other extensions
-  // hit. Don't filter on the tracked origin map — onBeforeSendHeaders may
-  // not see chrome-extension SW fetches at all on Electron 41 (the
-  // tracking + CORS injection branch above relies on it firing). Logging
-  // unconditionally for known extension targets confirms whether
-  // webRequest fires at all for these requests.
-  ses.webRequest.onErrorOccurred(externalFilter, (details) => {
+  // Failed extension fetches and WebSockets; page loads have their own error path.
+  const onExternalError = (details: Electron.OnErrorOccurredListenerDetails): void => {
     const tracked = extOriginByRequest.get(details.id)
     extOriginByRequest.delete(details.id)
-    if (details.error === 'net::ERR_ABORTED') return
-    // ERR_CACHE_MISS is a normal cache-cold miss on first load — Chromium
-    // refetches and succeeds. Logging it as a failure is misleading.
-    if (details.error === 'net::ERR_CACHE_MISS') return
-    // Our SW shim's sentinel ping (vimperium-ext-ipc.test/*) is cancelled on
-    // purpose — webRequest reports it as ERR_BLOCKED_BY_CLIENT; that's a
-    // success path, not a failure.
-    if (details.error === 'net::ERR_BLOCKED_BY_CLIENT' && isSwIpcHostUrl(details.url)) return
+    if (!tracked && !details.url.startsWith('ws')) return
+    if (details.error === 'net::ERR_ABORTED' || details.error === 'net::ERR_CACHE_MISS') return
     log.warn('ext fetch failed', {
       url: details.url,
       method: details.method,
       error: details.error,
       origin: tracked?.origin ?? '(untracked)',
     })
-  })
+  }
 
   // Specifically capture errors on the SW IPC host AND the vimperium-ipc://
   // scheme. fetch() inside a SW only surfaces "Failed to fetch" — the
@@ -1686,7 +1674,16 @@ function configureSession(ses: Electron.Session, partition: string): void {
   const ipcFilter = {
     urls: [...SW_IPC_HOST_URLS, `${SW_IPC_SCHEME}://*/*`, `${LEGACY_IPC_SCHEME}://*/*`],
   }
-  ses.webRequest.onErrorOccurred(ipcFilter, (details) => {
+  // Electron keeps one listener per event: a second onErrorOccurred /
+  // onCompleted replaces the first, so both filters share one listener.
+  const isIpcUrl = (url: string): boolean =>
+    isSwIpcHostUrl(url) || url.startsWith(`${SW_IPC_SCHEME}:`) || url.startsWith(`${LEGACY_IPC_SCHEME}:`)
+  const bothFilter = { urls: [...externalFilter.urls, ...ipcFilter.urls] }
+  ses.webRequest.onErrorOccurred(bothFilter, (details) => {
+    if (!isIpcUrl(details.url)) {
+      onExternalError(details)
+      return
+    }
     // Cancellation of fire-and-forget posts to vimperium-ext-ipc.test is
     // by design (one-way IPC). Anything ELSE on these URLs is a real
     // problem worth logging — DNS, CORS, scheme policy, etc.
@@ -1701,7 +1698,14 @@ function configureSession(ses: Electron.Session, partition: string): void {
       partition,
     })
   })
-  ses.webRequest.onCompleted(ipcFilter, (details) => {
+  ses.webRequest.onCompleted(bothFilter, (details) => {
+    if (!isIpcUrl(details.url)) {
+      dropTracked(details)
+      if (details.url.startsWith('ws')) {
+        log.info('websocket done', { url: details.url.split('?')[0], statusCode: details.statusCode })
+      }
+      return
+    }
     // Track even successful IPC requests so we can correlate
     // "Failed to fetch" in the SW with what main actually did.
     log.info('vimperium IPC fetch completed', {
