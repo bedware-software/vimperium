@@ -1541,7 +1541,9 @@ function captureRefusedHandshake(ses: Electron.Session): void {
     .then(() => {
       const text = readFileSync(file, 'utf8')
       const found = [...new Set(text.match(/Error during WebSocket handshake[^"]*|Unexpected response code: \d+/g) ?? [])]
-      log.info('websocket handshake (net log)', { found })
+      // The net log already replaces Cookie / Authorization values with their length.
+      const request = /"headers":(\[(?:"[^"]*",?)*\]),"line":"GET \/api\/ws\//.exec(text)?.[1]
+      log.info('websocket handshake (net log)', { found, request: request ? JSON.parse(request) : null })
     })
     .catch((err) => log.warn('websocket net log failed', { err: String(err) }))
     .finally(() => {
