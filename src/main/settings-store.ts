@@ -550,7 +550,7 @@ function migrateNewKeybindingDefaults(): void {
 }
 
 /** Carries the saved Vim keymap to VIM_KEYMAP_VERSION, once per version
- *  marker (steps: CLAUDE.md, "Changing a default Vim key"). */
+ *  marker (steps: AGENTS.md, "Changing a default Vim key"). */
 function migrateVimKeymap(): void {
   const raw = store as unknown as { get(key: string): unknown; set(key: string, value: unknown): void }
   const marker = 'vim-keymap-v27'
