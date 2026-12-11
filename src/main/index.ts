@@ -38,7 +38,7 @@ import { loadSettings, type ProxySettings, type Settings } from './settings-stor
 import { withoutLoopbackOverride } from '../shared/proxy-bypass'
 import { attachDownloadHandler } from './downloads'
 import { log, startLogSession } from './log'
-import { isSiteSocketInExtensionPage, siteSocketDone, siteSocketHeaders } from './extension-frame-sockets'
+import { isSiteSocketInExtensionPage, siteSocketDone, siteSocketHeaders, siteSocketStatus } from './extension-frame-sockets'
 import { flushRenameMigrationLog, handleLegacyKeychainMissing, handleRenameMigrationBlocked } from './rename-migration'
 import { adoptLegacyDefaultBrowser } from './default-browser'
 import { runwaPaletteBounds, wantsRunwaPaletteGeometry } from './runwa-palette'
@@ -1606,6 +1606,7 @@ function configureSession(ses: Electron.Session, partition: string): void {
   })
 
   ses.webRequest.onHeadersReceived(externalFilter, (details, callback) => {
+    siteSocketStatus(details.id, details.statusCode)
     const tracked = extOriginByRequest.get(details.id)
     const dnrHeaders = applyDnrResponseHeaders(partition, dnrRequest(details), details.responseHeaders ?? {})
     if (!tracked) {
@@ -1646,7 +1647,7 @@ function configureSession(ses: Electron.Session, partition: string): void {
 
   // Failed extension fetches and WebSockets; page loads have their own error path.
   const onExternalError = (details: Electron.OnErrorOccurredListenerDetails): void => {
-    siteSocketDone(details.id, false, ses, details.error)
+    siteSocketDone(details.id, false, details.error)
     const tracked = extOriginByRequest.get(details.id)
     extOriginByRequest.delete(details.id)
     if (!tracked && !details.url.startsWith('ws')) return
@@ -1695,7 +1696,7 @@ function configureSession(ses: Electron.Session, partition: string): void {
   ses.webRequest.onCompleted(bothFilter, (details) => {
     if (!isIpcUrl(details.url)) {
       dropTracked(details)
-      siteSocketDone(details.id, true, ses)
+      siteSocketDone(details.id, true)
       return
     }
     // Track even successful IPC requests so we can correlate
