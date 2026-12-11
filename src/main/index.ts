@@ -38,6 +38,7 @@ import { loadSettings, type ProxySettings, type Settings } from './settings-stor
 import { withoutLoopbackOverride } from '../shared/proxy-bypass'
 import { attachDownloadHandler } from './downloads'
 import { log, startLogSession } from './log'
+import { isSiteSocketInExtensionPage, siteSocketDone, siteSocketHeaders } from './extension-frame-sockets'
 import { flushRenameMigrationLog, handleLegacyKeychainMissing, handleRenameMigrationBlocked } from './rename-migration'
 import { adoptLegacyDefaultBrowser } from './default-browser'
 import { runwaPaletteBounds, wantsRunwaPaletteGeometry } from './runwa-palette'
@@ -1523,47 +1524,6 @@ export function resolvePermissionRequest(
   pending.settle(decision === 'allow')
 }
 
-// A site framed in an extension page (Claude in Chrome's side panel frames
-// claude.ai) is first-party in Chrome; Electron treats it as third-party and
-// leaves out its SameSite cookies, so Cloudflare refuses the voice socket
-// (403, cf-mitigated). For a WebSocket the frame opens to its own site, send
-// that site's full cookie set as a tab would. A Cookie header set here
-// replaces the one the network stack would add.
-function isSiteSocketInExtensionPage(
-  details: Electron.OnBeforeSendHeadersListenerDetails,
-  origin: unknown,
-): boolean {
-  if (!details.url.startsWith('wss://') || typeof origin !== 'string' || !origin.startsWith('https://')) return false
-  if (!(details.webContents?.getURL() ?? '').startsWith('chrome-extension://')) return false
-  try {
-    return new URL(origin).host === new URL(details.url).host
-  } catch {
-    return false
-  }
-}
-
-async function withFirstPartyCookies(
-  ses: Electron.Session,
-  url: string,
-  headers: Record<string, string>,
-): Promise<Record<string, string>> {
-  try {
-    const cookies = await ses.cookies.get({ url: url.replace(/^wss:/, 'https:') })
-    if (cookies.length === 0) {
-      log.info('socket from extension page: site has no cookies', { host: new URL(url).host })
-      return headers
-    }
-    const out = { ...headers }
-    for (const k of Object.keys(out)) if (k.toLowerCase() === 'cookie') delete out[k]
-    out['Cookie'] = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
-    log.info('socket from extension page: site cookies sent', { host: new URL(url).host, names: cookies.map((c) => c.name) })
-    return out
-  } catch (err) {
-    log.warn('first-party cookies for socket failed', { err: String(err) })
-    return headers
-  }
-}
-
 /** Configure a session: strip Electron branding from the UA, gate site
  *  permissions, apply proxy settings. Applied to both the default session and
  *  partitioned webview sessions. */
@@ -1638,14 +1598,8 @@ function configureSession(ses: Electron.Session, partition: string): void {
       extOriginByRequest.set(details.id, { origin, credentialed })
     }
     headers = applyDnrRequestHeaders(partition, dnrRequest(details, origin), headers)
-    if (details.url.startsWith('wss://') && !isSiteSocketInExtensionPage(details, origin)) {
-      const top = details.webContents?.getURL() ?? '(no webContents)'
-      if (top.startsWith('chrome-extension://') || !details.webContents) {
-        log.info('socket from extension page: not same-site', { url: details.url.split('?')[0], origin, top: top.split('/').slice(0, 3).join('/') })
-      }
-    }
-    if (isSiteSocketInExtensionPage(details, origin)) {
-      withFirstPartyCookies(ses, details.url, headers).then((h) => callback({ requestHeaders: h }))
+    if (isSiteSocketInExtensionPage(details.url, details.webContents?.getURL() ?? '', origin)) {
+      siteSocketHeaders(ses, details.id, details.url, headers).then((h) => callback({ requestHeaders: h }))
       return
     }
     callback({ requestHeaders: headers })
@@ -1692,6 +1646,7 @@ function configureSession(ses: Electron.Session, partition: string): void {
 
   // Failed extension fetches and WebSockets; page loads have their own error path.
   const onExternalError = (details: Electron.OnErrorOccurredListenerDetails): void => {
+    siteSocketDone(details.id, false, ses, details.error)
     const tracked = extOriginByRequest.get(details.id)
     extOriginByRequest.delete(details.id)
     if (!tracked && !details.url.startsWith('ws')) return
@@ -1740,6 +1695,7 @@ function configureSession(ses: Electron.Session, partition: string): void {
   ses.webRequest.onCompleted(bothFilter, (details) => {
     if (!isIpcUrl(details.url)) {
       dropTracked(details)
+      siteSocketDone(details.id, true, ses)
       return
     }
     // Track even successful IPC requests so we can correlate
