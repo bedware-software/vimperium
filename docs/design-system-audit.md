@@ -31,7 +31,7 @@ Replaced:
 - [x] Settings → Passwords, the masked password: was a button that revealed it; now plain text, the eye button beside it reveals.
 
 Missing from the design system — a second round in bedware-design, owner picks, then replace:
-- [ ] A two-line list row (title + note under it, icon tile on the left, opens on click): Settings → Passwords' saved logins (`SettingsDialog.tsx` ~2576). `ListRow` is one line.
-- [ ] A row's title that opens what it names (text, underline on hover): Downloads' file name (`DownloadsPage.tsx` ~886). `LinkButton` colours it as a link.
-- [ ] A clickable hint in a hint bar: the place page's "Open in <browser>" (`PlacePage.tsx` ~644). `Hint` is not a control.
-- [ ] Sidebar and Bookshelf rows: tree rows with a group's guide line, drag and drop, inline rename, the New Tab row (`Sidebar.tsx`, `BookshelfPage.tsx`, the sidebar block of `globals.css`). Large: needs its own design pass.
+- [x] (0.11.0) A two-line list row (title + note under it, icon tile on the left, opens on click): Settings → Passwords' saved logins (`SettingsDialog.tsx` ~2576). `ListRow` is one line.
+- [x] (0.11.0) A row's title that opens what it names (text, underline on hover): Downloads' file name (`DownloadsPage.tsx` ~886). `LinkButton` colours it as a link.
+- [x] (0.11.0) A clickable hint in a hint bar: the place page's "Open in <browser>" (`PlacePage.tsx` ~644). `Hint` is not a control.
+- [ ] Sidebar and Bookshelf rows — 0.11.0 has Tree*, but it lacks for the sidebar: TreeGroup side (Add tab / Close group, collapsed marks), current/picked/ghost on the head, a pill click apart from the head click, a ready row cap (Vimperium's RowHint) instead of RowKey's frame, a split-pane tint; asked of bedware-design 2026-12-11.: tree rows with a group's guide line, drag and drop, inline rename, the New Tab row (`Sidebar.tsx`, `BookshelfPage.tsx`, the sidebar block of `globals.css`). Large: needs its own design pass.
