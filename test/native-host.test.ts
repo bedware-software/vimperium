@@ -1,8 +1,8 @@
 // Native messaging against a real echo host found in Vimperium's own hosts folder (no registry).
 // Run with `npm test`.
-import { test, before, after } from 'node:test'
+import { test, before, beforeEach, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { configureNativeHosts, describeNativeMessage, HostConnection, sendNativeOnce } from '../src/main/extensions/native-host.ts'
@@ -10,6 +10,7 @@ import { configureNativeHosts, describeNativeMessage, HostConnection, sendNative
 const EXT = 'abcdefghijklmnopabcdefghijklmnop'
 const OTHER = 'ponmlkjihgfedcbaponmlkjihgfedcba'
 const NAME = 'com.vimperium.echo_test'
+const FLAKY = 'com.vimperium.flaky_test'
 let dir = ''
 
 // Replies { echo, origin } to each message; {"exit":true} makes it quit.
@@ -33,31 +34,55 @@ process.stdin.on('data', (c) => {
 process.stdin.on('end', () => process.exit(0))
 `
 
+// Bitwarden's proxy with its app closed: counts each launch and exits 1 unless the app is "up".
+const FLAKY_HOST = `
+const fs = require('node:fs')
+const path = require('node:path')
+fs.appendFileSync(path.join(__dirname, 'launches.txt'), 'x')
+if (!fs.existsSync(path.join(__dirname, 'app-up'))) process.exit(1)
+require('./echo.js')
+`
+
+function writeHost(script: string, name: string): void {
+  let hostPath: string
+  if (process.platform === 'win32') {
+    hostPath = `${script}.cmd`
+    writeFileSync(path.join(dir, hostPath), `@"${process.execPath}" "%~dp0${script}.js" %*\r\n`)
+  } else {
+    hostPath = path.join(dir, `${script}.sh`)
+    writeFileSync(hostPath, `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, `${script}.js`)}" "$@"\n`, { mode: 0o755 })
+  }
+  writeFileSync(
+    path.join(dir, `${name}.json`),
+    JSON.stringify({ name, description: 'test', path: hostPath, type: 'stdio', allowed_origins: [`chrome-extension://${EXT}/`] }),
+  )
+}
+
 before(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), 'vimp-nm-'))
   writeFileSync(path.join(dir, 'echo.js'), ECHO_HOST)
-  let hostPath: string
-  if (process.platform === 'win32') {
-    hostPath = 'echo.cmd'
-    writeFileSync(path.join(dir, hostPath), `@"${process.execPath}" "%~dp0echo.js" %*\r\n`)
-  } else {
-    hostPath = path.join(dir, 'echo.sh')
-    writeFileSync(hostPath, `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, 'echo.js')}" "$@"\n`, { mode: 0o755 })
-  }
-  writeFileSync(
-    path.join(dir, `${NAME}.json`),
-    JSON.stringify({
-      name: NAME,
-      description: 'test',
-      path: hostPath,
-      type: 'stdio',
-      allowed_origins: [`chrome-extension://${EXT}/`],
-    }),
-  )
-  configureNativeHosts({ ownDir: dir })
+  writeFileSync(path.join(dir, 'flaky.js'), FLAKY_HOST)
+  writeHost('echo', NAME)
+  writeHost('flaky', FLAKY)
 })
 
-after(() => rmSync(dir, { recursive: true, force: true }))
+beforeEach(() => {
+  configureNativeHosts({ ownDir: dir, backoffFirstMs: 300, backoffMaxMs: 5000, appRunning: async () => false })
+  rmSync(path.join(dir, 'launches.txt'), { force: true })
+  rmSync(path.join(dir, 'app-up'), { force: true })
+})
+
+// The last hosts are still exiting (their cwd is this folder); rmSync's own retries don't cover it.
+after(async () => {
+  for (let i = 0; ; i++) {
+    try {
+      return rmSync(dir, { recursive: true, force: true })
+    } catch (err) {
+      if (i >= 50) throw err
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  }
+})
 
 function open(extId = EXT, name = NAME) {
   const messages: unknown[] = []
@@ -138,4 +163,82 @@ test('sendNativeMessage resolves with the first reply', async () => {
     origin: `chrome-extension://${EXT}/`,
   })
   await assert.rejects(sendNativeOnce(OTHER, NAME, '{}'), /forbidden/)
+})
+
+const launches = (): number => (existsSync(path.join(dir, 'launches.txt')) ? readFileSync(path.join(dir, 'launches.txt'), 'utf8').length : 0)
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+test('a host that exits before answering is not relaunched until its backoff ends, which doubles', async () => {
+  assert.equal(await open(EXT, FLAKY).closed, 'Native host has exited.')
+  assert.equal(launches(), 1)
+  // The extension's retry 1.4 s later (its second context) gets Chrome's error without a launch.
+  assert.equal(await open(EXT, FLAKY).closed, 'Native host has exited.')
+  assert.equal(launches(), 1)
+  await sleep(350)
+  assert.equal(await open(EXT, FLAKY).closed, 'Native host has exited.')
+  assert.equal(launches(), 2)
+  await sleep(350) // inside the doubled 600 ms
+  assert.equal(await open(EXT, FLAKY).closed, 'Native host has exited.')
+  assert.equal(launches(), 2)
+})
+
+test('a reply resets the backoff to its first step', async () => {
+  await open(EXT, FLAKY).closed
+  await sleep(350)
+  await open(EXT, FLAKY).closed // second failure: 600 ms
+  await sleep(650)
+  writeFileSync(path.join(dir, 'app-up'), '')
+  const { conn, next } = open(EXT, FLAKY)
+  conn.post(JSON.stringify({ n: 1 }))
+  await next(1)
+  conn.close(null)
+  unlinkSync(path.join(dir, 'app-up'))
+  await open(EXT, FLAKY).closed // first failure again: 300 ms, not 1200
+  await sleep(350)
+  const before = launches()
+  await open(EXT, FLAKY).closed
+  assert.equal(launches(), before + 1)
+})
+
+test("the host's app seen running skips the backoff, so it answers at once", async () => {
+  let up = false
+  configureNativeHosts({ backoffFirstMs: 60_000, appRunning: async () => up })
+  await open(EXT, FLAKY).closed
+  assert.equal(launches(), 1)
+  writeFileSync(path.join(dir, 'app-up'), '')
+  up = true
+  const { conn, next } = open(EXT, FLAKY)
+  conn.post(JSON.stringify({ n: 1 }))
+  assert.deepEqual(await next(1), [{ echo: { n: 1 }, origin: `chrome-extension://${EXT}/` }])
+  conn.close(null)
+})
+
+test('a found manifest is remembered, so the registry is not read on every connect', async () => {
+  configureNativeHosts({ manifestFoundMs: 300 })
+  const manifest = path.join(dir, `${NAME}.json`)
+  const saved = readFileSync(manifest, 'utf8')
+  assert.deepEqual(await sendNativeOnce(EXT, NAME, '{"a":1}'), { echo: { a: 1 }, origin: `chrome-extension://${EXT}/` })
+  unlinkSync(manifest)
+  try {
+    assert.deepEqual(await sendNativeOnce(EXT, NAME, '{"a":2}'), { echo: { a: 2 }, origin: `chrome-extension://${EXT}/` })
+    await sleep(350)
+    await assert.rejects(sendNativeOnce(EXT, NAME, '{}'), /not found/)
+  } finally {
+    writeFileSync(manifest, saved)
+  }
+})
+
+test('a missing manifest is remembered for a shorter time, then found once installed', async () => {
+  configureNativeHosts({ manifestMissingMs: 200 })
+  const manifest = path.join(dir, `${NAME}.json`)
+  const saved = readFileSync(manifest, 'utf8')
+  unlinkSync(manifest)
+  try {
+    await assert.rejects(sendNativeOnce(EXT, NAME, '{}'), /not found/)
+  } finally {
+    writeFileSync(manifest, saved)
+  }
+  await assert.rejects(sendNativeOnce(EXT, NAME, '{}'), /not found/)
+  await sleep(250)
+  assert.deepEqual(await sendNativeOnce(EXT, NAME, '{"b":1}'), { echo: { b: 1 }, origin: `chrome-extension://${EXT}/` })
 })
