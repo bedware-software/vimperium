@@ -20,7 +20,8 @@ let backoffFirstMs = 2000
 let backoffMaxMs = 5 * 60_000
 let manifestFoundMs = 5 * 60_000
 let manifestMissingMs = 60_000
-let appRunning: (application: string) => Promise<boolean> = appPipeOpen
+let appPipe: (application: string) => Promise<boolean | null> = appPipeOpen
+let appProcess: (application: string) => Promise<boolean> = appProcessRunning
 
 /** Every call drops the launch backoff and the manifest cache; tests call it between cases. */
 export function configureNativeHosts(opts: {
@@ -30,7 +31,10 @@ export function configureNativeHosts(opts: {
   backoffMaxMs?: number
   manifestFoundMs?: number
   manifestMissingMs?: number
-  appRunning?: (application: string) => Promise<boolean>
+  appPipe?: (application: string) => Promise<boolean | null>
+  appProcess?: (application: string) => Promise<boolean>
+  /** Extra app gates, for checks against a fake host. */
+  gates?: Record<string, { pipe: RegExp; image: string }>
 }): void {
   if (opts.ownDir !== undefined) ownHostsDir = opts.ownDir
   if (opts.log) log = opts.log
@@ -38,7 +42,9 @@ export function configureNativeHosts(opts: {
   if (opts.backoffMaxMs !== undefined) backoffMaxMs = opts.backoffMaxMs
   if (opts.manifestFoundMs !== undefined) manifestFoundMs = opts.manifestFoundMs
   if (opts.manifestMissingMs !== undefined) manifestMissingMs = opts.manifestMissingMs
-  if (opts.appRunning) appRunning = opts.appRunning
+  if (opts.appPipe) appPipe = opts.appPipe
+  if (opts.appProcess) appProcess = opts.appProcess
+  if (opts.gates) Object.assign(APP_GATES, opts.gates)
   backoffs.clear()
   manifests.clear()
 }
@@ -61,31 +67,46 @@ interface HostManifest {
 }
 
 /** Keyed by extension and host: Chrome launches a host per extension. */
-const backoffs = new Map<string, { failures: number; until: number }>()
+/** withPipe: the failure came with the app's pipe open, so a pipe does not lift this backoff. */
+const backoffs = new Map<string, { failures: number; until: number; withPipe: boolean }>()
 const manifests = new Map<string, { manifest: Promise<HostManifest | null>; until: number }>()
 
-/** Pipes a host's app serves while it runs: seen open, the backoff is skipped, so Windows Hello
- *  works as soon as Bitwarden is started. Guessed from a running Bitwarden (2026.11, Store build);
- *  if a version renames it, the backoff still lets a launch through every few minutes. */
-const APP_PIPES: Record<string, RegExp> = {
-  'com.8bit.bitwarden': /^[A-Za-z0-9_-]{43}\.s\.bw$/,
+/** Hosts that only relay to their app (Bitwarden's proxy) are launched only while the app is up:
+ *  its pipe open, or failing that its process seen (in case a version renamed the pipe). With the
+ *  app closed the proxy is never launched (owner: at most one leaked job object per run). */
+const APP_GATES: Record<string, { pipe: RegExp; image: string }> = {
+  // Seen on Bitwarden 2026.11 from the Store: base64url SHA-256 + '.s.bw'.
+  'com.8bit.bitwarden': { pipe: /^[A-Za-z0-9_-]{43}\.s\.bw$/, image: 'Bitwarden.exe' },
 }
 
-async function appPipeOpen(application: string): Promise<boolean> {
-  const re = APP_PIPES[application]
-  if (!re || process.platform !== 'win32') return false
+/** null: no gate for this host (or not Windows), the plain backoff alone applies. */
+async function appPipeOpen(application: string): Promise<boolean | null> {
+  const gate = APP_GATES[application]
+  if (!gate || process.platform !== 'win32') return null
   try {
-    return (await fs.readdir('\\\\.\\pipe\\')).some((p) => re.test(p))
+    return (await fs.readdir('\\\\.\\pipe\\')).some((p) => gate.pipe.test(p))
   } catch {
-    return false
+    return null
   }
 }
 
-function hostFailed(key: string, application: string): void {
+/** tasklist is a plain System32 exe: reg.exe ran twice as often as the proxy for days without
+ *  leaving job objects. Runs only when the backoff lapses. Unknown counts as running. */
+function appProcessRunning(application: string): Promise<boolean> {
+  const image = APP_GATES[application]?.image
+  if (!image) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    execFile('tasklist', ['/FI', `IMAGENAME eq ${image}`, '/FO', 'CSV', '/NH'], { windowsHide: true }, (err, stdout) => {
+      resolve(err ? true : stdout.toLowerCase().includes(`"${image.toLowerCase()}"`))
+    })
+  })
+}
+
+function hostFailed(key: string, application: string, why: string, withPipe = false): void {
   const failures = (backoffs.get(key)?.failures ?? 0) + 1
   const ms = Math.min(backoffFirstMs * 2 ** (failures - 1), backoffMaxMs)
-  backoffs.set(key, { failures, until: Date.now() + ms })
-  log.info('native-messaging: host backoff', { application, failures, ms })
+  backoffs.set(key, { failures, until: Date.now() + ms, withPipe })
+  log.info('native-messaging: host backoff', { application, why, failures, ms })
 }
 
 function regQuery(key: string, view: '32' | '64'): Promise<string | null> {
@@ -251,9 +272,17 @@ export class HostConnection {
   private async start(): Promise<void> {
     const { application, extensionId } = this
     const key = `${extensionId} ${application}`
+    // Refusals answer like the host that would have exited: extensions retry on ERR_EXITED as in Chrome.
+    // A pipe that opened since the last failure lifts the backoff: Windows Hello works as soon as
+    // Bitwarden starts.
+    const pipe = await appPipe(application)
     const wait = backoffs.get(key)
-    // Refused like the host that would have exited: extensions retry on ERR_EXITED as in Chrome.
-    if (wait && Date.now() < wait.until && !(await appRunning(application))) return this.close(ERR_EXITED)
+    if (wait && Date.now() < wait.until && !(pipe === true && !wait.withPipe)) return this.close(ERR_EXITED)
+    if (pipe === false && !(await appProcess(application))) {
+      hostFailed(key, application, 'app not running')
+      return this.close(ERR_EXITED)
+    }
+    const failed = (why: string): void => hostFailed(key, application, why, pipe === true)
     const origin = `chrome-extension://${extensionId}/`
     let host: HostManifest
     try {
@@ -269,7 +298,7 @@ export class HostConnection {
     } catch (err) {
       log.warn('native-messaging: spawn threw', { application, err: String(err) })
       manifests.delete(application)
-      hostFailed(key, application)
+      failed('spawn threw')
       return this.close(ERR_COMM)
     }
     this.child = child
@@ -277,19 +306,19 @@ export class HostConnection {
       log.warn('native-messaging: host failed', { application, err: String(err) })
       // A cached manifest may point at a path an update removed (Store builds carry the version).
       manifests.delete(application)
-      if (!this.closed && !this.answered) hostFailed(key, application)
+      if (!this.closed && !this.answered) failed('host failed')
       this.close(ERR_COMM)
     })
     child.on('exit', (code) => {
       if (!this.closed) {
         log.info('native-messaging: host exited', { application, code })
-        if (!this.answered) hostFailed(key, application)
+        if (!this.answered) failed('exited before answering')
       }
       this.close(ERR_EXITED)
     })
     // A host that quits at once can fail our write (EPIPE) before its exit event arrives.
     child.stdin?.on('error', () => {
-      if (!this.closed && !this.answered) hostFailed(key, application)
+      if (!this.closed && !this.answered) failed('exited before answering')
       this.close(ERR_EXITED)
     })
     child.stdout?.on('data', (chunk: Buffer) => this.receive(chunk))

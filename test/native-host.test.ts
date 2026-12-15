@@ -67,7 +67,8 @@ before(() => {
 })
 
 beforeEach(() => {
-  configureNativeHosts({ ownDir: dir, backoffFirstMs: 300, backoffMaxMs: 5000, appRunning: async () => false })
+  // appPipe null: no app gate, the plain backoff; the gate tests set their own.
+  configureNativeHosts({ ownDir: dir, backoffFirstMs: 300, backoffMaxMs: 5000, appPipe: async () => null, appProcess: async () => true })
   rmSync(path.join(dir, 'launches.txt'), { force: true })
   rmSync(path.join(dir, 'app-up'), { force: true })
 })
@@ -200,17 +201,51 @@ test('a reply resets the backoff to its first step', async () => {
   assert.equal(launches(), before + 1)
 })
 
-test("the host's app seen running skips the backoff, so it answers at once", async () => {
-  let up = false
-  configureNativeHosts({ backoffFirstMs: 60_000, appRunning: async () => up })
+test('a gated host is never launched while its app is closed, however long the extension retries', async () => {
+  let checks = 0
+  configureNativeHosts({
+    backoffFirstMs: 20,
+    backoffMaxMs: 80,
+    appPipe: async () => false,
+    appProcess: async () => (checks++, false),
+  })
+  for (let i = 0; i < 40; i++) {
+    assert.equal(await open(EXT, FLAKY).closed, 'Native host has exited.')
+    await sleep(15)
+  }
+  assert.equal(launches(), 0)
+  // The process check itself backs off too.
+  assert.ok(checks < 20, `process checked ${checks} times`)
+})
+
+test("the app's pipe opening lifts the backoff, so the host answers at once", async () => {
+  let pipe = false
+  configureNativeHosts({ backoffFirstMs: 60_000, appPipe: async () => pipe, appProcess: async () => false })
   await open(EXT, FLAKY).closed
-  assert.equal(launches(), 1)
+  assert.equal(launches(), 0)
   writeFileSync(path.join(dir, 'app-up'), '')
-  up = true
+  pipe = true
   const { conn, next } = open(EXT, FLAKY)
   conn.post(JSON.stringify({ n: 1 }))
   assert.deepEqual(await next(1), [{ echo: { n: 1 }, origin: `chrome-extension://${EXT}/` }])
   conn.close(null)
+})
+
+test('a renamed pipe does not lock the host out: the running app process lets it launch', async () => {
+  configureNativeHosts({ appPipe: async () => false, appProcess: async () => true })
+  writeFileSync(path.join(dir, 'app-up'), '')
+  const { conn, next } = open(EXT, FLAKY)
+  conn.post(JSON.stringify({ n: 1 }))
+  assert.deepEqual(await next(1), [{ echo: { n: 1 }, origin: `chrome-extension://${EXT}/` }])
+  conn.close(null)
+  assert.equal(launches(), 1)
+})
+
+test('a host failing with the pipe already open still backs off', async () => {
+  configureNativeHosts({ backoffFirstMs: 60_000, appPipe: async () => true })
+  await open(EXT, FLAKY).closed
+  await open(EXT, FLAKY).closed
+  assert.equal(launches(), 1)
 })
 
 test('a found manifest is remembered, so the registry is not read on every connect', async () => {
