@@ -14,9 +14,33 @@ let log: HostLog = { info: () => {}, warn: () => {} }
 /** Searched after Chrome's places on every platform. */
 let ownHostsDir: string | null = null
 
-export function configureNativeHosts(opts: { ownDir?: string | null; log?: HostLog }): void {
+// Each host launch that exits at once (Bitwarden's proxy while its app is closed, retried by the
+// extension every 10 s) left a job object in the Windows kernel; 79k of them froze the PC.
+let backoffFirstMs = 2000
+let backoffMaxMs = 5 * 60_000
+let manifestFoundMs = 5 * 60_000
+let manifestMissingMs = 60_000
+let appRunning: (application: string) => Promise<boolean> = appPipeOpen
+
+/** Every call drops the launch backoff and the manifest cache; tests call it between cases. */
+export function configureNativeHosts(opts: {
+  ownDir?: string | null
+  log?: HostLog
+  backoffFirstMs?: number
+  backoffMaxMs?: number
+  manifestFoundMs?: number
+  manifestMissingMs?: number
+  appRunning?: (application: string) => Promise<boolean>
+}): void {
   if (opts.ownDir !== undefined) ownHostsDir = opts.ownDir
   if (opts.log) log = opts.log
+  if (opts.backoffFirstMs !== undefined) backoffFirstMs = opts.backoffFirstMs
+  if (opts.backoffMaxMs !== undefined) backoffMaxMs = opts.backoffMaxMs
+  if (opts.manifestFoundMs !== undefined) manifestFoundMs = opts.manifestFoundMs
+  if (opts.manifestMissingMs !== undefined) manifestMissingMs = opts.manifestMissingMs
+  if (opts.appRunning) appRunning = opts.appRunning
+  backoffs.clear()
+  manifests.clear()
 }
 
 // Chrome's own lastError texts; extensions (Bitwarden) match on them.
@@ -34,6 +58,34 @@ const KILL_GRACE_MS = 2000
 interface HostManifest {
   path: string
   allowed_origins: string[]
+}
+
+/** Keyed by extension and host: Chrome launches a host per extension. */
+const backoffs = new Map<string, { failures: number; until: number }>()
+const manifests = new Map<string, { manifest: Promise<HostManifest | null>; until: number }>()
+
+/** Pipes a host's app serves while it runs: seen open, the backoff is skipped, so Windows Hello
+ *  works as soon as Bitwarden is started. Guessed from a running Bitwarden (2026.11, Store build);
+ *  if a version renames it, the backoff still lets a launch through every few minutes. */
+const APP_PIPES: Record<string, RegExp> = {
+  'com.8bit.bitwarden': /^[A-Za-z0-9_-]{43}\.s\.bw$/,
+}
+
+async function appPipeOpen(application: string): Promise<boolean> {
+  const re = APP_PIPES[application]
+  if (!re || process.platform !== 'win32') return false
+  try {
+    return (await fs.readdir('\\\\.\\pipe\\')).some((p) => re.test(p))
+  } catch {
+    return false
+  }
+}
+
+function hostFailed(key: string, application: string): void {
+  const failures = (backoffs.get(key)?.failures ?? 0) + 1
+  const ms = Math.min(backoffFirstMs * 2 ** (failures - 1), backoffMaxMs)
+  backoffs.set(key, { failures, until: Date.now() + ms })
+  log.info('native-messaging: host backoff', { application, failures, ms })
 }
 
 function regQuery(key: string, view: '32' | '64'): Promise<string | null> {
@@ -76,8 +128,21 @@ async function manifestCandidates(name: string): Promise<string[]> {
   ]
 }
 
-async function findHost(name: string, origin: string): Promise<HostManifest> {
-  if (!HOST_NAME_RE.test(name)) throw new Error(ERR_INVALID_NAME)
+/** Cached: on Windows each lookup is up to four reg.exe runs. */
+function lookupManifest(name: string): Promise<HostManifest | null> {
+  const hit = manifests.get(name)
+  if (hit && Date.now() < hit.until) return hit.manifest
+  const manifest = scanManifests(name)
+  const entry = { manifest, until: Infinity }
+  manifests.set(name, entry)
+  manifest.then(
+    (m) => (entry.until = Date.now() + (m ? manifestFoundMs : manifestMissingMs)),
+    () => manifests.delete(name),
+  )
+  return manifest
+}
+
+async function scanManifests(name: string): Promise<HostManifest | null> {
   for (const file of await manifestCandidates(name)) {
     let raw: unknown
     try {
@@ -90,12 +155,19 @@ async function findHost(name: string, origin: string): Promise<HostManifest> {
       log.warn('native-messaging: invalid host manifest', { name, file })
       continue
     }
-    if (!m.allowed_origins.includes(origin)) throw new Error(ERR_FORBIDDEN)
     // Windows allows a path relative to the manifest. No stat: an MSIX app execution alias
     // (Bitwarden from the Store) is a reparse point that stat refuses with EACCES but spawns.
     return { path: path.resolve(path.dirname(file), m.path), allowed_origins: m.allowed_origins }
   }
-  throw new Error(ERR_NOT_FOUND)
+  return null
+}
+
+async function findHost(name: string, origin: string): Promise<HostManifest> {
+  if (!HOST_NAME_RE.test(name)) throw new Error(ERR_INVALID_NAME)
+  const host = await lookupManifest(name)
+  if (!host) throw new Error(ERR_NOT_FOUND)
+  if (!host.allowed_origins.includes(origin)) throw new Error(ERR_FORBIDDEN)
+  return host
 }
 
 function launch(host: HostManifest, origin: string): ChildProcess {
@@ -155,6 +227,7 @@ export class HostConnection {
   private pending: string[] = []
   private inbox: Buffer = Buffer.alloc(0)
   private closed = false
+  private answered = false
 
   // No parameter properties: node's type stripping (npm test) rejects them.
   readonly application: string
@@ -172,37 +245,57 @@ export class HostConnection {
     this.extensionId = extensionId
     this.onMessage = onMessage
     this.onClose = onClose
+    void this.start()
+  }
+
+  private async start(): Promise<void> {
+    const { application, extensionId } = this
+    const key = `${extensionId} ${application}`
+    const wait = backoffs.get(key)
+    // Refused like the host that would have exited: extensions retry on ERR_EXITED as in Chrome.
+    if (wait && Date.now() < wait.until && !(await appRunning(application))) return this.close(ERR_EXITED)
     const origin = `chrome-extension://${extensionId}/`
-    findHost(application, origin).then(
-      (host) => {
-        if (this.closed) return
-        let child: ChildProcess
-        try {
-          child = launch(host, origin)
-        } catch (err) {
-          log.warn('native-messaging: spawn threw', { application, err: String(err) })
-          return this.close(ERR_COMM)
-        }
-        this.child = child
-        child.on('error', (err) => {
-          log.warn('native-messaging: host failed', { application, err: String(err) })
-          this.close(ERR_COMM)
-        })
-        child.on('exit', (code) => {
-          if (!this.closed) log.info('native-messaging: host exited', { application, code })
-          this.close(ERR_EXITED)
-        })
-        child.stdin?.on('error', () => this.close(ERR_EXITED))
-        child.stdout?.on('data', (chunk: Buffer) => this.receive(chunk))
-        log.info('native-messaging: host started', { application, extensionId })
-        for (const json of this.pending) this.write(json)
-        this.pending = []
-      },
-      (err: Error) => {
-        log.info('native-messaging: no host', { application, extensionId, err: err.message })
-        this.close(err.message)
-      },
-    )
+    let host: HostManifest
+    try {
+      host = await findHost(application, origin)
+    } catch (err) {
+      log.info('native-messaging: no host', { application, extensionId, err: (err as Error).message })
+      return this.close((err as Error).message)
+    }
+    if (this.closed) return
+    let child: ChildProcess
+    try {
+      child = launch(host, origin)
+    } catch (err) {
+      log.warn('native-messaging: spawn threw', { application, err: String(err) })
+      manifests.delete(application)
+      hostFailed(key, application)
+      return this.close(ERR_COMM)
+    }
+    this.child = child
+    child.on('error', (err) => {
+      log.warn('native-messaging: host failed', { application, err: String(err) })
+      // A cached manifest may point at a path an update removed (Store builds carry the version).
+      manifests.delete(application)
+      if (!this.closed && !this.answered) hostFailed(key, application)
+      this.close(ERR_COMM)
+    })
+    child.on('exit', (code) => {
+      if (!this.closed) {
+        log.info('native-messaging: host exited', { application, code })
+        if (!this.answered) hostFailed(key, application)
+      }
+      this.close(ERR_EXITED)
+    })
+    // A host that quits at once can fail our write (EPIPE) before its exit event arrives.
+    child.stdin?.on('error', () => {
+      if (!this.closed && !this.answered) hostFailed(key, application)
+      this.close(ERR_EXITED)
+    })
+    child.stdout?.on('data', (chunk: Buffer) => this.receive(chunk))
+    log.info('native-messaging: host started', { application, extensionId })
+    for (const json of this.pending) this.write(json)
+    this.pending = []
   }
 
   /** False once the port is closed: the extension's port must learn it is dead. */
@@ -244,6 +337,10 @@ export class HostConnection {
         return this.close(ERR_COMM)
       }
       traceMessage('from host', this.application, body, message)
+      if (!this.answered) {
+        this.answered = true
+        backoffs.delete(`${this.extensionId} ${this.application}`)
+      }
       try {
         this.onMessage(message)
       } catch (err) {
