@@ -49,8 +49,9 @@ function visibleText(el: HTMLElement): string {
   return el.innerText ?? ''
 }
 
-/** What an icon-only control says of itself: its own title and label, and
- *  those of what's inside it (an image's alt, an SVG's <title>). */
+/** What an icon-only control says of itself: its own title and label, the
+ *  elements its aria-labelledby / aria-describedby name, and those of what's
+ *  inside it (an image's alt, an SVG's <title>). */
 function attrTexts(el: HTMLElement): string[] {
   const out: string[] = []
   const add = (text: string | null | undefined): void => {
@@ -59,6 +60,16 @@ function attrTexts(el: HTMLElement): string[] {
   add(el.getAttribute('title'))
   add(el.getAttribute('aria-label'))
   add(el.getAttribute('alt'))
+  // GitHub's icon buttons name themselves only by a hidden tooltip span
+  // (aria-labelledby), whose text is in its aria-label or in its content.
+  const root = el.getRootNode() as Document | ShadowRoot
+  for (const attr of ['aria-labelledby', 'aria-describedby']) {
+    for (const id of (el.getAttribute(attr) ?? '').split(/\s+/)) {
+      if (!id) continue
+      const ref = root.getElementById?.(id) ?? document.getElementById(id)
+      if (ref) add(ref.getAttribute('aria-label') || ref.textContent)
+    }
+  }
   for (const inner of el.querySelectorAll('[title], [aria-label], img[alt], svg title')) {
     if (inner.localName === 'title') add(inner.textContent)
     else {
