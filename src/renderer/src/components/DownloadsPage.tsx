@@ -874,79 +874,87 @@ function DownloadRow({
       onMouseDown={(e) => { if (e.button === 0) { e.preventDefault(); onSelect() } }}
       onDoubleClick={onPrimary}
       onContextMenu={(e) => { e.preventDefault(); onContextMenu({ x: e.clientX, y: e.clientY }) }}
-      className={`group relative flex items-center gap-3 rounded-lg py-2.5 pl-4 pr-2 transition-colors ${
+      className={`group relative rounded-lg py-2.5 pl-4 pr-2 transition-colors ${
         selected ? 'bg-selected text-accent-foreground' : 'hover:bg-accent/40'
       }`}
     >
       {selected && <span className="pointer-events-none absolute bottom-2 left-1 top-2 w-[3px] bg-ink" />}
-      <FileTypeIcon entry={entry} osIcon={osIcon} />
+      <div className="flex items-center gap-3">
+        <FileTypeIcon entry={entry} osIcon={osIcon} />
 
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <RowTitle
-            onClick={(e) => { e.stopPropagation(); onOpen() }}
-            disabled={!openable}
-            gone={struck}
-            tabIndex={-1}
-            className="min-w-0 truncate"
-            title={openable ? `Open ${entry.filename}` : entry.filename}
-          >
-            {entry.filename}
-          </RowTitle>
-          {failed && <Badge tone="error" className="shrink-0">Failed</Badge>}
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <RowTitle
+              onClick={(e) => { e.stopPropagation(); onOpen() }}
+              disabled={!openable}
+              gone={struck}
+              tabIndex={-1}
+              className="min-w-0 truncate"
+              title={openable ? `Open ${entry.filename}` : entry.filename}
+            >
+              {entry.filename}
+            </RowTitle>
+            {failed && <Badge tone="error" className="shrink-0">Failed</Badge>}
+          </div>
+          <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={source} style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {hostOf(source)}
+            {status && !live && (
+              <>
+                <span className="mx-1.5 opacity-60">·</span>
+                {status}
+              </>
+            )}
+          </div>
         </div>
-        <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={source} style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {hostOf(source)}
-          {status && (
-            <>
-              <span className="mx-1.5 opacity-60">·</span>
-              {status}
-            </>
+
+        {/* Row actions, each with its name and key: always shown on the
+            cursor row, on hover elsewhere. Out of the Tab order — the keys
+            reach every one of them. */}
+        <div className={`flex shrink-0 items-center justify-end gap-0.5 ${
+          selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+        }`}>
+          {entry.state === 'progressing' && (
+            <RowAction icon={<Pause size={13} />} label="Pause" keyCap={keyOf('pause')} onClick={onTogglePause} />
           )}
+          {entry.state === 'paused' && (
+            <RowAction icon={<Play size={13} />} label="Resume" keyCap={keyOf('pause')} onClick={onTogglePause} />
+          )}
+          {canRetry(entry) && (
+            <RowAction icon={<RotateCw size={13} />} label="Retry" keyCap={keyOf('retry')} onClick={onRetry} />
+          )}
+          {openable && (
+            <RowAction icon={<FolderOpen size={13} />} label="Open" keyCap={keyOf('primary')} onClick={onOpen} />
+          )}
+          {canShow(entry) && (
+            <RowAction icon={<Folder size={13} />} label="Folder" title="Show in folder" keyCap={keyOf('showInFolder')} onClick={onShow} />
+          )}
+          <RowAction icon={<Link2 size={13} />} label="Copy link" title="Copy download link" keyCap={keyOf('copy')} onClick={onCopy} />
+          <RowAction
+            danger
+            icon={live ? <X size={13} /> : <Trash2 size={13} />}
+            label={live ? 'Cancel' : 'Remove'}
+            title={live ? 'Cancel' : 'Remove from list'}
+            keyCap={keyOf('remove')}
+            onClick={onRemove}
+          />
         </div>
-        {live && (
-          <Progress label="Downloaded" value={percent} paused={entry.state === 'paused'} className="mt-1.5 w-full" />
-        )}
+
+        {/* After the buttons, at the right edge: size and time in one
+            column down the list. */}
+        <div className="w-24 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
+          {!live && <div>{formatBytes(sizeOf(entry))}</div>}
+          <div>{timeLabel(entry.startedAt, showDate)}</div>
+        </div>
       </div>
 
-      {/* Row actions, each with its name and key: always shown on the
-          cursor row, on hover elsewhere. Out of the Tab order — the keys
-          reach every one of them. */}
-      <div className={`flex shrink-0 items-center justify-end gap-0.5 ${
-        selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-      }`}>
-        {entry.state === 'progressing' && (
-          <RowAction icon={<Pause size={13} />} label="Pause" keyCap={keyOf('pause')} onClick={onTogglePause} />
-        )}
-        {entry.state === 'paused' && (
-          <RowAction icon={<Play size={13} />} label="Resume" keyCap={keyOf('pause')} onClick={onTogglePause} />
-        )}
-        {canRetry(entry) && (
-          <RowAction icon={<RotateCw size={13} />} label="Retry" keyCap={keyOf('retry')} onClick={onRetry} />
-        )}
-        {openable && (
-          <RowAction icon={<FolderOpen size={13} />} label="Open" keyCap={keyOf('primary')} onClick={onOpen} />
-        )}
-        {canShow(entry) && (
-          <RowAction icon={<Folder size={13} />} label="Folder" title="Show in folder" keyCap={keyOf('showInFolder')} onClick={onShow} />
-        )}
-        <RowAction icon={<Link2 size={13} />} label="Copy link" title="Copy download link" keyCap={keyOf('copy')} onClick={onCopy} />
-        <RowAction
-          danger
-          icon={live ? <X size={13} /> : <Trash2 size={13} />}
-          label={live ? 'Cancel' : 'Remove'}
-          title={live ? 'Cancel' : 'Remove from list'}
-          keyCap={keyOf('remove')}
-          onClick={onRemove}
-        />
-      </div>
-
-      {/* After the buttons, at the right edge: size and time in one
-          column down the list. */}
-      <div className="w-24 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
-        {!live && <div>{formatBytes(sizeOf(entry))}</div>}
-        <div>{timeLabel(entry.startedAt, showDate)}</div>
-      </div>
+      {/* A live download's bar and numbers get the row's whole width: beside
+          the cursor row's buttons they were cut to "12…". pl-11 = icon + gap. */}
+      {live && (
+        <div className="mt-1.5 flex items-center gap-3 pl-11 text-[11px] text-muted-foreground" style={{ fontVariantNumeric: 'tabular-nums' }}>
+          <Progress label="Downloaded" value={percent} paused={entry.state === 'paused'} className="min-w-0 flex-1" />
+          <span className="shrink-0 whitespace-nowrap">{status}</span>
+        </div>
+      )}
     </div>
   )
 }
