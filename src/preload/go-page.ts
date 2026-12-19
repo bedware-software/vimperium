@@ -32,6 +32,14 @@ interface Match {
   label: string
   /** Matched by a title / aria-label / alt, not by text on screen. */
   byAttr: boolean
+  /** Lower picks first: text on screen before attributes, a whole word
+   *  before part of one. */
+  rank: number
+}
+
+function wholeWord(normed: string, wanted: string[]): boolean {
+  const words = normed.split(' ')
+  return wanted.some((w) => squeeze(normed) === w || words.includes(w))
 }
 
 const norm = (text: string): string => text.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim()
@@ -101,13 +109,13 @@ function findMatches(texts: string[], attrs: boolean): Match[] {
     if (!el.matches(SEMANTIC) && text.length > GENERIC_MAX_TEXT) continue
     let match: Match | null = null
     const squeezed = squeeze(text)
-    if (text && wanted.some((w) => squeezed.includes(w))) match = { el, label: text, byAttr: false }
+    if (text && wanted.some((w) => squeezed.includes(w))) match = { el, label: text, byAttr: false, rank: wholeWord(text, wanted) ? 0 : 1 }
     else if (attrs) {
       const said = attrTexts(el).find((t) => {
         const n = squeeze(norm(t))
         return wanted.some((w) => n.includes(w))
       })
-      if (said) match = { el, label: said.replace(/\s+/g, ' ').trim(), byAttr: true }
+      if (said) match = { el, label: said.replace(/\s+/g, ' ').trim(), byAttr: true, rank: wholeWord(norm(said), wanted) ? 2 : 3 }
     }
     if (match && isShown(el)) found.push(match)
   }
@@ -256,20 +264,32 @@ export function installGoPage(click: (el: HTMLElement) => void): void {
     texts = []
   }
 
+  // Best rank among matches in view, then page order; none in view, among all.
+  const bestPick = (): number => {
+    let best = -1
+    for (const inViewOnly of [true, false]) {
+      matches.forEach((m, i) => {
+        if (inViewOnly && !inView(m.el)) return
+        if (best === -1 || m.rank < matches[best].rank) best = i
+      })
+      if (best !== -1) return best
+    }
+    return 0
+  }
+
   /** `asked`: the panel's own query, which shows its pick; the page
-   *  changing by itself doesn't scroll it. */
-  function search(asked: boolean): void {
+   *  changing by itself doesn't scroll it. `fresh`: the query itself
+   *  changed, so the pick is chosen anew rather than kept (else what "f"
+   *  picked stays picked once "files" ranks it last). */
+  function search(asked: boolean, fresh = false): void {
     const before = matches[index]?.el
     const count = matches.length
     matches = findMatches(texts, attrs)
     dirty = false
     observer?.takeRecords()
-    const kept = before ? matches.findIndex((m) => m.el === before) : -1
+    const kept = before && !fresh ? matches.findIndex((m) => m.el === before) : -1
     if (kept !== -1) index = kept
-    else {
-      const visible = matches.findIndex((m) => inView(m.el))
-      index = visible === -1 ? 0 : visible
-    }
+    else index = bestPick()
     if (asked && matches[index]) reveal(matches[index].el)
     render()
     if (asked || matches[index]?.el !== before || matches.length !== count) report()
@@ -327,8 +347,10 @@ export function installGoPage(click: (el: HTMLElement) => void): void {
     switch (msg?.op) {
       case 'query':
         seq = typeof msg.seq === 'number' ? msg.seq : 0
+        const was = `${attrs}\n${texts.join('\n')}`
         texts = Array.isArray(msg.texts) ? msg.texts.filter((t): t is string => typeof t === 'string') : []
         attrs = msg.attrs !== false
+        const fresh = `${attrs}\n${texts.join('\n')}` !== was
         if (typeof msg.room === 'number' && Number.isFinite(msg.room)) panelRoom = Math.max(0, Math.min(innerHeight / 2, msg.room))
         if (typeof msg.roomTop === 'number' && Number.isFinite(msg.roomTop)) panelRoomTop = Math.max(0, Math.min(innerHeight / 2, msg.roomTop))
         if (texts.length === 0) {
@@ -337,7 +359,7 @@ export function installGoPage(click: (el: HTMLElement) => void): void {
           break
         }
         open()
-        search(true)
+        search(true, fresh)
         break
       case 'move':
         if (typeof msg.dx === 'number' && typeof msg.dy === 'number') move(Math.sign(msg.dx), Math.sign(msg.dy))
