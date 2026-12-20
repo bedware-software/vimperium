@@ -32,14 +32,17 @@ interface Match {
   label: string
   /** Matched by a title / aria-label / alt, not by text on screen. */
   byAttr: boolean
-  /** Lower picks first: text on screen before attributes, a whole word
-   *  before part of one. */
+  /** Lower picks first: text on screen before attributes; within each, the
+   *  whole label, then a whole word of it, then part of a word. */
   rank: number
 }
 
-function wholeWord(normed: string, wanted: string[]): boolean {
+// drive's "Search files (⌘ + k)" is a button with that text: a label that
+// only holds the query as one word must lose to one that is just the query.
+function fit(normed: string, wanted: string[]): number {
+  if (wanted.includes(squeeze(normed))) return 0
   const words = normed.split(' ')
-  return wanted.some((w) => squeeze(normed) === w || words.includes(w))
+  return wanted.some((w) => words.includes(w)) ? 1 : 2
 }
 
 const norm = (text: string): string => text.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim()
@@ -109,13 +112,13 @@ function findMatches(texts: string[], attrs: boolean): Match[] {
     if (!el.matches(SEMANTIC) && text.length > GENERIC_MAX_TEXT) continue
     let match: Match | null = null
     const squeezed = squeeze(text)
-    if (text && wanted.some((w) => squeezed.includes(w))) match = { el, label: text, byAttr: false, rank: wholeWord(text, wanted) ? 0 : 1 }
+    if (text && wanted.some((w) => squeezed.includes(w))) match = { el, label: text, byAttr: false, rank: fit(text, wanted) }
     else if (attrs) {
       const said = attrTexts(el).find((t) => {
         const n = squeeze(norm(t))
         return wanted.some((w) => n.includes(w))
       })
-      if (said) match = { el, label: said.replace(/\s+/g, ' ').trim(), byAttr: true, rank: wholeWord(norm(said), wanted) ? 2 : 3 }
+      if (said) match = { el, label: said.replace(/\s+/g, ' ').trim(), byAttr: true, rank: 3 + fit(norm(said), wanted) }
     }
     if (match && isShown(el)) found.push(match)
   }
