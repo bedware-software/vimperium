@@ -22,8 +22,6 @@ function Popup() {
       else root.removeAttribute('data-theme')
       if (s.themeVariant) root.setAttribute('data-theme-variant', s.themeVariant)
       else root.removeAttribute('data-theme-variant')
-      if (s.density) root.setAttribute('data-density', s.density)
-      else root.removeAttribute('data-density')
     })
     return cleanup
   }, [])

@@ -185,7 +185,6 @@ export function settingsFor(overrides = {}) {
     theme: 'dark',
     lightVariant: 'light-default',
     darkVariant: 'dark-default',
-    density: 'normal',
     newTabFocus: 'site',
     pageFocus: 'ignore',
     urlEditorClickMode: 'insert',

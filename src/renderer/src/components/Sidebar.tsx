@@ -1,6 +1,5 @@
 import { IconButton, TreeDrop, TreeGroup, TreeList, TreeNewRow, TreeRow } from '@bedware/ui'
-import { Fragment, useState, useRef, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react'
-import type { Density } from '../lib/theme'
+import { Fragment, useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useAppStore, getSidebarOrder, GROUP_COLORS, alternateTabId } from '../store/app-store'
 import { log } from '../lib/log'
 import { useInlineRename } from './InlineRenameInput'
@@ -179,19 +178,6 @@ interface Props {
 // group page lists too wears the same label there (lib/hint-labels.ts).
 const hintId = (rowId: string, group: boolean): string => `${group ? 'group' : 'tab'}:${rowId}`
 
-// Settings → Appearance's density, as lib/theme.ts puts it on the root.
-function readDensity(): Density {
-  return document.documentElement.getAttribute('data-density') === 'compact' ? 'compact' : 'normal'
-}
-function subscribeDensity(onChange: () => void): () => void {
-  const observer = new MutationObserver(onChange)
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-density'] })
-  return () => observer.disconnect()
-}
-function useDensity(): Density {
-  return useSyncExternalStore(subscribeDensity, readDensity)
-}
-
 export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hintsOn }: Props) {
   const activeTabId = useAppStore((s) => s.activeTabId)
   const activeTabGroupId = useAppStore((s) => s.activeTabGroupId)
@@ -244,8 +230,6 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
     const cleanup = api?.onSettingsUpdated?.((s: HintSettings) => apply(s))
     return () => { cancelled = true; cleanup?.() }
   }, [])
-
-  const density = useDensity()
 
   const handleNewTab = useCallback(() => {
     if (activeWorkspaceId) addTabNearActive(activeWorkspaceId)
@@ -1371,8 +1355,7 @@ export function Sidebar({ visible, vimActive, vimKeymap, vimMode, vimPending, hi
       <div ref={sidebarRef} style={{ width }} className="bg-toolbar border-r border-border flex flex-col shrink-0 overflow-hidden select-none relative">
         <TreeList
           data-sidebar-list=""
-          density={density}
-          gutter={density === 'compact' ? 29 : 33}
+          gutter={33}
           className="flex-1 overflow-y-auto pb-0.5"
         >
           {sidebarItems.map((item, sidebarIdx) =>

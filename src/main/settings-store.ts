@@ -11,8 +11,6 @@ export interface Settings {
   lightVariant: string
   /** Selected variant within the Dark family ('dark-default' | 'dark-soft'). */
   darkVariant: string
-  /** Layout density — 'compact' (tight, legacy) or 'normal' (extra row gaps). */
-  density: 'compact' | 'normal'
   /** Where keyboard focus lands when a new tab is created —
    *  'site' focuses the page (current behavior), 'url' focuses the URL bar. */
   newTabFocus: 'site' | 'url'
@@ -133,7 +131,6 @@ export const MAX_BINDINGS_PER_ACTION = 2
 
 const KNOWN_LIGHT_VARIANTS = new Set(['light-default', 'light-paper', 'light-soft', 'light-steel', 'light-stone'])
 const KNOWN_DARK_VARIANTS = new Set(['dark-default', 'dark-soft'])
-const KNOWN_DENSITIES = new Set(['compact', 'normal'])
 // A saved look that's gone reads as the default: any indicator of before as
 // 'quiet', any edge but 'off' as 'glint'.
 const vimIndicatorChoice = (value: unknown): string => (value === 'outline' ? 'outline' : 'quiet')
@@ -202,6 +199,9 @@ function withoutRetiredKeys<T extends object>(settings: T): T {
   // Badges): retired, the Sidebar shows no numbers; Cmd/Ctrl+1…9 still
   // switch to the Nth tab it shows.
   delete copy.showTabNumbers
+  // Layout density: the sidebar is always the tree's normal rows (owner,
+  // 2026-12-21). A saved 'compact' kept making them 24px after its switch left Settings.
+  delete copy.density
   return copy as T
 }
 
@@ -357,7 +357,6 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   lightVariant: 'light-default',
   darkVariant: 'dark-default',
-  density: 'normal',
   newTabFocus: 'site',
   pageFocus: 'ignore',
   urlEditorClickMode: 'insert',
@@ -736,9 +735,6 @@ export function loadSettings(): Settings {
     darkVariant: KNOWN_DARK_VARIANTS.has(saved?.darkVariant as string)
       ? (saved!.darkVariant as string)
       : DEFAULT_SETTINGS.darkVariant,
-    density: KNOWN_DENSITIES.has(saved?.density as string)
-      ? (saved!.density as 'compact' | 'normal')
-      : DEFAULT_SETTINGS.density,
     newTabFocus: KNOWN_NEW_TAB_FOCUS.has(saved?.newTabFocus as string)
       ? (saved!.newTabFocus as 'site' | 'url')
       : DEFAULT_SETTINGS.newTabFocus,
@@ -799,9 +795,6 @@ export function saveSettings(settings: Settings): void {
     darkVariant: KNOWN_DARK_VARIANTS.has(settings.darkVariant)
       ? settings.darkVariant
       : DEFAULT_SETTINGS.darkVariant,
-    density: KNOWN_DENSITIES.has(settings.density)
-      ? settings.density
-      : DEFAULT_SETTINGS.density,
     newTabFocus: KNOWN_NEW_TAB_FOCUS.has(settings.newTabFocus)
       ? settings.newTabFocus
       : DEFAULT_SETTINGS.newTabFocus,

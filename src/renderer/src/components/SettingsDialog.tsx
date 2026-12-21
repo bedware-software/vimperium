@@ -11,7 +11,7 @@ import { ExtensionPermissionList } from './ExtensionPermissionList'
 import { requestExtensionInstall } from '../lib/extension-install'
 import { updateExtension } from '../lib/extension-update'
 import { isNewerVersion, storeListingUrl, STORE_NAMES } from '../lib/extension-version'
-import { LIGHT_VARIANTS, DARK_VARIANTS, normalizeLightVariant, normalizeDarkVariant, normalizeDensity, DEFAULT_DENSITY, type ThemeChoice, type Density } from '../lib/theme'
+import { LIGHT_VARIANTS, DARK_VARIANTS, normalizeLightVariant, normalizeDarkVariant, type ThemeChoice } from '../lib/theme'
 import { VIM_INDICATORS, DEFAULT_VIM_INDICATOR, normalizeVimIndicator, type VimIndicator } from '../lib/vim-indicator'
 import { VimModeBadge } from './VimModeBadge'
 import { ModeEdge } from './ModeEdge'
@@ -57,7 +57,6 @@ interface Settings {
   theme: ThemeChoice
   lightVariant: string
   darkVariant: string
-  density: Density
   newTabFocus: 'site' | 'url'
   pageFocus?: 'ignore' | 'take'
   urlEditorClickMode?: 'insert' | 'command'
@@ -117,7 +116,6 @@ interface AppearancePreview {
   theme: ThemeChoice
   lightVariant: string
   darkVariant: string
-  density: Density
   vimIndicator: VimIndicator
   vimEdge: VimEdge
   vimEdgeEverywhere: boolean
@@ -608,7 +606,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   const [theme, setTheme] = useState<ThemeChoice>('dark')
   const [lightVariant, setLightVariant] = useState<string>(LIGHT_VARIANTS[0].id)
   const [darkVariant, setDarkVariant] = useState<string>(DARK_VARIANTS[0].id)
-  const [density, setDensity] = useState<Density>(DEFAULT_DENSITY)
   const [newTabFocus, setNewTabFocus] = useState<'site' | 'url'>('site')
   const [pageFocus, setPageFocus] = useState<'ignore' | 'take'>('ignore')
   // The mode the address editor opens in, each way it opens.
@@ -765,7 +762,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     theme: 'dark',
     lightVariant: LIGHT_VARIANTS[0].id,
     darkVariant: DARK_VARIANTS[0].id,
-    density: DEFAULT_DENSITY,
     vimIndicator: DEFAULT_VIM_INDICATOR,
     vimEdge: DEFAULT_VIM_EDGE,
     vimEdgeEverywhere: DEFAULT_VIM_EDGE_EVERYWHERE,
@@ -1114,7 +1110,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
     if (open && settings) {
       const lv = normalizeLightVariant(settings.lightVariant)
       const dv = normalizeDarkVariant(settings.darkVariant)
-      const dens = normalizeDensity(settings.density)
       const indicator = normalizeVimIndicator(settings.vimIndicator)
       const edge = normalizeVimEdge(settings.vimEdge)
       const edgeEverywhere = settings.vimEdgeEverywhere === true
@@ -1124,7 +1119,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       setTheme(settings.theme)
       setLightVariant(lv)
       setDarkVariant(dv)
-      setDensity(dens)
       setNewTabFocus(settings.newTabFocus === 'url' ? 'url' : 'site')
       setPageFocus(settings.pageFocus === 'take' ? 'take' : 'ignore')
       setUrlEditorClickMode(settings.urlEditorClickMode === 'command' ? 'command' : 'insert')
@@ -1139,7 +1133,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       setVimEdgeRest(edgeRest)
       setMotion(savedMotion)
       setVimKeymapText(settings.vimKeymap ?? DEFAULT_VIM_KEYMAP)
-      originalAppearanceRef.current = { theme: settings.theme, lightVariant: lv, darkVariant: dv, density: dens, vimIndicator: indicator, vimEdge: edge, vimEdgeEverywhere: edgeEverywhere, vimEdgeSpeed: edgeSpeed, vimEdgeRest: edgeRest, motion: savedMotion }
+      originalAppearanceRef.current = { theme: settings.theme, lightVariant: lv, darkVariant: dv, vimIndicator: indicator, vimEdge: edge, vimEdgeEverywhere: edgeEverywhere, vimEdgeSpeed: edgeSpeed, vimEdgeRest: edgeRest, motion: savedMotion }
       setDefaultUrl(settings.defaultPageUrl)
       setSearchEngine(settings.searchEngine || SEARCH_ENGINES.Google)
       setSearchSuggestions(settings.searchSuggestions !== false)
@@ -1649,7 +1643,6 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       theme,
       lightVariant,
       darkVariant,
-      density,
       newTabFocus,
       pageFocus,
       urlEditorClickMode,
@@ -1699,7 +1692,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   }
 
   const previewAppearance = (next: Partial<AppearancePreview>): void => {
-    onAppearancePreview?.({ theme, lightVariant, darkVariant, density, vimIndicator, vimEdge, vimEdgeEverywhere, vimEdgeSpeed, vimEdgeRest, motion, ...next })
+    onAppearancePreview?.({ theme, lightVariant, darkVariant, vimIndicator, vimEdge, vimEdgeEverywhere, vimEdgeSpeed, vimEdgeRest, motion, ...next })
   }
 
   const handleWipeAllData = () => {

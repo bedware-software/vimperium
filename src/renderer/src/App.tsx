@@ -44,7 +44,7 @@ import { BANGS_FIND_EVENT, BANGS_RELOAD_EVENT } from './components/BangsPage'
 import { BANGS_URL, BOOKSHELF_URL, DOWNLOADS_URL, internalPageOf, isInternalUrl } from './lib/internal-pages'
 import { RUN_ACTION_EVENT } from './lib/run-action'
 import { runInternalPageCommand } from './lib/internal-page-commands'
-import { resolveFamily, resolveVariantId, normalizeLightVariant, normalizeDarkVariant, normalizeDensity, applyDensity, type ThemeChoice, type Density } from './lib/theme'
+import { resolveFamily, resolveVariantId, normalizeLightVariant, normalizeDarkVariant, type ThemeChoice } from './lib/theme'
 import { applyVimIndicator, normalizeVimIndicator, type VimIndicator } from './lib/vim-indicator'
 import { applyVimEdge, normalizeVimEdge, type VimEdge } from './lib/vim-edge'
 import { applyMotion, normalizeMotion, type MotionChoice } from './lib/motion'
@@ -62,7 +62,6 @@ interface Settings {
   theme: ThemeChoice
   lightVariant: string
   darkVariant: string
-  density: Density
   newTabFocus: NewTabFocus
   /** A field a page focuses by itself: 'ignore' (the default) keeps COMMAND,
    *  'take' is INSERT in it. */
@@ -824,7 +823,6 @@ export default function App() {
         ...s,
         lightVariant: normalizeLightVariant(s.lightVariant),
         darkVariant: normalizeDarkVariant(s.darkVariant),
-        density: normalizeDensity(s.density),
         vimIndicator: normalizeVimIndicator(s.vimIndicator),
         vimEdge: normalizeVimEdge(s.vimEdge),
         motion: normalizeMotion(s.motion),
@@ -832,7 +830,6 @@ export default function App() {
       }
       setSettings(normalized)
       applyTheme(normalized.theme, normalized.lightVariant, normalized.darkVariant)
-      applyDensity(normalized.density)
       applyVimIndicator(normalized.vimIndicator)
       applyVimEdge(normalized.vimEdge, normalized.vimEdgeEverywhere === true, normalized.vimEdgeSpeed, normalized.vimEdgeRest)
       applyMotion(normalized.motion)
@@ -1546,7 +1543,6 @@ export default function App() {
         ...raw,
         lightVariant: normalizeLightVariant(raw.lightVariant),
         darkVariant: normalizeDarkVariant(raw.darkVariant),
-        density: normalizeDensity(raw.density),
         vimIndicator: normalizeVimIndicator(raw.vimIndicator),
         vimEdge: normalizeVimEdge(raw.vimEdge),
         motion: normalizeMotion(raw.motion),
@@ -1554,7 +1550,6 @@ export default function App() {
       }
       setSettings(s)
       applyTheme(s.theme, s.lightVariant, s.darkVariant)
-      applyDensity(s.density)
       applyVimIndicator(s.vimIndicator)
       applyVimEdge(s.vimEdge, s.vimEdgeEverywhere === true, s.vimEdgeSpeed, s.vimEdgeRest)
       applyMotion(s.motion)
@@ -1673,7 +1668,6 @@ export default function App() {
       ...newSettings,
       lightVariant: normalizeLightVariant(newSettings.lightVariant),
       darkVariant: normalizeDarkVariant(newSettings.darkVariant),
-      density: normalizeDensity(newSettings.density),
       vimIndicator: normalizeVimIndicator(newSettings.vimIndicator),
       vimEdge: normalizeVimEdge(newSettings.vimEdge),
       motion: normalizeMotion(newSettings.motion),
@@ -1681,7 +1675,6 @@ export default function App() {
     }
     setSettings(normalized)
     applyTheme(normalized.theme, normalized.lightVariant, normalized.darkVariant)
-    applyDensity(normalized.density)
     applyVimIndicator(normalized.vimIndicator)
     applyVimEdge(normalized.vimEdge, normalized.vimEdgeEverywhere === true, normalized.vimEdgeSpeed, normalized.vimEdgeRest)
     applyMotion(normalized.motion)
@@ -1959,7 +1952,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         settings={settings}
         onSave={handleSaveSettings}
-        onAppearancePreview={(p) => { applyTheme(p.theme, p.lightVariant, p.darkVariant); applyDensity(p.density); applyVimIndicator(p.vimIndicator); applyVimEdge(p.vimEdge, p.vimEdgeEverywhere, p.vimEdgeSpeed, p.vimEdgeRest); applyMotion(p.motion) }}
+        onAppearancePreview={(p) => { applyTheme(p.theme, p.lightVariant, p.darkVariant); applyVimIndicator(p.vimIndicator); applyVimEdge(p.vimEdge, p.vimEdgeEverywhere, p.vimEdgeSpeed, p.vimEdgeRest); applyMotion(p.motion) }}
         tabRequest={settingsTabRequest}
         vimKeymap={vimReady ? vimKeymap : null}
       />

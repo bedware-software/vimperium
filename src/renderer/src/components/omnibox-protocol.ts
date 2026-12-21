@@ -29,7 +29,6 @@ export interface OmniboxPopupSpec {
   terms: string[]
   theme?: string
   themeVariant?: string
-  density?: string
 }
 
 export type OmniboxPopupEvent =
