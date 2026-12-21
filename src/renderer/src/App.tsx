@@ -19,7 +19,7 @@ import { WebviewPanel } from './components/WebviewPanel'
 import { FindPopup } from './components/FindPopup'
 import { GoPanel } from './components/GoPanel'
 import { UrlEditor } from './components/UrlEditor'
-import { DEFAULT_URL_EDITOR_MODES, openUrlEditor, setUrlEditorModes, useUrlEditorStore, type UrlEditorMode } from './lib/url-editor'
+import { DEFAULT_URL_EDITOR_MODES, isUrlEditorAdvanced, openUrlEditor, setUrlEditorAdvanced, setUrlEditorModes, useUrlEditorStore, type UrlEditorMode } from './lib/url-editor'
 import { closeSplit, focusOtherPane, isSplitShown, otherPaneTab, startSplit, useSplitStore } from './lib/split-view'
 import { openSearchPage, togglePage, type SearchFilter } from './lib/page-nav'
 import { focusAddressFilter, useAddressFilterStore } from './lib/address-filter'
@@ -70,6 +70,8 @@ interface Settings {
   urlEditorClickMode?: UrlEditorMode
   urlEditorNewTabMode?: UrlEditorMode
   urlEditorEditMode?: UrlEditorMode
+  /** e opens the block-by-block address editor, not the address bar. */
+  urlEditorAdvanced?: boolean
   /** Vim's COMMAND / INSERT modes, see lib/vim-mode.ts. Always true — Vim is
    *  the only mode — and read by nothing here: it stays in the settings for
    *  older builds that read them through Cloud Sync. */
@@ -114,8 +116,9 @@ interface Settings {
   permissionDefaults: Record<PermissionKind, PermissionPolicy>
 }
 
-/** Settings' choice of the mode the address editor opens in, each way. */
-function applyUrlEditorModes(s: Pick<Settings, 'urlEditorClickMode' | 'urlEditorNewTabMode' | 'urlEditorEditMode'>): void {
+/** Settings' choice of what e opens, and the mode the block editor opens in. */
+function applyUrlEditorModes(s: Pick<Settings, 'urlEditorClickMode' | 'urlEditorNewTabMode' | 'urlEditorEditMode' | 'urlEditorAdvanced'>): void {
+  setUrlEditorAdvanced(s.urlEditorAdvanced === true)
   const mode = (v: string | undefined, fallback: UrlEditorMode): UrlEditorMode => (v === 'insert' || v === 'command' ? v : fallback)
   setUrlEditorModes({
     click: mode(s.urlEditorClickMode, DEFAULT_URL_EDITOR_MODES.click),
@@ -1185,7 +1188,8 @@ export default function App() {
           break
         }
         case 'edit-url':
-          if (!openUrlEditor('edit')) log.info('edit-url: no address to edit here (parked on a group)')
+          if (!isUrlEditorAdvanced()) focusAndSelectUrlBar()
+          else if (!openUrlEditor('edit')) log.info('edit-url: no address to edit here (parked on a group)')
           break
         case 'split-close':
           closeSplit()

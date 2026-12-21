@@ -1,10 +1,8 @@
-// Whether the address editor (components/UrlEditor.tsx) is up, and how it
-// opened. Every edit of the address happens in it: a click on the address
-// bar opens it, so does Vim's e, and a new tab (nt / nn) opens with it. The
-// mode it starts in for each is Settings' (General → Address editor):
-// typing (INSERT), the address selected, for all three by default.
-// The toolbar shows workspace stats where the address bar was while it's
-// up.
+// Whether the block-by-block address editor (components/UrlEditor.tsx) is
+// up, and how it opened. Vim's e opens it only with Settings' Advanced
+// address editor on; otherwise e types in the address bar in place
+// (App.tsx, 'edit-url'). The toolbar shows workspace stats where the
+// address bar was while it's up.
 
 import { create } from 'zustand'
 import { useAppStore } from '../store/app-store'
@@ -21,6 +19,16 @@ export const DEFAULT_URL_EDITOR_MODES: Readonly<Record<UrlEditorOpening, UrlEdit
 }
 
 let modes: Record<UrlEditorOpening, UrlEditorMode> = { ...DEFAULT_URL_EDITOR_MODES }
+let advanced = false
+
+/** Settings' Advanced address editor: whether e opens this editor. */
+export function setUrlEditorAdvanced(on: boolean): void {
+  advanced = on
+}
+
+export function isUrlEditorAdvanced(): boolean {
+  return advanced
+}
 
 /** Settings' choice of the mode each opening starts in. */
 export function setUrlEditorModes(next: Partial<Record<UrlEditorOpening, UrlEditorMode>>): void {

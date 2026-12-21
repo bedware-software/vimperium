@@ -58,14 +58,12 @@ type BangsAction = ListMove
 
 // The page's keys (lib/internal-page-keys.ts). The window's commands it has
 // a meaning for — dd deletes, u undoes, y copies, i and / go to the filter
-// (the address bar), e (focus-url, the address bar's key) edits the bang,
-// never the address — and keys of its own, each one taken only while the
-// window's keymap leaves it free: by default o opens, so adding is a. E is
-// the address editor's (edit-url) on a web page, but the page doesn't take
-// that command, so its E stays free and cycles the search engine.
+// (the address bar), e (edit-url) edits the bang, never the address — and
+// keys of its own, each one taken only while the window's keymap leaves it
+// free: by default o opens, so adding is a, and E cycles the search engine.
 export const BANGS_KEYS: PageKeyTable<BangsAction> = {
   ...LIST_MOVES,
-  edit: ['<CR>', cmd('focus-url')],
+  edit: ['<CR>', cmd('edit-url')],
   add: ['a', 'o'],
   toggle: ['<Space>'],
   remove: [cmd('close-tab'), '<Del>', '<BS>'],

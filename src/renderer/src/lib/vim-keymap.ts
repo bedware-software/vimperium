@@ -66,7 +66,7 @@ const VIM_COMMAND_LABELS: Record<string, string> = {
   'split-down': 'Split: new pane below',
   'split-focus': 'Focus the other split pane',
   'split-close': 'End the split (keep this pane)',
-  'edit-url': 'Edit the address (block by block)',
+  'edit-url': 'Edit the address',
   'set-comment': 'Comment the tab',
   'remove-comment': 'Remove the tab\'s comment',
   'pick-workspace': 'Search workspaces',
@@ -287,9 +287,7 @@ const SETTINGS_FROM_MAIN: Record<string, string> = {
   filter: 'find-in-page',
   'row-remove': 'close-tab',
   'row-copy': 'copy-url',
-  // Editing a row in place is the address bar's e (focus-url), not the
-  // address editor's E.
-  'row-edit': 'focus-url',
+  'row-edit': 'edit-url',
   close: 'settings',
   help: 'help',
 }

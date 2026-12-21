@@ -1717,7 +1717,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
   const backHint = useHeaderHint('back', true, undefined, headerHints)
   const forwardHint = useHeaderHint('forward', canGoForward, undefined, headerHints)
   const reloadHint = useHeaderHint('reload', true, undefined, headerHints)
-  const urlHint = useHeaderHint('focus-url', !urlEditorOpen, undefined, headerHints)
+  const urlHint = useHeaderHint('edit-url', !urlEditorOpen, undefined, headerHints)
   const securityHint = useHeaderHint('site-info', security !== 'internal', HEADER_HINT_BOTTOM_RIGHT, headerHints)
 
   // The header's icon buttons land between pixels — half a pixel down (a 32px

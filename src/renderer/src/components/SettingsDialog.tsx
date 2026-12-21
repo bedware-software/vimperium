@@ -63,6 +63,7 @@ interface Settings {
   urlEditorClickMode?: 'insert' | 'command'
   urlEditorNewTabMode?: 'insert' | 'command'
   urlEditorEditMode?: 'insert' | 'command'
+  urlEditorAdvanced?: boolean
   /** Always saved true: Vim is the only mode (older builds read it). */
   vimMode: boolean
   /** INSERT in a page hides the Sidebar; COMMAND brings it back. */
@@ -614,6 +615,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
   const [urlEditorClickMode, setUrlEditorClickMode] = useState<'insert' | 'command'>('insert')
   const [urlEditorNewTabMode, setUrlEditorNewTabMode] = useState<'insert' | 'command'>('insert')
   const [urlEditorEditMode, setUrlEditorEditMode] = useState<'insert' | 'command'>('insert')
+  const [urlEditorAdvanced, setUrlEditorAdvanced] = useState(false)
   const [hideSidebarInInsert, setHideSidebarInInsert] = useState(false)
   const [vimIndicator, setVimIndicator] = useState<VimIndicator>(DEFAULT_VIM_INDICATOR)
   const [vimEdge, setVimEdge] = useState<VimEdge>(DEFAULT_VIM_EDGE)
@@ -1128,6 +1130,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       setUrlEditorClickMode(settings.urlEditorClickMode === 'command' ? 'command' : 'insert')
       setUrlEditorNewTabMode(settings.urlEditorNewTabMode === 'command' ? 'command' : 'insert')
       setUrlEditorEditMode(settings.urlEditorEditMode === 'command' ? 'command' : 'insert')
+      setUrlEditorAdvanced(settings.urlEditorAdvanced === true)
       setHideSidebarInInsert(settings.hideSidebarInInsert === true)
       setVimIndicator(indicator)
       setVimEdge(edge)
@@ -1652,6 +1655,7 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
       urlEditorClickMode,
       urlEditorNewTabMode,
       urlEditorEditMode,
+      urlEditorAdvanced,
       // Vim is the only mode; kept for older builds reading synced settings.
       vimMode: true,
       hideSidebarInInsert,
@@ -3679,33 +3683,38 @@ export function SettingsDialog({ open, onClose, settings, onSave, onAppearancePr
                 </p>
               </div>
 
-              {/* The address editor (e): the mode it opens in. The address
-                  bar (E) is the address in place. */}
-              <div>
-                <SectionTitle title="Address Editor Opens In" />
-                <div className="flex flex-col gap-2">
-                  {([
-                    ['The address editor (e)', 'vim:url-editor-edit', urlEditorEditMode, setUrlEditorEditMode],
-                  ] as const).map(([label, item, value, onChange]) => (
-                    <div key={item} className="flex items-center gap-3">
-                      <span className="w-44 shrink-0 text-xs text-muted-foreground">{label}</span>
-                      <Segmented
-                        label={`Address editor: ${label}`}
-                        data-vim-item={item}
-                        value={value}
-                        onChange={onChange}
-                        options={[
-                          { value: 'insert', label: 'INSERT', title: 'Typing in the box, the address selected (or the box empty, on a new tab).' },
-                          { value: 'command', label: 'COMMAND', title: "The address's blocks and their keys: c, d, y, p and the rest; i types." },
-                        ]}
-                      />
-                    </div>
-                  ))}
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="text-sm text-foreground">Advanced address editor</div>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                    Off, e types in the address bar, the address selected. On, e opens the address block by block — protocol, domain, path levels, parameters — each with a key to change, remove, copy or paste over it.
+                  </p>
                 </div>
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  Every edit of the address happens in the address editor. These pick the mode it starts in.
-                </p>
+                <Switch
+                  size="md"
+                  label="Advanced address editor"
+                  data-vim-item="vim:url-editor-advanced"
+                  checked={urlEditorAdvanced}
+                  onChange={setUrlEditorAdvanced}
+                  className="mt-1"
+                />
               </div>
+
+              {urlEditorAdvanced && (
+                <div>
+                  <SectionTitle title="Advanced Editor Opens In" />
+                  <Segmented
+                    label="Advanced address editor opens in"
+                    data-vim-item="vim:url-editor-edit"
+                    value={urlEditorEditMode}
+                    onChange={setUrlEditorEditMode}
+                    options={[
+                      { value: 'insert', label: 'INSERT', title: 'Typing in the box, the address selected.' },
+                      { value: 'command', label: 'COMMAND', title: "The address's blocks and their keys: c, d, y, p and the rest; i types." },
+                    ]}
+                  />
+                </div>
+              )}
 
               <div>
                 <SectionTitle title="Vim mode indicator" description="How the mode's label — COMMAND, INSERT — looks at the end of a field." />

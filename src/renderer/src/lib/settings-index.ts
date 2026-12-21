@@ -101,7 +101,8 @@ const STATIC: SettingsIndexEntry[] = [
   // Vim mode
   { section: 'vim', item: 'vim:hide-sidebar-insert', title: 'Hide the Sidebar in INSERT', keywords: 'vim sidebar insert' },
   { section: 'vim', item: 'vim:page-focus', title: 'A Page Focusing Its Own Field', keywords: 'autofocus steal focus keyboard insert command site search box' },
-  { section: 'vim', item: 'vim:url-editor-edit', title: 'Address editor (e): the mode it opens in', keywords: 'url bar edit insert command mode e' },
+  { section: 'vim', item: 'vim:url-editor-advanced', title: 'Advanced address editor', keywords: 'url bar edit address block e' },
+  { section: 'vim', item: 'vim:url-editor-edit', title: 'Advanced address editor: the mode it opens in', keywords: 'url bar edit insert command mode e', fallback: 'vim:url-editor-advanced' },
   { section: 'vim', item: 'vim:indicator', title: 'Vim mode indicator', keywords: 'command insert label badge colour' },
   { section: 'vim', item: 'vim:edge', title: 'Vim mode edge', keywords: 'address bar ring glint insert' },
   { section: 'vim', item: 'vim:edge-everywhere', title: 'Vim mode edge on every field', keywords: 'search find palette', fallback: 'vim:edge' },

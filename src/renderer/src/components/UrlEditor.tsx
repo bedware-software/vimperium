@@ -1,4 +1,5 @@
-// The address editor (Vim's e): the page's title, and under it the active
+// The advanced address editor (Vim's e, with Settings' Advanced address
+// editor on — off, e types in the address bar): the page's title, and under it the active
 // tab's address big in a field, cut into blocks — protocol, domain, port,
 // each path level, parameters, fragment — labelled underneath with the key
 // that names each one. In COMMAND mode an intent and a block's key act on
@@ -8,10 +9,8 @@
 // parameters, while D removes all of it and P pastes over all of it — and
 // yt copies the page's title. gu goes up a level, gt keeps only the site; u undoes and <C-r>
 // redoes, as in vim; i / A / I / C go to typing. Enter goes there.
-// Every edit of the address happens here (lib/url-editor.ts): a click on the
-// address bar opens it, as do e and a new tab, each in the mode Settings
-// gives it — typing (INSERT) over the whole address, selected, for a click
-// and a new tab (whose box starts empty), COMMAND for e. Typing has the
+// It opens in the mode Settings gives it: typing (INSERT) over the whole
+// address, selected, or COMMAND. Typing has the
 // address bar's suggestions under it (lib/use-address-suggestions.ts):
 // history, past searches, the engine's, bangs — several of them a group of
 // searches. Ctrl+C goes to COMMAND, and Esc closes from either (first

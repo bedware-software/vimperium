@@ -162,8 +162,9 @@ toggle-bookshelf    tb
 " kind — tabs, workspaces, groups, profiles — and the one picked is the one
 " f opens on next time. pick-tab, pick-workspace, pick-group and
 " pick-profile, when bound, open it on that kind whatever it showed last.
-" e is the address editor, the address block by block; E types in the
-" address bar, the address in place. <C-6> goes back to the tab you were on before this one
+" e edits the address in the address bar, typing (INSERT) over it, selected;
+" with Settings → Vim → Advanced address editor on, e opens the address
+" block by block instead (below). <C-6> goes back to the tab you were on before this one
 " (vim's alternate buffer), and again returns. . does the last change
 " again: a tab closed, a row moved, the zoom, a number in the address.
 " r reloads the page, gr reloads it hard (past the cache), gR empties the
@@ -186,7 +187,7 @@ repeat              .
 close-window
 next-tab
 prev-tab
-focus-url           E
+focus-url
 edit-url            e
 search              f
 pick-tab
@@ -269,7 +270,7 @@ search-row-7
 search-row-8
 search-row-9
 
-" ── Address editor (e) ───────────────────────────────────────────────
+" ── Advanced address editor (e, on in Settings) ──────────────────────
 " Opens typing (INSERT) over the whole address, selected, as other
 " browsers' address bars do; Ctrl+C goes to its COMMAND keys.
 " The page's title, and its address big, cut into blocks with a key each:
@@ -550,6 +551,12 @@ const V24_DEFAULT_KEYS: Record<string, string> = {
   'duplicate-tab': '',
 }
 
+/** v27 defaults of the commands v28 rebound: the address bar typed in
+ *  place, unbound now that e does it (the block editor is a setting). */
+const V27_DEFAULT_KEYS: Record<string, string> = {
+  'focus-url': 'E',
+}
+
 /** Commands v20 added: the Sidebar's cursor. Their keys yield to an
  *  owner's as v12's do. */
 const NEW_IN_V20 = new Set([
@@ -698,7 +705,7 @@ function sameKeys(a: string, b: string): boolean {
  */
 export function migrateVimKeymap(
   saved: string,
-  fromVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26,
+  fromVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27,
   log: (message: string) => void = () => {},
 ): string | null {
   // What the owner had, by the old name.
@@ -731,6 +738,7 @@ export function migrateVimKeymap(
     (fromVersion <= 19 ? V19_DEFAULT_KEYS[command] : undefined) ??
     (fromVersion <= 20 ? V20_DEFAULT_KEYS[command] : undefined) ??
     (fromVersion <= 24 ? V24_DEFAULT_KEYS[command] : undefined) ??
+    (fromVersion <= 27 ? V27_DEFAULT_KEYS[command] : undefined) ??
     fallback
   // Whether the saved keymap's version had the command: one it lacks isn't
   // missing because its owner unbound it.
@@ -746,7 +754,7 @@ export function migrateVimKeymap(
     ...Object.keys(RENAMED_IN_V3).filter((old) => RENAMED_IN_V3[old] === command),
   ].filter(existed)
 
-  // Commands v13 to v19 moved off their old keys.
+  // Commands v13 and later moved off their old keys.
   const movedInV13 = (command: string): boolean =>
     (fromVersion <= 12 && command in V12_DEFAULT_KEYS) || (fromVersion <= 13 && command in V13_DEFAULT_KEYS) ||
     // Only where the saved keymap had it: v13 added delete-workspace, so an
@@ -758,7 +766,8 @@ export function migrateVimKeymap(
     (fromVersion <= 18 && command in V18_DEFAULT_KEYS) ||
     (fromVersion <= 19 && command in V19_DEFAULT_KEYS) ||
     (fromVersion <= 20 && command in V20_DEFAULT_KEYS) ||
-    (fromVersion <= 24 && command in V24_DEFAULT_KEYS)
+    (fromVersion <= 24 && command in V24_DEFAULT_KEYS) ||
+    (fromVersion <= 27 && command in V27_DEFAULT_KEYS)
 
   const lines = DEFAULT_VIM_KEYMAP.split('\n')
   // command → [line index, keys] for every binding line, as it stands.
@@ -852,6 +861,7 @@ export function migrateVimKeymap(
     ...(fromVersion <= 24 ? Object.keys(V24_DEFAULT_KEYS) : []),
     ...(fromVersion <= 25 ? NEW_IN_V26 : []),
     ...(fromVersion <= 26 ? NEW_IN_V27 : []),
+    ...(fromVersion <= 27 ? Object.keys(V27_DEFAULT_KEYS) : []),
   ])
   // Commands that lost every key that way, with what took them ("dd (your
   // d, half-page-down)").

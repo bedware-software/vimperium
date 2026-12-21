@@ -24,6 +24,9 @@ export interface Settings {
   urlEditorClickMode: 'insert' | 'command'
   urlEditorNewTabMode: 'insert' | 'command'
   urlEditorEditMode: 'insert' | 'command'
+  /** Vim's e opens the block-by-block address editor rather than typing in
+   *  the address bar in place. Off by default (owner, 2026-12-21). */
+  urlEditorAdvanced: boolean
   /** Vim mode: windows switch between COMMAND mode (plain keys run the
    *  commands in {@link vimKeymap} — scrolling the page, tabs, app commands)
    *  and INSERT mode (keys go to the page or the field being typed in) —
@@ -172,7 +175,7 @@ function normalizeVimKeymap(raw: unknown): string | null {
 
 /** The Vim keymap version this build writes, the one migrateVimKeymap
  *  below moves a saved keymap to. */
-export const VIM_KEYMAP_VERSION = 27
+export const VIM_KEYMAP_VERSION = 28
 
 /** Settings with the keymap's version stamp set for what's stored on this
  *  device: none without a keymap text, else the current version — every
@@ -360,6 +363,7 @@ export const DEFAULT_SETTINGS: Settings = {
   urlEditorClickMode: 'insert',
   urlEditorNewTabMode: 'insert',
   urlEditorEditMode: 'insert',
+  urlEditorAdvanced: false,
   vimMode: true,
   hideSidebarInInsert: false,
   vimIndicator: 'quiet',
@@ -553,7 +557,7 @@ function migrateNewKeybindingDefaults(): void {
  *  marker (steps: AGENTS.md, "Changing a default Vim key"). */
 function migrateVimKeymap(): void {
   const raw = store as unknown as { get(key: string): unknown; set(key: string, value: unknown): void }
-  const marker = 'vim-keymap-v27'
+  const marker = 'vim-keymap-v28'
   const migratedList = raw.get('migratedKeybindingDefaults')
   const migrated = new Set(Array.isArray(migratedList) ? (migratedList as string[]) : [])
   if (migrated.has(marker)) return
@@ -567,7 +571,7 @@ function migrateVimKeymap(): void {
   if (saved && typeof saved.vimKeymap === 'string' && !alreadyCurrent) {
     // The text's own stamp, when a newer build wrote it (Cloud Sync brought
     // it before this device had that build), says better than the markers.
-    const byMarker = migrated.has('vim-keymap-v26') ? 26 : migrated.has('vim-keymap-v25') ? 25 : migrated.has('vim-keymap-v24') ? 24 : migrated.has('vim-keymap-v23') ? 23 : migrated.has('vim-keymap-v22') ? 22 : migrated.has('vim-keymap-v21') ? 21 : migrated.has('vim-keymap-v20') ? 20 : migrated.has('vim-keymap-v19') ? 19 : migrated.has('vim-keymap-v18') ? 18 : migrated.has('vim-keymap-v17') ? 17 : migrated.has('vim-keymap-v16') ? 16 : migrated.has('vim-keymap-v15') ? 15 : migrated.has('vim-keymap-v14') ? 14 : migrated.has('vim-keymap-v13') ? 13 : migrated.has('vim-keymap-v12') ? 12 : migrated.has('vim-keymap-v11') ? 11 : migrated.has('vim-keymap-v10') ? 10 : migrated.has('vim-keymap-v9') ? 9 : migrated.has('vim-keymap-v8') ? 8 : migrated.has('vim-keymap-v7') ? 7 : migrated.has('vim-keymap-v6') ? 6 : migrated.has('vim-keymap-v5') ? 5 : migrated.has('vim-keymap-v4') ? 4 : migrated.has('vim-keymap-v3') ? 3 : migrated.has('vim-keymap-v2') ? 2 : 1
+    const byMarker = migrated.has('vim-keymap-v27') ? 27 : migrated.has('vim-keymap-v26') ? 26 : migrated.has('vim-keymap-v25') ? 25 : migrated.has('vim-keymap-v24') ? 24 : migrated.has('vim-keymap-v23') ? 23 : migrated.has('vim-keymap-v22') ? 22 : migrated.has('vim-keymap-v21') ? 21 : migrated.has('vim-keymap-v20') ? 20 : migrated.has('vim-keymap-v19') ? 19 : migrated.has('vim-keymap-v18') ? 18 : migrated.has('vim-keymap-v17') ? 17 : migrated.has('vim-keymap-v16') ? 16 : migrated.has('vim-keymap-v15') ? 15 : migrated.has('vim-keymap-v14') ? 14 : migrated.has('vim-keymap-v13') ? 13 : migrated.has('vim-keymap-v12') ? 12 : migrated.has('vim-keymap-v11') ? 11 : migrated.has('vim-keymap-v10') ? 10 : migrated.has('vim-keymap-v9') ? 9 : migrated.has('vim-keymap-v8') ? 8 : migrated.has('vim-keymap-v7') ? 7 : migrated.has('vim-keymap-v6') ? 6 : migrated.has('vim-keymap-v5') ? 5 : migrated.has('vim-keymap-v4') ? 4 : migrated.has('vim-keymap-v3') ? 3 : migrated.has('vim-keymap-v2') ? 2 : 1
     const from = (typeof stamp === 'number' && Number.isInteger(stamp) && stamp > byMarker
       ? Math.min(stamp, VIM_KEYMAP_VERSION - 1)
       : byMarker) as Parameters<typeof migrateVimKeymapText>[1]
@@ -599,6 +603,7 @@ function migrateVimKeymap(): void {
   migrated.add('vim-keymap-v24')
   migrated.add('vim-keymap-v25')
   migrated.add('vim-keymap-v26')
+  migrated.add('vim-keymap-v27')
   migrated.add(marker)
   raw.set('migratedKeybindingDefaults', [...migrated])
 }
@@ -631,7 +636,7 @@ type VimKeymapVersion = Parameters<typeof migrateVimKeymapText>[1] | typeof VIM_
 /** Commands each keymap version brought in, newest first: what a keymap
  *  text with no version stamp shows of the defaults it was written under.
  *  Versions that added no command read as the newest that looks the same:
- *  v8 to v10 as v10, v3 to v5 as v5, v14 to v19 as v13, v21 as v20 (stamped since v13, so it isn't read here). */
+ *  v8 to v10 as v10, v3 to v5 as v5, v14 to v19 as v13, v21 as v20, v28 as v27 (stamped since v13, so it isn't read here). */
 const VIM_KEYMAP_VERSION_MARKS: ReadonlyArray<readonly [VimKeymapVersion, readonly string[]]> = [
   [27, ['hard-reload', 'empty-cache-reload']],
   [26, ['one-command']],
@@ -741,6 +746,7 @@ export function loadSettings(): Settings {
     urlEditorClickMode: urlEditorMode(saved?.urlEditorClickMode, 'urlEditorClickMode'),
     urlEditorNewTabMode: urlEditorMode(saved?.urlEditorNewTabMode, 'urlEditorNewTabMode'),
     urlEditorEditMode: urlEditorMode(saved?.urlEditorEditMode, 'urlEditorEditMode'),
+    urlEditorAdvanced: saved?.urlEditorAdvanced === true,
     // Vim is the only mode, whatever an older build saved.
     vimMode: true,
     hideSidebarInInsert: saved?.hideSidebarInInsert === true,
@@ -803,6 +809,7 @@ export function saveSettings(settings: Settings): void {
     urlEditorClickMode: urlEditorMode(settings.urlEditorClickMode, 'urlEditorClickMode'),
     urlEditorNewTabMode: urlEditorMode(settings.urlEditorNewTabMode, 'urlEditorNewTabMode'),
     urlEditorEditMode: urlEditorMode(settings.urlEditorEditMode, 'urlEditorEditMode'),
+    urlEditorAdvanced: settings.urlEditorAdvanced === true,
     // Written true, too: a device still on an older build reads it from
     // Cloud Sync, and turns Vim off without it.
     vimMode: true,

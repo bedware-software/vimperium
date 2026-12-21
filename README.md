@@ -114,11 +114,11 @@ Separate session partitions keep cookies, logins, passwords and the Bookshelf ap
 
 ### Address bar
 
-The address bar has no frame, only a line under it. `e` types in it with the address in place. It suggests from history, past searches and the search engine, with inline completion. On a page the app draws itself it is that page's filter. The padlock shows the site's certificate; a site that isn't secure says so in red.
+The address bar has no frame, only a line under it. `e` types in it, the address selected. It suggests from history, past searches and the search engine, with inline completion. On a page the app draws itself it is that page's filter. The padlock shows the site's certificate; a site that isn't secure says so in red.
 
-### Address editor
+### Advanced address editor
 
-`E` shows the page's title and its address big, cut into blocks with a key each: protocol, domain, port, the path's levels, parameters, fragment. An intent and a block's key act on that block — `c` changes it, `d` removes it, `y` copies it, `p` pastes over it; `gu` goes up a level, `gt` keeps only the site, `u` undoes. `Enter` goes there, `Shift+Enter` in a new tab.
+With Settings → Vim → Advanced address editor on, `e` opens this editor instead of typing in the address bar. It shows the page's title and its address big, cut into blocks with a key each: protocol, domain, port, the path's levels, parameters, fragment. An intent and a block's key act on that block — `c` changes it, `d` removes it, `y` copies it, `p` pastes over it; `gu` goes up a level, `gt` keeps only the site, `u` undoes. `Enter` goes there, `Shift+Enter` in a new tab.
 
 ### Bangs
 
