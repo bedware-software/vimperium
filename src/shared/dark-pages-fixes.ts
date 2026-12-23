@@ -20,6 +20,16 @@ export const DARK_CUTOUT_COLOR_ATTR = 'data-vimperium-dark-cutout-color'
  *  stroke light and lightens a dark one, so the shape is inverted after it. */
 export const DARK_STROKE_ATTR = 'data-vimperium-dark-stroke'
 
+/** A picture Chromium would take for an icon and invert (see isPhoto): the
+ *  element itself ('self'), or its ::before / ::after. */
+export const DARK_PHOTO_ATTR = 'data-vimperium-dark-photo'
+
+/** Chromium leaves a page light when its root declares a dark color-scheme
+ *  ("it has a dark theme of its own") or 'only light', whatever it paints: this
+ *  takes the declaration back (src/preload/dark-pages-tone.ts). A plain 'light'
+ *  is darkened; 'only light' is what opts out. */
+export const LIGHT_SCHEME_CSS = 'html, body { color-scheme: light !important; }'
+
 export function darkFixesCss(): string {
   // #121212 is what Chromium darkens white to; invert(.93) takes white there.
   return [
@@ -30,7 +40,40 @@ export function darkFixesCss(): string {
     `[${DARK_BACKDROP_ATTR}="invert"], [${DARK_STROKE_ATTR}], [${DARK_BACKDROP_ATTR}="before"]::before, [${DARK_BACKDROP_ATTR}="after"]::after { filter: invert(0.93) hue-rotate(180deg) !important; }`,
     `[${DARK_CUTOUT_ATTR}] { outline: attr(${DARK_CUTOUT_ATTR} type(<length>)) solid attr(${DARK_CUTOUT_COLOR_ATTR} type(<color>)) !important;`
       + ` outline-offset: calc(-1 * attr(${DARK_CUTOUT_ATTR} type(<length>))) !important; }`,
+    // Opts the element out of darkening; what's inside it stays in.
+    `[${DARK_PHOTO_ATTR}="self"], [${DARK_PHOTO_ATTR}="before"]::before, [${DARK_PHOTO_ATTR}="after"]::after { color-scheme: only light !important; }`,
+    `[${DARK_PHOTO_ATTR}="self"] > * { color-scheme: light; }`,
   ].join('\n')
+}
+
+/** Largest side, in CSS px, of an image Chromium may take for an icon
+ *  (paint_auto_dark_mode.cc, kMaxImageLength). */
+export const ICON_MAX = 64
+
+/** Whether a small image's RGBA pixels are a photo's. Chromium goes by how many
+ *  colours there are, so a dark photo is an icon to it and gets inverted. A
+ *  photo is mostly opaque and its neighbouring pixels differ a little nearly
+ *  everywhere; an icon is flat but for its edges. */
+export function isPhoto(rgba: Uint8ClampedArray | Uint8Array, width: number): boolean {
+  const height = Math.floor(rgba.length / 4 / width)
+  let opaque = 0
+  let pairs = 0
+  let shaded = 0
+  const at = (x: number, y: number): number => (y * width + x) * 4
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const o = at(x, y)
+      if (rgba[o + 3] < 250) continue
+      opaque++
+      for (const p of [x + 1 < width ? at(x + 1, y) : -1, y + 1 < height ? at(x, y + 1) : -1]) {
+        if (p < 0 || rgba[p + 3] < 250) continue
+        pairs++
+        const diff = Math.abs(rgba[o] - rgba[p]) + Math.abs(rgba[o + 1] - rgba[p + 1]) + Math.abs(rgba[o + 2] - rgba[p + 2])
+        if (diff > 0 && diff <= 48) shaded++
+      }
+    }
+  }
+  return opaque >= width * height * 0.6 && pairs > 0 && shaded / pairs > 0.3
 }
 
 /** Lightness 0..1 of each pixel of a decoded RGBA image laid over an opaque

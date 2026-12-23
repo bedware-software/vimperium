@@ -10,13 +10,16 @@ import {
   DARK_BACKDROP_ATTR,
   DARK_CUTOUT_ATTR,
   DARK_CUTOUT_COLOR_ATTR,
+  DARK_PHOTO_ATTR,
   DARK_STROKE_ATTR,
+  ICON_MAX,
   imageLightness,
   isLightBackdrop,
+  isPhoto,
   type SampleRequest,
 } from '../shared/dark-pages-fixes'
 
-type Rgba = [number, number, number, number]
+export type Rgba = [number, number, number, number]
 type BackdropKind = 'dim' | 'invert' | 'before' | 'after'
 type ImageKind = Exclude<BackdropKind, 'invert'>
 interface Behind { c: Rgba; small: boolean }
@@ -32,14 +35,16 @@ const BACKDROP_TRIES = 4
 const HOLD_TIMEOUT_MS = 8000
 /** Side of the thumbnail an image is judged on. */
 const THUMB = 48
+/** Small images fetched through main at a time. */
+const PHOTO_FETCHES = 6
 const MAX_CUTOUT_WIDTH = 6
 /** Up to this size (CSS px) an element is badge-like: its ring may match any
  *  colour behind it, not only the nearest. */
 const SMALL = 64
 /** Things that paint over what's behind them, whatever their background. */
-const OPAQUE_TAGS = new Set(['IMG', 'CANVAS', 'VIDEO', 'IFRAME', 'OBJECT', 'EMBED', 'INPUT', 'TEXTAREA', 'SELECT'])
+export const OPAQUE_TAGS = new Set(['IMG', 'CANVAS', 'VIDEO', 'IFRAME', 'OBJECT', 'EMBED', 'INPUT', 'TEXTAREA', 'SELECT'])
 
-function parseColor(value: string): Rgba | null {
+export function parseColor(value: string): Rgba | null {
   const m = /^rgba?\(([^)]+)\)$/.exec(value.trim())
   if (!m) return null
   const parts = m[1].split(/[\s,/]+/).filter(Boolean).map(Number)
@@ -90,6 +95,7 @@ export function createDarkPagesFixes(): DarkPagesFixes {
   function checkCutout(el: Element): void {
     if (checked.has(el) || !el.isConnected) return
     checked.add(el)
+    checkSmallBackground(el)
     if (el instanceof SVGGeometryElement) {
       if (isCutoutStroke(el)) el.setAttribute(DARK_STROKE_ATTR, '')
       else el.removeAttribute(DARK_STROKE_ATTR)
@@ -208,9 +214,8 @@ export function createDarkPagesFixes(): DarkPagesFixes {
     return null
   }
 
-  /** Whether an image is a light, near-uniform backdrop; null when its file
-   *  couldn't be had. */
-  async function judge(url: string, under: [number, number, number], opacity: number): Promise<boolean | null> {
+  /** An image's pixels, THUMB px square; null when its file couldn't be had. */
+  async function pixelsOf(url: string): Promise<Uint8ClampedArray | null> {
     let src = url
     let blobUrl: string | null = null
     if (!url.startsWith('data:')) {
@@ -224,18 +229,143 @@ export function createDarkPagesFixes(): DarkPagesFixes {
       const img = new Image()
       img.src = src
       await img.decode()
-      const canvas = document.createElement('canvas')
-      canvas.width = THUMB
-      canvas.height = THUMB
-      const ctx = canvas.getContext('2d', { willReadFrequently: true })
-      if (!ctx) return null
-      ctx.drawImage(img, 0, 0, THUMB, THUMB)
-      return isLightBackdrop(imageLightness(ctx.getImageData(0, 0, THUMB, THUMB).data, under, opacity), true)
+      return drawnPixels(img)
     } catch {
       return null
     } finally {
       if (blobUrl) URL.revokeObjectURL(blobUrl)
     }
+  }
+
+  /** Throws for an image from another origin. */
+  function drawnPixels(img: HTMLImageElement): Uint8ClampedArray | null {
+    const canvas = document.createElement('canvas')
+    canvas.width = THUMB
+    canvas.height = THUMB
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    ctx.drawImage(img, 0, 0, THUMB, THUMB)
+    return ctx.getImageData(0, 0, THUMB, THUMB).data
+  }
+
+  /** Whether an image is a light, near-uniform backdrop; null when its file
+   *  couldn't be had. */
+  async function judge(url: string, under: [number, number, number], opacity: number): Promise<boolean | null> {
+    const pixels = await pixelsOf(url)
+    return pixels && isLightBackdrop(imageLightness(pixels, under, opacity), true)
+  }
+
+  // ── Small photos ──
+  // Chromium inverts a dark one as if it were an icon.
+  type PhotoKind = 'self' | 'before' | 'after'
+  const photoVerdicts = new Map<string, Promise<boolean | null>>()
+  /** The address an element's image was judged by. */
+  const photoSeen = new WeakMap<Element, string>()
+  const photoQueue: Array<() => void> = []
+  let photoFetches = 0
+
+  function photoVerdict(url: string): Promise<boolean | null> {
+    let verdict = photoVerdicts.get(url)
+    if (!verdict) {
+      verdict = (async () => {
+        if (photoFetches >= PHOTO_FETCHES) await new Promise<void>((resolve) => photoQueue.push(resolve))
+        photoFetches++
+        try {
+          const pixels = await pixelsOf(url)
+          return pixels && isPhoto(pixels, THUMB)
+        } finally {
+          photoFetches--
+          photoQueue.shift()?.()
+        }
+      })().catch(() => null)
+      photoVerdicts.set(url, verdict)
+      void verdict.then((v) => { if (v === null) photoVerdicts.delete(url) })
+    }
+    return verdict
+  }
+
+  function markPhoto(el: Element, kind: PhotoKind | null): void {
+    if (kind) el.setAttribute(DARK_PHOTO_ATTR, kind)
+    else if (el.hasAttribute(DARK_PHOTO_ATTR)) el.removeAttribute(DARK_PHOTO_ATTR)
+  }
+
+  /** Left as it is until the verdict: an icon dark for a moment is less than a
+   *  photo flashing white. */
+  function judgePhoto(el: Element, kind: PhotoKind, url: string): void {
+    if (photoSeen.get(el) === url) return
+    photoSeen.set(el, url)
+    markPhoto(el, kind)
+    void photoVerdict(url).then((photo) => {
+      if (photoSeen.get(el) !== url) return
+      if (!photo) markPhoto(el, null)
+      if (photo === null) photoSeen.delete(el)
+    })
+  }
+
+  /** Whether an <img> is drawn small enough for Chromium to take it for an icon. */
+  function drawnSmall(img: HTMLImageElement): boolean {
+    const w = img.clientWidth
+    const h = img.clientHeight
+    if (w === 0 || h === 0) return false
+    if (w <= ICON_MAX && h <= ICON_MAX) return true
+    const cs = getComputedStyle(img)
+    const boxW = w - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    const boxH = h - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
+    let scale = 1
+    if (cs.objectFit === 'contain' || cs.objectFit === 'scale-down') scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight)
+    else if (cs.objectFit !== 'none') return boxW <= ICON_MAX && boxH <= ICON_MAX
+    if (cs.objectFit === 'scale-down') scale = Math.min(1, scale)
+    return img.naturalWidth * scale <= ICON_MAX && img.naturalHeight * scale <= ICON_MAX
+  }
+
+  function checkImage(img: HTMLImageElement): void {
+    if (!img.complete || !img.naturalWidth) return
+    const url = img.currentSrc
+    if (photoSeen.get(img) === url) return
+    if (!drawnSmall(img)) {
+      // Another image than the one it was marked for.
+      photoSeen.delete(img)
+      markPhoto(img, null)
+      return
+    }
+    try {
+      const pixels = drawnPixels(img)
+      photoSeen.set(img, url)
+      markPhoto(img, pixels && isPhoto(pixels, THUMB) ? 'self' : null)
+    } catch {
+      judgePhoto(img, 'self', url)
+    }
+  }
+
+  function checkSmallBackground(el: Element): void {
+    if (el instanceof SVGImageElement) {
+      const url = imageUrl(`url(${JSON.stringify(el.href.baseVal)})`)
+      const r = el.getBoundingClientRect()
+      if (url && r.width <= ICON_MAX && r.height <= ICON_MAX) judgePhoto(el, 'self', url)
+      return
+    }
+    if (!(el instanceof HTMLElement) || el instanceof HTMLImageElement) return
+    const w = el.offsetWidth
+    const h = el.offsetHeight
+    if (w === 0 || h === 0 || w > ICON_MAX || h > ICON_MAX) return
+    for (const [kind, pseudo] of [['self', null], ['before', '::before'], ['after', '::after']] as const) {
+      const bg = getComputedStyle(el, pseudo).backgroundImage
+      const url = bg.includes('url(') ? imageUrl(bg) : null
+      if (!url) continue
+      judgePhoto(el, kind, url)
+      return
+    }
+    if (photoSeen.delete(el)) markPhoto(el, null)
+  }
+
+  let imagesFrame: number | null = null
+  /** In a frame callback: an image there already is judged before it paints. */
+  function scheduleImages(): void {
+    if (!active || imagesFrame !== null) return
+    imagesFrame = requestAnimationFrame(() => {
+      imagesFrame = null
+      if (active) for (const img of document.images) checkImage(img)
+    })
   }
 
   function hold(el: Element): void {
@@ -393,15 +523,23 @@ export function createDarkPagesFixes(): DarkPagesFixes {
       }
     }
     scheduleHold()
+    scheduleImages()
     scheduleScan()
   }
 
   const onWake = (): void => {
     scheduleHold()
+    scheduleImages()
     scheduleScan(300)
   }
   // A stylesheet that arrives late may give an element its image.
-  const onLoaded = (e: Event): void => { if (e.target instanceof HTMLLinkElement) scheduleHold() }
+  const onLoaded = (e: Event): void => {
+    if (e.target instanceof HTMLImageElement) checkImage(e.target)
+    else if (e.target instanceof HTMLLinkElement) {
+      scheduleHold()
+      scheduleImages()
+    }
+  }
 
   return {
     setActive(on: boolean): void {
@@ -417,6 +555,7 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         document.addEventListener('load', onLoaded, true)
         document.addEventListener('visibilitychange', onWake)
         scheduleHold()
+        scheduleImages()
         scheduleScan()
       } else {
         observer?.disconnect()
@@ -426,6 +565,8 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         scanTimer = null
         if (holdFrame !== null) cancelAnimationFrame(holdFrame)
         holdFrame = null
+        if (imagesFrame !== null) cancelAnimationFrame(imagesFrame)
+        imagesFrame = null
         removeEventListener('resize', onWake)
         removeEventListener('load', onWake)
         removeEventListener('scroll', scheduleHold, { capture: true })

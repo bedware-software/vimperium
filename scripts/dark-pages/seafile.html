@@ -1,0 +1,79 @@
+<!doctype html>
+<!-- Seafile's image view and file list. Both templates declare "dark light" while
+     the theme is a setting on <body>, light here; only the list's layout.css
+     takes the declaration back (?list). ?scheme=<meta content>. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>
+  const q = new URLSearchParams(location.search)
+  document.write(`<meta name="color-scheme" content="${q.get('scheme') || 'dark light'}">`)
+  if (q.has('list')) document.write('<style>:root { color-scheme: light }</style>')
+</script>
+<style>
+  [data-bs-theme=light] { --body: #fff; --soft: #f5f5f5; --text: #212529 }
+  [data-bs-theme=dark] { color-scheme: dark; --body: #090909; --soft: #1b1b1b; --text: #eee }
+  html, body { height: 100%; margin: 0 }
+  body { background: var(--body); color: var(--text); font: 14px sans-serif; overflow: hidden }
+  #wrapper { height: 100%; display: flex; flex-direction: column }
+  header { height: 56px; background: var(--body); border-bottom: 1px solid #ddd }
+  main { flex: 1; background: var(--soft); position: relative; text-align: center; padding: 30px 0 }
+  .arrow { position: absolute; top: 48%; width: 50px; height: 50px; border-radius: 100%; background: var(--body) }
+  #thumbs { position: absolute; left: 100px; bottom: 20px; display: flex; gap: 20px }
+  #thumbs > * { width: 48px; height: 27px; background-size: cover }
+  #thumbs > .icon { width: 32px; height: 32px }
+  #thumbs > .late::before { content: ''; display: block; width: 48px; height: 27px; background: var(--photo) center/cover }
+</style>
+</head>
+<body data-bs-theme="light">
+<div id="wrapper">
+  <header data-probe="header">photo.png</header>
+  <main data-probe="margins">
+    <a class="arrow" data-probe="arrow" style="left: 15px"></a>
+    <img id="photo" data-probe="photo" width="600" height="400" alt="">
+    <a class="arrow" style="right: 15px"></a>
+    <div id="thumbs"></div>
+  </main>
+</div>
+<script>
+  const draw = (w, h, paint) => {
+    const c = document.createElement('canvas')
+    c.width = w; c.height = h
+    paint(c.getContext('2d'), w, h)
+    return c.toDataURL()
+  }
+  document.getElementById('photo').src = draw(600, 400, (g, w, h) => { g.fillStyle = '#e8c890'; g.fillRect(0, 0, w, h) })
+  // A photo of a dark car: nearly black, few shades — an icon to Chromium.
+  const photo = draw(192, 108, (g, w, h) => {
+    const sky = g.createLinearGradient(0, 0, w, h)
+    sky.addColorStop(0, '#020304'); sky.addColorStop(0.6, '#0b1012'); sky.addColorStop(1, '#3a4442')
+    g.fillStyle = sky; g.fillRect(0, 0, w, h)
+    const car = g.createRadialGradient(100, 60, 5, 100, 60, 60)
+    car.addColorStop(0, '#1c2224'); car.addColorStop(1, 'rgba(6,8,10,0)')
+    g.fillStyle = car; g.fillRect(0, 0, w, h)
+  })
+  const glyph = draw(64, 64, (g) => { g.fillStyle = '#222'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill() })
+  // Black on an opaque white box: as light as the page, darkened with it.
+  const boxed = draw(64, 64, (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#000'; g.fillRect(20, 20, 24, 24) })
+  document.documentElement.style.setProperty('--photo', `url(${photo})`)
+  const add = (probe, tag, set, cls = '') => {
+    const el = document.createElement(tag)
+    el.dataset.probe = probe
+    el.className = cls
+    set(el)
+    document.getElementById('thumbs').append(el)
+  }
+  add('thumb', 'img', (e) => { e.src = photo })
+  // From another origin: the page's own canvas can't read it.
+  if (q.get('cdn')) add('thumb-cdn', 'img', (e) => { e.src = q.get('cdn') })
+  add('thumb-background', 'div', (e) => { e.style.backgroundImage = `url(${photo})` })
+  add('thumb-before', 'div', () => {}, 'late')
+  add('thumb-svg', 'div', (e) => { e.innerHTML = `<svg width="48" height="27"><image href="${photo}" width="48" height="27"/></svg>` })
+  add('icon', 'img', (e) => { e.src = glyph }, 'icon')
+  add('icon-background', 'div', (e) => { e.style.backgroundImage = `url(${glyph})` }, 'icon')
+  add('icon-boxed', 'img', (e) => { e.src = boxed }, 'icon')
+  // What the photo weighs unfiltered, for the check to compare with.
+  window.photoUrl = photo
+</script>
+</body>
+</html>

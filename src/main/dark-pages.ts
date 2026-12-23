@@ -76,6 +76,12 @@ const AUTO_ATTACH = {
 
 const NEUTRAL: DarkPageLook = { dark: false, repaint: false, rule: null }
 
+/** What the tab preload gets: its stylesheet, whether the page is to be dark
+ *  (it says if it stayed light), and whether Chromium repaints it — then it
+ *  looks for what Chromium left light. */
+interface PageStyle { css: string; dark: boolean; repaint: boolean }
+const NO_STYLE: PageStyle = { css: '', dark: false, repaint: false }
+
 const PREFERS_DARK = { name: 'prefers-color-scheme', value: 'dark' }
 
 /** How long a page that no longer needs the session keeps it, its look
@@ -85,6 +91,10 @@ const RELEASE_DELAY_MS = 300
 
 interface Page {
   wc: WebContents
+  tabId: string | null
+  /** The page is to be dark and is on screen light all the same, as its
+   *  preload found (src/preload/dark-pages-tone.ts). */
+  stillLight: boolean
   /** Tabs: their view's resting colour (null = the view's own); popups:
    *  their window's. */
   setBackground: (color: string | null) => void
@@ -234,10 +244,8 @@ function paint(page: Page): void {
   try { page.setBackground(color) } catch (err) { log.warn('dark-pages: background failed', String(err)) }
 }
 
-/** What the tab preload gets: its stylesheet, and whether Chromium repaints
- *  the page — then it looks for what Chromium left light. */
-function pageStyle(look: DarkPageLook, url: string): { css: string; repaint: boolean } {
-  return { css: darkPageCss(config, look, url), repaint: look.repaint }
+function pageStyle(look: DarkPageLook, url: string): PageStyle {
+  return { css: darkPageCss(config, look, url), dark: look.dark, repaint: look.repaint }
 }
 
 function pushComfort(page: Page): void {
@@ -274,8 +282,19 @@ function syncAll(): void {
   for (const page of pages.values()) sync(page)
 }
 
+/** The tabs whose page is to be dark but stayed light: the moon says so. */
+export function darkPagesStillLight(): string[] {
+  return [...pages.values()].flatMap((p) => (p.stillLight && p.applied?.dark && p.tabId ? [p.tabId] : []))
+}
+
+function setStillLight(page: Page, still: boolean): void {
+  if (page.stillLight === still) return
+  page.stillLight = still
+  if (page.tabId) broadcast()
+}
+
 function broadcast(): void {
-  const payload = { config, appDark }
+  const payload = { config, appDark, stillLight: darkPagesStillLight() }
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isDestroyed() || pages.has(win.webContents.id)) continue
     win.webContents.send('dark-pages:updated', payload)
@@ -298,10 +317,12 @@ function commit(next: DarkPagesConfig, why: string, fromSync = false): DarkPages
 }
 
 /** Track a page — a tab's, or a popup a tab opened — for its whole life. */
-export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: string | null) => void; opaque?: boolean }): void {
+export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: string | null) => void; opaque?: boolean; tabId?: string }): void {
   if (wc.isDestroyed() || pages.has(wc.id)) return
   const page: Page = {
     wc,
+    tabId: opts.tabId ?? null,
+    stillLight: false,
     setBackground: opts.setBackground,
     opaque: opts.opaque === true,
     held: false,
@@ -360,6 +381,7 @@ export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: s
   wc.on('did-navigate', (_e, url) => {
     page.url = url
     sync(page)
+    setStillLight(page, false)
   })
   // DevTools is a second client of the page's emulation: opening it sets its
   // own emulated media and closing it clears the lot, taking the session's
@@ -425,9 +447,9 @@ export async function readyDarkFirstLoad(wc: WebContents, url: string): Promise<
 /** The stylesheet for a document starting in a tracked page (sync IPC from
  *  the tab preload, before the document paints): the guard only while the
  *  session — and its marker — is there. */
-function comfortFor(wc: WebContents, url: string): { css: string; repaint: boolean } {
+function comfortFor(wc: WebContents, url: string): PageStyle {
   const page = pages.get(wc.id)
-  const none = { css: '', repaint: false }
+  const none = NO_STYLE
   if (!page) return none
   const live = page.held && !page.releaseTimer && darkPagesInUse(config, appDark)
   const style = live ? pageStyle(darkPageLook(config, url, appDark), url) : none
@@ -435,11 +457,11 @@ function comfortFor(wc: WebContents, url: string): { css: string; repaint: boole
   return style
 }
 
-/** The lightness of points of a repainted page as it's on screen now, for
- *  the preload's fixes; null when the page isn't repainted or isn't shown. */
+/** The lightness of points of a dark page as it's on screen now, for the
+ *  preload; null when the page isn't to be dark or isn't shown. */
 async function sampleFor(wc: WebContents, req: unknown): Promise<number[] | null> {
   const page = pages.get(wc.id)
-  if (!page?.held || !page.applied?.repaint || page.releaseTimer) return null
+  if (!page?.held || !page.applied?.dark || page.releaseTimer) return null
   const r = req as Partial<SampleRequest> | null
   if (!r || typeof r.width !== 'number' || !Array.isArray(r.points) || r.points.length > 2000) return null
   const points = r.points.filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
@@ -542,7 +564,7 @@ export function registerDarkPagesIpc(): void {
     if (page?.held) command(page, 'Target.setAutoAttach', AUTO_ATTACH)
   })
 
-  ipcMain.handle('dark-pages:get', () => ({ config, appDark }))
+  ipcMain.handle('dark-pages:get', () => ({ config, appDark, stillLight: darkPagesStillLight() }))
   ipcMain.handle('dark-pages:set', (_e, patch: unknown) => {
     const p = (patch && typeof patch === 'object' ? patch : {}) as Partial<DarkPagesConfig>
     // Sites go through set-site: a stale copy must not undo a toggle.
@@ -570,7 +592,12 @@ export function registerDarkPagesIpc(): void {
   // The tab preload, as a document starts: its comfort filter, if any.
   ipcMain.on('dark-pages:comfort-css', (event, url: unknown) => {
     const frame = event.senderFrame
-    event.returnValue = frame && !frame.parent ? comfortFor(event.sender, String(url ?? '')) : { css: '', repaint: false }
+    event.returnValue = frame && !frame.parent ? comfortFor(event.sender, String(url ?? '')) : NO_STYLE
+  })
+  ipcMain.on('dark-pages:still-light', (event, still: unknown) => {
+    const frame = event.senderFrame
+    const page = pages.get(event.sender.id)
+    if (page && frame && !frame.parent) setStillLight(page, still === true)
   })
   ipcMain.handle('dark-pages:image', (event, url: unknown) => {
     const frame = event.senderFrame

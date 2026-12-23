@@ -21,10 +21,12 @@ export interface DarkPagesState {
   config: DarkPagesConfig
   /** Vimperium's own theme is dark right now — 'With Vimperium's theme' follows it. */
   appDark: boolean
+  /** Tabs whose page is to be dark but stayed light. */
+  stillLight: string[]
   ready: boolean
 }
 
-let state: DarkPagesState = { config: DEFAULT_DARK_PAGES, appDark: false, ready: false }
+let state: DarkPagesState = { config: DEFAULT_DARK_PAGES, appDark: false, stillLight: [], ready: false }
 const listeners = new Set<() => void>()
 let started = false
 
@@ -43,11 +45,12 @@ function withSiteComfort(config: DarkPagesConfig, site: string, own: Partial<Dar
 }
 
 function receive(raw: unknown): void {
-  const r = (raw ?? {}) as { config?: unknown; appDark?: unknown }
+  const r = (raw ?? {}) as { config?: unknown; appDark?: unknown; stillLight?: unknown }
   let config = normalizeDarkPages(r.config)
   if (localEdit && Date.now() < localEdit.until) config = normalizeDarkPages({ ...config, ...localEdit.patch })
   if (localSiteEdit && Date.now() < localSiteEdit.until) config = withSiteComfort(config, localSiteEdit.site, localSiteEdit.own)
-  state = { config, appDark: r.appDark === true, ready: true }
+  const stillLight = Array.isArray(r.stillLight) ? r.stillLight.filter((id): id is string => typeof id === 'string') : []
+  state = { config, appDark: r.appDark === true, stillLight, ready: true }
   for (const listener of listeners) listener()
 }
 

@@ -1184,6 +1184,7 @@ export function createTab(opts: {
   wireEvents(rec)
   // Dark pages, set up before the first load so the first paint is dark.
   trackDarkPages(view.webContents, {
+    tabId: opts.tabId,
     setBackground: (color) => {
       rec.restingBackground = color ?? TAB_BG_TRANSPARENT
       // Fullscreen keeps its black until it ends.

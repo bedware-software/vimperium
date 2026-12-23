@@ -15,6 +15,7 @@ import { installWebAuthnBridge } from './webauthn-bridge'
 import { installSpeechBridge } from './speech-bridge'
 import { installGoPage } from './go-page'
 import { createDarkPagesFixes } from './dark-pages-fixes'
+import { createDarkPagesTone } from './dark-pages-tone'
 import {
   MAIN_WORLD_LOG_PREFIX,
   PASSWORD_FILLED_ATTR,
@@ -630,7 +631,8 @@ if (STEALTH_ENABLED) {
 // take it out. Author origin, not user — Electron's removeInsertedCSS only
 // finds author sheets, so a user one could never be swapped. The top frame
 // only: the root's filter covers its frames too. While Chromium repaints the
-// page, dark-pages-fixes marks what it left light.
+// page, dark-pages-fixes marks what it left light; dark-pages-tone sees to a
+// page Chromium would skip whole.
 if ((STEALTH_ENABLED || location.protocol === 'chrome-extension:') && window.top === window) {
   try {
     installDarkPagesComfort()
@@ -648,10 +650,12 @@ function installDarkPagesComfort(): void {
   scope[flag] = true
 
   const fixes = STEALTH_ENABLED ? createDarkPagesFixes() : null
+  const tone = STEALTH_ENABLED ? createDarkPagesTone() : null
   let current = ''
   let key: string | null = null
   const apply = (look: unknown): void => {
-    const { css, repaint } = (look && typeof look === 'object' ? look : {}) as { css?: unknown; repaint?: unknown }
+    const { css, repaint, dark } = (look && typeof look === 'object' ? look : {}) as { css?: unknown; repaint?: unknown; dark?: unknown }
+    tone?.setMode({ dark: dark === true, repaint: repaint === true })
     fixes?.setActive(repaint === true)
     const next = typeof css === 'string' ? css : ''
     if (next === current) return

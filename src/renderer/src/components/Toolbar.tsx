@@ -1940,7 +1940,7 @@ export function Toolbar({ windowWorkspaceId, sidebarVisible, pageFullscreen, vim
             ? <WorkspaceStats />
             : <Omnibox tabId={activeTab?.id ?? null} tabUrl={activeTab?.url || ''} anchorRef={urlBarRef} />}
           {/* Dark pages: the page dark or not, and its popover. */}
-          {!urlEditorOpen && <DarkPagesButton url={activeTab?.url || ''} onOpenSettings={onOpenDarkPagesSettings} />}
+          {!urlEditorOpen && <DarkPagesButton tabId={activeTab?.id ?? null} url={activeTab?.url || ''} onOpenSettings={onOpenDarkPagesSettings} />}
           {/* Vim's mode at the bar's end, as in every text field. */}
           {vimMode && <VimModeBadge mode={vimMode} pending={vimPending} size="field" />}
           <ModeEdge mode={vimMode ?? null} addressBar shape="line" />

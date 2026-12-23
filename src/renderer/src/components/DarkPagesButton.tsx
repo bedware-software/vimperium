@@ -1,6 +1,6 @@
 // The address bar's moon: whether the page is dark (filled, pressed) or not
 // (outlined), and a square in the corner saying the same in colour — green
-// dark, red not. A click opens the Dark pages popover over the page: All
+// dark, red not; a page that's to be dark and stayed light is not. A click opens the Dark pages popover over the page: All
 // pages (the switch and the sliders for every page) or This site (its rule
 // and its own sliders, over the ones for every page). The shortcuts toggle
 // without it. Vim's oD opens it from the keys; in it each thing has its key,
@@ -28,7 +28,7 @@ const REOPEN_GUARD_MS = 250
 // How far h/l move a comfort slider, in its percent.
 const SLIDER_STEP = 5
 
-export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSettings: () => void }) {
+export function DarkPagesButton({ tabId, url, onOpenSettings }: { tabId: string | null; url: string; onOpenSettings: () => void }) {
   const dp = useDarkPages()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const [placement, setPlacement] = useState<PopupPlacement | null>(null)
@@ -74,7 +74,11 @@ export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSe
   const look = pageLook(dp, url)
   const globallyOn = darkPagesGloballyOn(dp.config, dp.appDark)
   const where = look.site ?? 'this page'
-  const title = look.dark
+  const stillLight = look.dark && !!tabId && dp.stillLight.includes(tabId)
+  const isDark = look.dark && !stillLight
+  const title = stillLight
+    ? `Dark pages: ${where} is to be dark, but stays light. Click for options`
+    : look.dark
     ? `Dark pages: ${where} is dark${look.rule ? ' (your rule)' : ''}. Click for options`
     : `Dark pages: ${where} isn't darkened${look.rule ? ' (your rule)' : globallyOn ? '' : ' — Dark pages are off'}. Click for options`
 
@@ -109,15 +113,16 @@ export function DarkPagesButton({ url, onOpenSettings }: { url: string; onOpenSe
         {hint}
         <Moon
           size={13}
-          strokeWidth={look.dark ? 2.2 : 2}
-          fill={look.dark ? 'currentColor' : 'none'}
+          strokeWidth={isDark ? 2.2 : 2}
+          fill={isDark ? 'currentColor' : 'none'}
           className="transition-all duration-200"
         />
-        <Dot size="md" tone={look.dark ? 'success' : 'error'} className="absolute right-[3px] bottom-[3px]" />
+        <Dot size="md" tone={isDark ? 'success' : 'error'} className="absolute right-[3px] bottom-[3px]" />
       </IconButton>
       {placement && (
         <DarkPagesPopover
           url={url}
+          stillLight={stillLight}
           placement={placement}
           byKeys={byKeys}
           onClose={() => {
@@ -236,8 +241,10 @@ function stepAround<T>(list: readonly T[], at: T, dir: 1 | -1): T {
   return list[(i + dir + list.length) % list.length]
 }
 
-function DarkPagesPopover({ url, placement, byKeys, onClose, onOpenSettings }: {
+function DarkPagesPopover({ url, stillLight, placement, byKeys, onClose, onOpenSettings }: {
   url: string
+  /** To be dark, but on screen light. */
+  stillLight: boolean
   placement: PopupPlacement
   /** Opened from the keys: the first control takes the focus. */
   byKeys: boolean
@@ -305,10 +312,10 @@ function DarkPagesPopover({ url, placement, byKeys, onClose, onOpenSettings }: {
     return () => popup.cancelAnimationFrame(id)
   }, [popup, byKeys])
 
-  const pageState = look.dark ? (look.repaint ? 'dark' : 'in its own dark theme, if it has one') : 'not dark'
+  const pageState = stillLight ? 'to be dark, but it stays light' : look.dark ? (look.repaint ? 'dark' : 'in its own dark theme, if it has one') : 'not dark'
   const status = scope === 'site'
     ? look.rule
-      ? `${look.rule === 'dark' ? 'Always dark' : 'Never dark'}${look.ruleSite !== look.site ? ` — the rule of ${look.ruleSite}` : ''}`
+      ? `${look.rule === 'dark' ? 'Always dark' : 'Never dark'}${look.ruleSite !== look.site ? ` — the rule of ${look.ruleSite}` : ''}${stillLight ? ', but it stays light' : ''}`
       : `Inherits All pages: ${pageState}`
     : dp.config.mode === 'theme'
       ? `With Vimperium's theme — ${globallyOn ? 'dark now' : 'light now'}`
