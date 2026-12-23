@@ -1,6 +1,7 @@
 // The address bar's moon: whether the page is dark (filled, pressed) or not
 // (outlined), and a square in the corner saying the same in colour — green
-// dark, red not; a page that's to be dark and stayed light is not. A click opens the Dark pages popover over the page: All
+// dark, red not; a page that's to be dark and stayed light is not, one dark by
+// its own colours is. A click opens the Dark pages popover over the page: All
 // pages (the switch and the sliders for every page) or This site (its rule
 // and its own sliders, over the ones for every page). The shortcuts toggle
 // without it. Vim's oD opens it from the keys; in it each thing has its key,
@@ -17,7 +18,7 @@ import { HEADER_HINT_LEFT, useHeaderHint } from './HeaderHint'
 import { COMFORT_LETTERS, ComfortSliders, DarkPagesModeSwitch, MODES } from './DarkPagesControls'
 import { darkPagesActions, pageLook, useDarkPages } from '../lib/dark-pages'
 import { isInternalUrl } from '../lib/internal-pages'
-import { COMFORT_KEYS, DARK_PAGES_LIMITS, darkPagesApplies, darkPagesGloballyOn } from '../../../shared/dark-pages'
+import { COMFORT_KEYS, DARK_PAGES_LIMITS, darkPagesApplies, darkPagesGloballyOn, siteLabel, LOCAL_FILES_SITE } from '../../../shared/dark-pages'
 import { Button, Dot, GroupTitle, Hint, HintBar, IconButton, Kbd, Segmented } from '@bedware/ui'
 
 const WIDTH = 460
@@ -73,11 +74,14 @@ export function DarkPagesButton({ tabId, url, onOpenSettings }: { tabId: string 
 
   const look = pageLook(dp, url)
   const globallyOn = darkPagesGloballyOn(dp.config, dp.appDark)
-  const where = look.site ?? 'this page'
+  const where = look.site && look.site !== LOCAL_FILES_SITE ? look.site : 'this page'
   const stillLight = look.dark && !!tabId && dp.stillLight.includes(tabId)
-  const isDark = look.dark && !stillLight
+  const ownDark = !!tabId && dp.ownDark.includes(tabId)
+  const isDark = ownDark || (look.dark && !stillLight)
   const title = stillLight
     ? `Dark pages: ${where} is to be dark, but stays light. Click for options`
+    : ownDark
+    ? `Dark pages: ${where} is dark by itself. Click for options`
     : look.dark
     ? `Dark pages: ${where} is dark${look.rule ? ' (your rule)' : ''}. Click for options`
     : `Dark pages: ${where} isn't darkened${look.rule ? ' (your rule)' : globallyOn ? '' : ' — Dark pages are off'}. Click for options`
@@ -123,6 +127,7 @@ export function DarkPagesButton({ tabId, url, onOpenSettings }: { tabId: string 
         <DarkPagesPopover
           url={url}
           stillLight={stillLight}
+          ownDark={ownDark}
           placement={placement}
           byKeys={byKeys}
           onClose={() => {
@@ -241,10 +246,12 @@ function stepAround<T>(list: readonly T[], at: T, dir: 1 | -1): T {
   return list[(i + dir + list.length) % list.length]
 }
 
-function DarkPagesPopover({ url, stillLight, placement, byKeys, onClose, onOpenSettings }: {
+function DarkPagesPopover({ url, stillLight, ownDark, placement, byKeys, onClose, onOpenSettings }: {
   url: string
   /** To be dark, but on screen light. */
   stillLight: boolean
+  /** Dark by its own colours: a rule can't make it light. */
+  ownDark: boolean
   placement: PopupPlacement
   /** Opened from the keys: the first control takes the focus. */
   byKeys: boolean
@@ -312,18 +319,22 @@ function DarkPagesPopover({ url, stillLight, placement, byKeys, onClose, onOpenS
     return () => popup.cancelAnimationFrame(id)
   }, [popup, byKeys])
 
-  const pageState = stillLight ? 'to be dark, but it stays light' : look.dark ? (look.repaint ? 'dark' : 'in its own dark theme, if it has one') : 'not dark'
+  const siteName = look.site ? siteLabel(look.site) : ''
+  // Asked for a dark theme, the page shows its own; not asked, it's dark all the same.
+  const ownNote = look.dark ? 'this page has its own dark theme' : 'this page is dark by its own design'
+  const pageState = ownDark ? ownNote : stillLight ? 'to be dark, but it stays light' : look.dark ? (look.repaint ? 'dark' : 'in its own dark theme, if it has one') : 'not dark'
   const status = scope === 'site'
     ? look.rule
-      ? `${look.rule === 'dark' ? 'Always dark' : 'Never dark'}${look.ruleSite !== look.site ? ` — the rule of ${look.ruleSite}` : ''}${stillLight ? ', but it stays light' : ''}`
+      ? `${look.rule === 'dark' ? 'Always dark' : 'Never dark'}${look.ruleSite !== look.site ? ` — the rule of ${look.ruleSite}` : ''}${ownDark ? ` — ${ownNote}` : stillLight ? ', but it stays light' : ''}`
       : `Inherits All pages: ${pageState}`
     : dp.config.mode === 'theme'
       ? `With Vimperium's theme — ${globallyOn ? 'dark now' : 'light now'}`
       : globallyOn ? 'Every page is dark, but for its own rules' : 'Pages as their sites made them'
+  const everywhereStatus = ownDark && scope === 'everywhere' ? `${status}. ${ownNote[0].toUpperCase()}${ownNote.slice(1)}` : status
   const comfortNote = scope === 'site'
     ? own
-      ? `${look.comfortSite}'s own, the rest as on all pages`
-      : 'Inherited from All pages — move one to keep it for this site'
+      ? `${siteLabel(look.comfortSite ?? '')}: its own, the rest as on all pages`
+      : `Inherited from All pages — move one to keep it for ${look.site === LOCAL_FILES_SITE ? 'local files' : 'this site'}`
     : 'For every page, but where a site has its own'
 
   return (
@@ -354,7 +365,7 @@ function DarkPagesPopover({ url, stillLight, placement, byKeys, onClose, onOpenS
                 onChange={pickScope}
                 options={[
                   { value: 'everywhere', label: 'All pages', title: 'The rule and sliders for every page' },
-                  { value: 'site', label: 'This site', title: `What ${look.site} does its own way` },
+                  { value: 'site', label: look.site === LOCAL_FILES_SITE ? siteName : 'This site', title: `What ${siteName} does its own way` },
                 ]}
               />
             </span>
@@ -363,25 +374,25 @@ function DarkPagesPopover({ url, stillLight, placement, byKeys, onClose, onOpenS
 
         <div data-rule className="bg-secondary/60 px-3.5 py-2">
           <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{scope === 'site' ? look.site : 'All pages'}</div>
+            <div className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{scope === 'site' ? siteName : 'All pages'}</div>
             <Kbd>d</Kbd>
             {scope === 'site' ? (
               <Segmented
                 size="sm"
-                label={`Dark on ${look.site}`}
+                label={`Dark on ${siteName}`}
                 value={siteChoice}
                 onChange={pickSiteChoice}
                 options={SITE_CHOICES.map((c) => ({
                   value: c.value,
                   label: c.label,
-                  title: c.value === 'follow' ? 'Whatever All pages say' : c.value === 'dark' ? `${look.site} is always dark` : `${look.site} is never darkened`,
+                  title: c.value === 'follow' ? 'Whatever All pages say' : c.value === 'dark' ? `${siteName}: always dark` : `${siteName}: never darkened`,
                 }))}
               />
             ) : (
               <DarkPagesModeSwitch compact />
             )}
           </div>
-          <div className="mt-1 text-[11px] leading-snug text-muted-foreground">{status}</div>
+          <div className="mt-1 text-[11px] leading-snug text-muted-foreground">{everywhereStatus}</div>
         </div>
 
         <div className="flex-1 px-3.5 pt-2 pb-2">
@@ -405,7 +416,7 @@ function DarkPagesPopover({ url, stillLight, placement, byKeys, onClose, onOpenS
               keys={['r']}
               disabled={!canReset}
               onClick={reset}
-              title={scope === 'site' ? `Forget what ${look.site} does its own way` : 'Sliders back to where they start'}
+              title={scope === 'site' ? `Forget what ${siteName} does its own way` : 'Sliders back to where they start'}
             >
               {scope === 'site' ? 'Forget site' : 'Reset'}
             </Button>

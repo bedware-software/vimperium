@@ -23,10 +23,12 @@ export interface DarkPagesState {
   appDark: boolean
   /** Tabs whose page is to be dark but stayed light. */
   stillLight: string[]
+  /** Tabs whose page is dark by its own colours. */
+  ownDark: string[]
   ready: boolean
 }
 
-let state: DarkPagesState = { config: DEFAULT_DARK_PAGES, appDark: false, stillLight: [], ready: false }
+let state: DarkPagesState = { config: DEFAULT_DARK_PAGES, appDark: false, stillLight: [], ownDark: [], ready: false }
 const listeners = new Set<() => void>()
 let started = false
 
@@ -45,12 +47,12 @@ function withSiteComfort(config: DarkPagesConfig, site: string, own: Partial<Dar
 }
 
 function receive(raw: unknown): void {
-  const r = (raw ?? {}) as { config?: unknown; appDark?: unknown; stillLight?: unknown }
+  const r = (raw ?? {}) as { config?: unknown; appDark?: unknown; stillLight?: unknown; ownDark?: unknown }
   let config = normalizeDarkPages(r.config)
   if (localEdit && Date.now() < localEdit.until) config = normalizeDarkPages({ ...config, ...localEdit.patch })
   if (localSiteEdit && Date.now() < localSiteEdit.until) config = withSiteComfort(config, localSiteEdit.site, localSiteEdit.own)
-  const stillLight = Array.isArray(r.stillLight) ? r.stillLight.filter((id): id is string => typeof id === 'string') : []
-  state = { config, appDark: r.appDark === true, stillLight, ready: true }
+  const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : [])
+  state = { config, appDark: r.appDark === true, stillLight: ids(r.stillLight), ownDark: ids(r.ownDark), ready: true }
   for (const listener of listeners) listener()
 }
 

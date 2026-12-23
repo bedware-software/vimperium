@@ -1038,12 +1038,22 @@ app.on('second-instance', (_e, argv) => {
 app.on('open-url', (e, url) => {
   e.preventDefault()
   log.info('open-url', { url, isReady: app.isReady() })
-  if (app.isReady()) {
-    dispatchExternalUrl(url)
-  } else {
-    pendingExternalUrls.push(url)
-  }
+  receiveOsUrl(url)
 })
+
+// A local file opened with Vimperium comes as a path in this event, never as
+// open-url. macOS sends it only for the types in package.json's
+// CFBundleDocumentTypes.
+app.on('open-file', (e, path) => {
+  e.preventDefault()
+  log.info('open-file', { path, isReady: app.isReady() })
+  receiveOsUrl(pathToFileURL(path).href)
+})
+
+function receiveOsUrl(url: string): void {
+  if (app.isReady()) dispatchExternalUrl(url)
+  else pendingExternalUrls.push(url)
+}
 
 // Cold-start handoff on Windows / Linux: the OS launched us *with* the URL
 // in argv. Stash it now; the first window we open will flush it.

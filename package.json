@@ -1,7 +1,7 @@
 {
   "name": "vimperium",
   "productName": "Vimperium",
-  "version": "1.1.462",
+  "version": "1.1.463",
   "author": "Dmitry Surin <dmitry.surin@gmail.com>",
   "description": "Workspace-based browser with profiles and tab groups",
   "repository": {
@@ -77,7 +77,29 @@
         "NSBluetoothPeripheralUsageDescription": "Vimperium uses Bluetooth to sign in with a passkey from your iPhone.",
         "NSCameraUsageDescription": "Vimperium lets the websites you allow use the camera.",
         "NSMicrophoneUsageDescription": "Vimperium lets the websites you allow use the microphone.",
-        "NSAudioCaptureUsageDescription": "Vimperium lets the websites you allow record this Mac's audio."
+        "NSAudioCaptureUsageDescription": "Vimperium lets the websites you allow record this Mac's audio.",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "Web site URL",
+            "CFBundleTypeRole": "Viewer",
+            "CFBundleURLSchemes": [
+              "http",
+              "https"
+            ]
+          }
+        ],
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "HTML document",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Default",
+            "LSItemContentTypes": [
+              "public.html",
+              "public.xhtml",
+              "org.ietf.mhtml"
+            ]
+          }
+        ]
       }
     },
     "linux": {

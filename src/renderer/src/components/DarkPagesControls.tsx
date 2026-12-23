@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { darkPagesActions, useDarkPages } from '../lib/dark-pages'
-import { COMFORT_KEYS, DARK_PAGES_LIMITS, comfortAt, comfortFilter, type ComfortKey, type DarkPagesMode } from '../../../shared/dark-pages'
+import { COMFORT_KEYS, DARK_PAGES_LIMITS, comfortAt, comfortFilter, siteLabel, type ComfortKey, type DarkPagesMode } from '../../../shared/dark-pages'
 import { Button, Kbd, Segmented, Slider } from '@bedware/ui'
 
 const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
@@ -88,7 +88,7 @@ export function ComfortSliders({ compact = false, disabled = false, vimItems = f
             key={key}
             className="flex items-center gap-3"
             title={site
-              ? `${hint}. ${isOwn ? `${site.key}'s own — double-click to use the one for every page (${back}%)` : 'As on every page — move it to give this site its own'}.`
+              ? `${hint}. ${isOwn ? `${siteLabel(site.key)}: its own — double-click to use the one for every page (${back}%)` : 'As on every page — move it to give this site its own'}.`
               : `${hint}. Double-click to reset.`}
           >
             <span className={cn('flex shrink-0 items-center gap-1.5 text-muted-foreground', compact ? 'w-[84px] text-[11px]' : 'w-24 text-xs')}>

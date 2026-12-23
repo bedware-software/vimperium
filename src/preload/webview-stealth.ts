@@ -560,6 +560,9 @@ const STEALTH_SCRIPT = `
   //    take down the parent workspace BrowserWindow with it, costing the
   //    user every other tab. We detect "regular tab" by window.opener
   //    being null — popups always have an opener, tabs don't.
+  //    configurable must stay true, as in Chromium: a page with a top-level
+  //    \`const close\` (or let / function) otherwise dies with "Identifier
+  //    'close' has already been declared". Same for focus below.
   try {
     const isPopup = window.opener != null;
     if (!isPopup) {
@@ -568,8 +571,9 @@ const STEALTH_SCRIPT = `
       };
       Object.defineProperty(window, 'close', {
         value: noopClose,
-        writable: false,
-        configurable: false,
+        writable: true,
+        enumerable: true,
+        configurable: true,
       });
     }
   } catch (e) { log('window.close override failed', e); }
@@ -594,8 +598,9 @@ const STEALTH_SCRIPT = `
       };
       Object.defineProperty(window, 'focus', {
         value: noopFocus,
-        writable: false,
-        configurable: false,
+        writable: true,
+        enumerable: true,
+        configurable: true,
       });
     }
   } catch (e) { log('window.focus override failed', e); }

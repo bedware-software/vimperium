@@ -95,6 +95,8 @@ interface Page {
   /** The page is to be dark and is on screen light all the same, as its
    *  preload found (src/preload/dark-pages-tone.ts). */
   stillLight: boolean
+  /** The page's own colours are dark, whatever Dark pages do (the same). */
+  ownDark: boolean
   /** Tabs: their view's resting colour (null = the view's own); popups:
    *  their window's. */
   setBackground: (color: string | null) => void
@@ -293,8 +295,19 @@ function setStillLight(page: Page, still: boolean): void {
   if (page.tabId) broadcast()
 }
 
+/** The tabs whose page is dark by itself. */
+export function darkPagesOwnDark(): string[] {
+  return [...pages.values()].flatMap((p) => (p.ownDark && p.tabId ? [p.tabId] : []))
+}
+
+function setOwnDark(page: Page, own: boolean): void {
+  if (page.ownDark === own) return
+  page.ownDark = own
+  if (page.tabId) broadcast()
+}
+
 function broadcast(): void {
-  const payload = { config, appDark, stillLight: darkPagesStillLight() }
+  const payload = { config, appDark, stillLight: darkPagesStillLight(), ownDark: darkPagesOwnDark() }
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isDestroyed() || pages.has(win.webContents.id)) continue
     win.webContents.send('dark-pages:updated', payload)
@@ -323,6 +336,7 @@ export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: s
     wc,
     tabId: opts.tabId ?? null,
     stillLight: false,
+    ownDark: false,
     setBackground: opts.setBackground,
     opaque: opts.opaque === true,
     held: false,
@@ -382,6 +396,7 @@ export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: s
     page.url = url
     sync(page)
     setStillLight(page, false)
+    setOwnDark(page, false)
   })
   // DevTools is a second client of the page's emulation: opening it sets its
   // own emulated media and closing it clears the lot, taking the session's
@@ -564,7 +579,7 @@ export function registerDarkPagesIpc(): void {
     if (page?.held) command(page, 'Target.setAutoAttach', AUTO_ATTACH)
   })
 
-  ipcMain.handle('dark-pages:get', () => ({ config, appDark, stillLight: darkPagesStillLight() }))
+  ipcMain.handle('dark-pages:get', () => ({ config, appDark, stillLight: darkPagesStillLight(), ownDark: darkPagesOwnDark() }))
   ipcMain.handle('dark-pages:set', (_e, patch: unknown) => {
     const p = (patch && typeof patch === 'object' ? patch : {}) as Partial<DarkPagesConfig>
     // Sites go through set-site: a stale copy must not undo a toggle.
@@ -598,6 +613,11 @@ export function registerDarkPagesIpc(): void {
     const frame = event.senderFrame
     const page = pages.get(event.sender.id)
     if (page && frame && !frame.parent) setStillLight(page, still === true)
+  })
+  ipcMain.on('dark-pages:own-dark', (event, own: unknown) => {
+    const frame = event.senderFrame
+    const page = pages.get(event.sender.id)
+    if (page && frame && !frame.parent) setOwnDark(page, own === true)
   })
   ipcMain.handle('dark-pages:image', (event, url: unknown) => {
     const frame = event.senderFrame

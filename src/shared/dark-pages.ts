@@ -61,6 +61,15 @@ export const DEFAULT_DARK_PAGES: DarkPagesConfig = {
   siteComfort: {},
 }
 
+/** The site key of every file opened from disk: they share one rule and one
+ *  set of sliders. Not a host, so no site can have it. */
+export const LOCAL_FILES_SITE = 'file://'
+
+/** A site key as it's shown. */
+export function siteLabel(site: string): string {
+  return site === LOCAL_FILES_SITE ? 'Local files' : site
+}
+
 const MAX_SITES = 2000
 const MAX_HOST_LENGTH = 253
 
@@ -74,6 +83,7 @@ function clampPercent(raw: unknown, limits: { min: number; max: number; default:
 export function normalizeSiteKey(raw: string): string | null {
   let s = String(raw ?? '').trim().toLowerCase()
   if (!s) return null
+  if (s.startsWith('file:')) return LOCAL_FILES_SITE
   // Accept a pasted address: keep its host.
   if (/^[a-z][a-z0-9+.-]*:\/\//.test(s)) {
     try { s = new URL(s).hostname } catch { return null }
@@ -141,12 +151,13 @@ export function darkPagesApplies(url: string): boolean {
   try { return !UNTOUCHED_SCHEMES.has(new URL(url).protocol) } catch { return true }
 }
 
-/** The key a site rule for this page goes under: its host, less `www.` —
- *  null for pages with no site to speak of (blank, files, data:, extension
- *  pages), which only follow the global switch. */
+/** The key a site rule for this page goes under: its host, less `www.`,
+ *  or LOCAL_FILES_SITE — null for pages with no site to speak of (blank,
+ *  data:, extension pages), which only follow the global switch. */
 export function siteKeyOf(url: string): string | null {
   try {
     const u = new URL(url)
+    if (u.protocol === 'file:') return LOCAL_FILES_SITE
     if (!['http:', 'https:', 'ftp:', 'ws:', 'wss:'].includes(u.protocol)) return null
     return normalizeSiteKey(u.hostname)
   } catch {

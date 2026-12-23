@@ -19,7 +19,7 @@
 // The renderer side is the Downloads page (vimperium://downloads, see
 // src/renderer/src/components/DownloadsPage.tsx).
 
-import { ipcMain, session as electronSession, BrowserWindow, shell, app } from 'electron'
+import { ipcMain, session as electronSession, BrowserWindow, shell, app, dialog } from 'electron'
 import { randomUUID } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -68,6 +68,21 @@ interface LiveDownload {
   /** Tracks bytesPerSecond between updates. */
   lastSampleAt: number
   lastSampleBytes: number
+  /** Save Link As, its dialog still up: not listed until a place is picked. */
+  unplaced?: boolean
+}
+
+/** Links asked for by Save Link As, by page and address, until they start. */
+const saveAsWanted = new Map<string, BrowserWindow>()
+const saveAsKey = (wc: Electron.WebContents, url: string): string => `${wc.id}\n${url}`
+
+/** Download a link of a page, asking where to. The name offered is
+ *  Chromium's: the server's own, or the address's with the type's extension. */
+export function saveLinkAs(win: BrowserWindow, wc: Electron.WebContents, url: string): void {
+  let address = url
+  try { address = new URL(url).href } catch { /* as given */ }
+  saveAsWanted.set(saveAsKey(wc, address), win)
+  wc.downloadURL(address)
 }
 
 const live = new Map<string, LiveDownload>()
@@ -124,7 +139,7 @@ function saveHistory(history: DownloadEntry[]): void {
 function buildSnapshot(): DownloadEntry[] {
   const liveIds = new Set(live.keys())
   const out: DownloadEntry[] = []
-  for (const dl of live.values()) out.push({ ...dl.entry })
+  for (const dl of live.values()) if (!dl.unplaced) out.push({ ...dl.entry })
   for (const e of loadHistory()) {
     if (liveIds.has(e.id)) continue
     const exists = e.state === 'completed' ? fileExists.get(e.id) : undefined
@@ -169,7 +184,20 @@ export function attachDownloadHandler(ses: Electron.Session, partition: string):
   ses.on('will-download', (_e, item, webContents) => {
     const id = randomUUID()
     const startedAt = Date.now()
-    const savePath = item.getSavePath() || uniqueSavePath(app.getPath('downloads'), item.getFilename())
+    const saveAsId = webContents ? saveAsKey(webContents, item.getURLChain()[0] ?? item.getURL()) : ''
+    const saveAsWindow = saveAsWanted.get(saveAsId)
+    saveAsWanted.delete(saveAsId)
+    const saveAs = !!saveAsWindow
+    // The place is only known once the dialog is answered, and a path has to
+    // be set now: the file comes in aside and moves there.
+    const aside = saveAs ? path.join(app.getPath('temp'), `vimperium-link-${id}`) : ''
+    if (aside) item.setSavePath(aside)
+    // No filters: macOS would hold a typed name to them.
+    const chosen: Promise<string> = saveAsWindow && !saveAsWindow.isDestroyed()
+      ? dialog.showSaveDialog(saveAsWindow, { title: 'Save Link', defaultPath: item.getFilename() })
+        .then((r) => (r.canceled ? '' : r.filePath), () => '')
+      : Promise.resolve('')
+    const savePath = saveAs ? '' : item.getSavePath() || uniqueSavePath(app.getPath('downloads'), item.getFilename())
     // Pre-bind a save path so Electron doesn't show the OS save dialog —
     // matches Chrome's default behavior of downloading straight to the
     // user's downloads folder.
@@ -193,6 +221,20 @@ export function attachDownloadHandler(ses: Electron.Session, partition: string):
       item,
       lastSampleAt: startedAt,
       lastSampleBytes: entry.receivedBytes,
+      unplaced: saveAs,
+    }
+    const place = (at: string): void => {
+      if (!at) return
+      dl.unplaced = false
+      entry.savePath = at
+      entry.filename = path.basename(at)
+      broadcast()
+    }
+    if (saveAs) {
+      void chosen.then((at) => {
+        place(at)
+        if (!at && (entry.state === 'progressing' || entry.state === 'paused')) item.cancel()
+      })
     }
     live.set(id, dl)
     log.info('downloads: started', { id, url: entry.url, filename: entry.filename, savePath })
@@ -207,7 +249,7 @@ export function attachDownloadHandler(ses: Electron.Session, partition: string):
     // is empty / about:blank / a chrome-error page. If the tab navigated
     // to a real HTML page first (e.g. "your download will begin in 5
     // seconds…" intermediary), getURL is that page and we leave it alone.
-    if (webContents) {
+    if (webContents && !saveAs) {
       try {
         const url = webContents.getURL() || ''
         const isFresh = !url || url === 'about:blank' || url.startsWith('chrome-error://')
@@ -230,8 +272,7 @@ export function attachDownloadHandler(ses: Electron.Session, partition: string):
       const e = dl.entry
       e.receivedBytes = item.getReceivedBytes()
       e.totalBytes = item.getTotalBytes()
-      e.filename = path.basename(item.getSavePath() || e.savePath)
-      e.savePath = item.getSavePath() || e.savePath
+      if (!saveAs) place(item.getSavePath())
       e.state = mapItemState(item)
       // Compute throughput from the delta since last sample. Skip when
       // paused so the bps doesn't tick stale numbers; reset baseline so
@@ -253,11 +294,27 @@ export function attachDownloadHandler(ses: Electron.Session, partition: string):
       broadcast()
     })
 
-    item.once('done', (_evt, state) => {
+    item.once('done', async (_evt, state) => {
       const e = dl.entry
       e.state = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'interrupted'
       e.endedAt = Date.now()
       e.bytesPerSecond = 0
+      if (saveAs) {
+        const at = await chosen
+        try {
+          if (at && e.state === 'completed') await fs.promises.copyFile(aside, at)
+        } catch (err) {
+          e.state = 'interrupted'
+          log.warn('downloads: could not put the file where it was asked for', { id, at, err: String(err) })
+        }
+        await fs.promises.rm(aside, { force: true }).catch(() => {})
+      }
+      if (dl.unplaced) {
+        live.delete(id)
+        log.info('downloads: save dialog dismissed', { id, state: e.state })
+        broadcast()
+        return
+      }
       // Persist into history and drop the live ref — show-in-folder /
       // open-file work off the saved entry from here on.
       const history = loadHistory()

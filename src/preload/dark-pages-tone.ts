@@ -2,7 +2,8 @@
 // Chromium skips one that declares a dark color-scheme, or 'only light',
 // whatever it paints (LIGHT_SCHEME_CSS). Seafile declares "dark light" and is
 // light by its own setting. Then what's on screen is sampled, and main told
-// when the page stayed light after all, for the moon. Top frame only.
+// when the page stayed light after all, for the moon. Main is told too when the
+// page is dark by its own colours, which Dark pages can't turn off. Top frame only.
 
 import { ipcRenderer, webFrame } from 'electron'
 import { LIGHT_SCHEME_CSS, type SampleRequest } from '../shared/dark-pages-fixes'
@@ -14,8 +15,12 @@ const REPORT_DELAY_MS = 700
 /** A page found dark isn't pictured again sooner: one that changes all the
  *  time would be captured all the time. */
 const SAMPLE_GAP_MS = 5000
+/** Long enough for a theme's colour transition, on a page left alone. */
+const OWN_DELAY_MS = 700
 /** A sample above this is light, the comfort sliders' darkest included. */
 const LIGHT = 0.4
+
+const THEME_ATTRIBUTES = ['class', 'style', 'data-theme', 'data-bs-theme', 'data-color-mode', 'data-mode', 'theme']
 
 export interface DarkPagesTone {
   setMode(mode: { dark: boolean; repaint: boolean }): void
@@ -32,6 +37,8 @@ export function createDarkPagesTone(): DarkPagesTone {
   let lastCheck = 0
   let lastSample = 0
   let reported: boolean | null = null
+  let ownTimer: ReturnType<typeof setTimeout> | null = null
+  let ownReported = false
 
   function setLightScheme(on: boolean): void {
     if (on === (schemeKey !== null)) return
@@ -52,9 +59,9 @@ export function createDarkPagesTone(): DarkPagesTone {
 
   /** The viewport's points painted a plain light colour, and how many a dark
    *  one. Computed colours are the page's own: Chromium darkens at paint. A
-   *  picture says nothing, nor does a point where nothing is painted. */
-  function tones(): { light: number[]; dark: number } {
-    const out: { light: number[]; dark: number } = { light: [], dark: 0 }
+   *  picture says nothing, nor does a point where nothing is painted (`bare`: the canvas shows). */
+  function tones(): { light: number[]; dark: number; bare: number } {
+    const out: { light: number[]; dark: number; bare: number } = { light: [], dark: 0, bare: 0 }
     const colors = new Map<Element, number | 'picture' | null>()
     const toneOf = (el: Element): number | 'picture' | null => {
       let v = colors.get(el)
@@ -78,14 +85,17 @@ export function createDarkPagesTone(): DarkPagesTone {
     const ys = [4, ...Array.from({ length: 6 }, (_, i) => (H * (i + 0.5)) / 6), H - 4]
     for (const x of xs) {
       for (const y of ys) {
+        let bare = true
         for (const el of document.elementsFromPoint(x, y)) {
           const tone = toneOf(el)
           if (tone === null) continue
+          bare = false
           if (tone === 'picture') break
           if (tone > 0.6) out.light.push(x, y)
           else if (tone < 0.4) out.dark++
           break
         }
+        if (bare) out.bare++
       }
     }
     return out
@@ -106,12 +116,43 @@ export function createDarkPagesTone(): DarkPagesTone {
     scheduleReport(REPORT_DELAY_MS)
   }
 
+  /** The canvas takes the root's background, or else the body's. */
+  function canvasIsDark(): boolean {
+    for (const el of [document.documentElement, document.body]) {
+      const c = parseColor(getComputedStyle(el).backgroundColor)
+      if (c && c[3] >= 0.9) return (0.3 * c[0] + 0.4 * c[1] + 0.3 * c[2]) / 255 < 0.4
+    }
+    const scheme = declared()
+    return /\bdark\b/.test(scheme) && (!/\blight\b/.test(scheme) || prefersDark.matches)
+  }
+
+  function checkOwn(): void {
+    if (!document.body || document.hidden) return
+    let own = false
+    // Our scheme is on a page that paints light.
+    if (schemeKey === null) {
+      const t = tones()
+      const darkCanvas = canvasIsDark()
+      const isDark = t.dark + (darkCanvas ? t.bare : 0)
+      const isLight = t.light.length / 2 + (darkCanvas ? 0 : t.bare)
+      own = isDark > isLight && isDark >= 15
+    }
+    if (own === ownReported) return
+    ownReported = own
+    ipcRenderer.send('dark-pages:own-dark', own)
+  }
+
+  function scheduleOwn(): void {
+    if (!ownTimer) ownTimer = setTimeout(() => { ownTimer = null; checkOwn() }, OWN_DELAY_MS)
+  }
+
   function scheduleReport(delay: number): void {
     if (!reportTimer) reportTimer = setTimeout(() => { reportTimer = null; void report() }, delay)
   }
 
   async function report(): Promise<void> {
     if (!dark || !document.body || document.hidden) return
+    checkOwn()
     const t = tones()
     let still = false
     if (t.light.length / 2 > t.dark) {
@@ -152,6 +193,26 @@ export function createDarkPagesTone(): DarkPagesTone {
     schedule()
   }
 
+  // On every page, Dark pages on or off, so it stays cheap: a look as the page
+  // loads and when its root's or body's theme switches, no subtree watched.
+  const prefersDark = matchMedia('(prefers-color-scheme: dark)')
+  const ownObserver = new MutationObserver(scheduleOwn)
+  const watchOwn = (): void => {
+    for (const el of [document.documentElement, document.body]) {
+      if (el) ownObserver.observe(el, { attributes: true, attributeFilter: THEME_ATTRIBUTES })
+    }
+    scheduleOwn()
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchOwn)
+  else watchOwn()
+  addEventListener('load', scheduleOwn)
+  addEventListener('pageshow', (e) => {
+    // Main took the page for a new one.
+    if (e.persisted) { ownReported = false; scheduleOwn() }
+  })
+  document.addEventListener('visibilitychange', scheduleOwn)
+  prefersDark.addEventListener('change', scheduleOwn)
+
   return {
     setMode(mode): void {
       const was = dark
@@ -160,11 +221,12 @@ export function createDarkPagesTone(): DarkPagesTone {
       repaint = mode.dark && mode.repaint
       reported = null
       if (!repaint) setLightScheme(false)
+      scheduleOwn()
       if (dark === was) {
         schedule()
       } else if (dark) {
         observer = new MutationObserver(schedule)
-        observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'content', 'data-theme', 'data-bs-theme', 'data-color-mode', 'data-mode', 'theme'] })
+        observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['content', ...THEME_ATTRIBUTES] })
         addEventListener('load', schedule)
         addEventListener('resize', schedule)
         addEventListener('pageshow', onShow)

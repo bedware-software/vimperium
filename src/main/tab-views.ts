@@ -20,6 +20,7 @@
 
 import { BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, session, app, webContents as allWebContents } from 'electron'
 import type { FileFilter, Session, WebContents } from 'electron'
+import { copyFile, mkdtemp, readdir, rm } from 'fs/promises'
 import { join } from 'path'
 import { log } from './log'
 import {
@@ -34,6 +35,8 @@ import { injectMatchingUserScripts } from './extensions/userscripts'
 import { getExtensionsFor, suppressLibrarySelectTab } from './chrome-extensions-bridge'
 import { readyDarkFirstLoad, trackDarkPages } from './dark-pages'
 import { openPageDevTools } from './page-devtools'
+import { saveLinkAs } from './downloads'
+import { suggestSaveName } from '../shared/save-name'
 const devToolsFitMissed = (err: unknown): void => log.warn('page-devtools: device mode fit not kept', String(err))
 
 export interface TabBounds {
@@ -1607,12 +1610,19 @@ export function tabGoForward(tabId: string): void {
   focusTabPage(rec)
 }
 
-/** Cmd+S / palette "Save Page As…". Suggests a filename from the URL's
- *  last path segment (so a viewed example.txt saves as example.txt) or
- *  the page title for extension-less routes, then hands the chosen path
- *  to Chromium's save machinery. 'HTMLOnly' saves the main resource's
- *  ORIGINAL bytes — raw text for text/plain documents, served HTML for
- *  pages; choosing a .mhtml name saves a full single-file snapshot. */
+/** The document's type as Chromium has it, '' when the page can't say. */
+async function contentTypeOf(wc: WebContents): Promise<string> {
+  // A hung page never answers.
+  const timeout = new Promise<string>((resolve) => { setTimeout(() => resolve(''), 1000) })
+  const asked = wc.executeJavaScriptInIsolatedWorld(CONTENT_TYPE_WORLD, [{ code: 'document.contentType' }])
+    .then((v) => (typeof v === 'string' ? v : ''), () => '')
+  return Promise.race([asked, timeout])
+}
+const CONTENT_TYPE_WORLD = 1269
+
+/** Cmd+S, the palette and the page's menu: "Save Page As…". 'HTMLOnly' saves
+ *  the main resource's original bytes, whatever its type; choosing a .mhtml
+ *  name saves a full single-file snapshot. */
 export async function tabSavePage(tabId: string): Promise<boolean> {
   const rec = tabs.get(tabId)
   if (!rec) return false
@@ -1620,49 +1630,43 @@ export async function tabSavePage(tabId: string): Promise<boolean> {
   if (!win || win.isDestroyed()) return false
   const wc = rec.view.webContents
 
-  let base = ''
-  try {
-    const u = new URL(wc.getURL())
-    base = decodeURIComponent(u.pathname.split('/').pop() || '')
-  } catch (err) {
-    log.warn('save-page: URL parse failed', { tabId, err: String(err) })
-  }
-  // Routes without a file-ish last segment ("/wiki/Electron", "/") get a
-  // title-derived .html name instead.
-  if (!base.includes('.')) {
-    const title = wc.getTitle().replace(/[\\/:*?"<>|]+/g, ' ').trim()
-    base = `${title || base || 'page'}.html`
-  }
+  const { name, ext, isHtml } = suggestSaveName({ url: wc.getURL(), title: wc.getTitle(), contentType: await contentTypeOf(wc) })
+  if (win.isDestroyed() || wc.isDestroyed()) return false
 
-  // Offer the page-type filters first, then always "All Files" last so the
-  // extension can be typed by hand (the OS dialog only appends an extension
-  // when a concrete filter is selected).
-  const ext = (base.match(/\.([a-z0-9]{1,8})$/i)?.[1] ?? '').toLowerCase()
+  // macOS holds a typed name to the filter picked, so there only a page, which
+  // can be saved two ways, has any.
   const filters: FileFilter[] = []
-  if (/^(html?|mhtml)$/.test(ext)) {
+  if (isHtml) {
     filters.push(
       { name: 'Webpage, HTML Only', extensions: ['html', 'htm'] },
       { name: 'Web Archive, Single File', extensions: ['mhtml'] },
+      { name: 'All Files', extensions: ['*'] },
     )
-  } else if (ext) {
-    filters.push({ name: `${ext.toUpperCase()} File`, extensions: [ext] })
+  } else if (process.platform !== 'darwin') {
+    if (ext) filters.push({ name: `${ext.toUpperCase()} File`, extensions: [ext] })
+    filters.push({ name: 'All Files', extensions: ['*'] })
   }
-  filters.push({ name: 'All Files', extensions: ['*'] })
 
-  const result = await dialog.showSaveDialog(win, {
-    title: 'Save Page',
-    defaultPath: base,
-    filters,
-  })
-  if (result.canceled || !result.filePath) return false
+  const result = await dialog.showSaveDialog(win, { title: 'Save Page', defaultPath: name, filters })
+  if (result.canceled || !result.filePath || wc.isDestroyed()) return false
   const saveType = /\.mhtml$/i.test(result.filePath) ? 'MHTML' : 'HTMLOnly'
+  // Chromium's savePage puts .html in place of any other extension (name.txt
+  // is written as name.html), so it saves aside and the file is copied to the
+  // very name chosen.
+  let aside = ''
   try {
-    await wc.savePage(result.filePath, saveType)
+    aside = await mkdtemp(join(app.getPath('temp'), 'vimperium-save-'))
+    await wc.savePage(join(aside, saveType === 'MHTML' ? 'page.mhtml' : 'page.html'), saveType)
+    const [saved] = await readdir(aside)
+    if (!saved) throw new Error('savePage wrote nothing')
+    await copyFile(join(aside, saved), result.filePath)
     log.info('save-page: saved', { tabId, path: result.filePath, saveType })
     return true
   } catch (err) {
     log.warn('save-page: savePage failed', { tabId, path: result.filePath, err: String(err) })
     return false
+  } finally {
+    if (aside) await rm(aside, { recursive: true, force: true }).catch(() => {})
   }
 }
 
@@ -3082,6 +3086,9 @@ export function installTabPreloadListeners(): void {
       add(next({ id: 'open-link', label: 'Open Link in New Tab', iconName: 'ExternalLink' }),
         () => sendToWindowRenderer(rec.windowId, 'open-url-as-tab-background', linkUrl))
       add({ id: 'copy-link', label: 'Copy Link Address', iconName: 'Link' }, () => clipboard.writeText(linkUrl))
+      if (/^(https?|ftp|file|data):/i.test(linkUrl)) {
+        add({ id: 'save-link', label: 'Save Link As…', iconName: 'Download' }, () => saveLinkAs(win, wc, linkUrl))
+      }
       divide = true
     }
     if (imgUrl) {
@@ -3105,6 +3112,7 @@ export function installTabPreloadListeners(): void {
       catch (err) { log.warn('context-menu: paste failed', String(err)) }
     })
     add({ id: 'reload', label: 'Reload', iconName: 'RotateCw', divider: 'before' }, () => tabReload(tabId, /* ignoreCache */ false))
+    add({ id: 'save-page', label: 'Save Page As…', iconName: 'Download' }, () => { void tabSavePage(tabId) })
     // openDevTools first: inspectElement on closed devtools is a no-op on
     // some Electron builds.
     add({ id: 'inspect', label: 'Inspect', iconName: 'Code', divider: 'before' }, () => {

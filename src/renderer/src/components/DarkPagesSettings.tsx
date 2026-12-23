@@ -9,7 +9,7 @@ import { cn } from '../lib/utils'
 import { darkPagesActions, useDarkPages } from '../lib/dark-pages'
 import { actionHint, type HintSettings } from '../lib/shortcut-hints'
 import { ComfortSliders, DarkPagePreview, DarkPagesModeSwitch, acceleratorCaps } from './DarkPagesControls'
-import { COMFORT_KEYS, darkPagesGloballyOn, normalizeSiteKey, type ComfortKey, type DarkPagesRule, type DarkPagesStyle } from '../../../shared/dark-pages'
+import { COMFORT_KEYS, darkPagesGloballyOn, normalizeSiteKey, siteLabel, type ComfortKey, type DarkPagesRule, type DarkPagesStyle } from '../../../shared/dark-pages'
 
 const COMFORT_LABELS: Record<ComfortKey, string> = { brightness: 'Brightness', contrast: 'Contrast', warmth: 'Warmth', mono: 'Mono' }
 import { Button, ChoiceCards, Kbd, Panel, PanelRow, InputField as TextField, IconButton, Segmented, SectionTitle, Tag } from '@bedware/ui'
@@ -181,7 +181,7 @@ export function DarkPagesSettings({ hintSettings }: { hintSettings: HintSettings
               <PanelRow key={site} data-vim-item={`dark-site:${site}`} data-vim-kind="row">
                 {/* Not PanelRow's title: that one doesn't truncate, and a long address would push the buttons out. */}
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm text-foreground">{site}</span>
+                  <span className="truncate text-sm text-foreground">{siteLabel(site)}</span>
                   {own && <span className="truncate text-[11px] text-muted-foreground" title={ownText}>Own sliders: {ownText}</span>}
                 </span>
                 {own && (
@@ -190,12 +190,12 @@ export function DarkPagesSettings({ hintSettings }: { hintSettings: HintSettings
                     size="sm"
                     data-vim-cell="comfort"
                     onClick={() => darkPagesActions.setSiteComfort(site, null)}
-                    title={`${site} takes the sliders for every page again`}
+                    title={`${siteLabel(site)} takes the sliders for every page again`}
                   >
                     Inherit sliders
                   </Button>
                 )}
-                <RulePicker site={site} rule={config.sites[site] ?? null} onPick={(r) => darkPagesActions.setSite(site, r)} />
+                <RulePicker site={siteLabel(site)} rule={config.sites[site] ?? null} onPick={(r) => darkPagesActions.setSite(site, r)} />
                 <IconButton
                   danger
                   data-vim-cell="remove"
@@ -203,8 +203,8 @@ export function DarkPagesSettings({ hintSettings }: { hintSettings: HintSettings
                     darkPagesActions.setSite(site, null)
                     if (own) darkPagesActions.setSiteComfort(site, null)
                   }}
-                  title={`Forget ${site}: it follows the switch and the sliders for every page`}
-                  label={`Remove ${site}`}
+                  title={`Forget ${siteLabel(site)}: it follows the switch and the sliders for every page`}
+                  label={`Remove ${siteLabel(site)}`}
                 >
                   <X size={14} />
                 </IconButton>
