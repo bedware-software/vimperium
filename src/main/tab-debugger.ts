@@ -1,14 +1,15 @@
 // A page has one DevTools protocol client in Electron — its
 // webContents.debugger — and more than one part of Vimperium drives it: Dark
-// pages (main/dark-pages.ts) and the chrome.debugger API extensions use
-// (main/extensions/debugger.ts). Each holds it under its own name: it
+// pages (main/dark-pages.ts), the chrome.debugger API extensions use
+// (main/extensions/debugger.ts), and the whole-page screenshot for as long as
+// it takes (main/page-screenshot.ts). Each holds it under its own name: it
 // attaches with the first holder and detaches with the last, so neither
 // knocks the other's session out from under it.
 
 import type { WebContents } from 'electron'
 import { log } from './log'
 
-export type DebuggerHolder = 'dark-pages' | 'extension'
+export type DebuggerHolder = 'dark-pages' | 'extension' | 'screenshot'
 
 const holders = new WeakMap<WebContents, Set<DebuggerHolder>>()
 const watched = new WeakSet<WebContents>()

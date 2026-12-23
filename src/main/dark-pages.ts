@@ -415,6 +415,12 @@ export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: s
   sync(page)
 }
 
+/** Whether Chromium darkens this page now: its empty canvas is dark then. */
+export function isPageRepainted(wc: WebContents): boolean {
+  const page = pages.get(wc.id)
+  return !!page?.held && page.applied?.repaint === true
+}
+
 /** How long a tab's first load waits for its look, at most. */
 const FIRST_LOAD_WAIT_MS = 1500
 

@@ -18,7 +18,7 @@
 // channel. The renderer's electronAPI.onTabEvent listener turns those
 // back into store updates and error-banner state.
 
-import { BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, session, app, webContents as allWebContents } from 'electron'
+import { BrowserWindow, ClipboardItem, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, session, app, webContents as allWebContents } from 'electron'
 import type { FileFilter, Session, WebContents } from 'electron'
 import { copyFile, mkdtemp, readdir, rm } from 'fs/promises'
 import { join } from 'path'
@@ -33,9 +33,10 @@ import { setupPartitionSession, shouldDropExtConsoleMessage } from './index'
 import { ensureExtensionInSession } from './extensions/manager'
 import { injectMatchingUserScripts } from './extensions/userscripts'
 import { getExtensionsFor, suppressLibrarySelectTab } from './chrome-extensions-bridge'
-import { readyDarkFirstLoad, trackDarkPages } from './dark-pages'
+import { isPageRepainted, readyDarkFirstLoad, trackDarkPages } from './dark-pages'
 import { openPageDevTools } from './page-devtools'
 import { saveLinkAs } from './downloads'
+import { capturePageWhole } from './page-screenshot'
 import { suggestSaveName } from '../shared/save-name'
 const devToolsFitMissed = (err: unknown): void => log.warn('page-devtools: device mode fit not kept', String(err))
 
@@ -1667,6 +1668,64 @@ export async function tabSavePage(tabId: string): Promise<boolean> {
     return false
   } finally {
     if (aside) await rm(aside, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/** A still of the tab over it, so nothing is seen to move while the page is
+ *  pictured. Returns what takes it away. */
+async function coverTab(rec: TabRecord, win: BrowserWindow): Promise<() => void> {
+  const still = await rec.view.webContents.capturePage().catch(() => null)
+  if (!still || still.isEmpty() || win.isDestroyed()) return () => {}
+  const cover = new WebContentsView({ webPreferences: { focusOnNavigation: false, sandbox: true } })
+  cover.setBackgroundColor(DEFAULT_WINDOW_BG)
+  const lift = (): void => {
+    if (!win.isDestroyed()) win.contentView.removeChildView(cover)
+    if (!cover.webContents.isDestroyed()) cover.webContents.close()
+  }
+  try {
+    const { width, height } = rec.view.getBounds()
+    // Off to the side until it has the picture.
+    cover.setBounds({ x: -width - 100, y: 0, width, height })
+    win.contentView.addChildView(cover)
+    await cover.webContents.loadURL('data:text/html,<body style="margin:0;overflow:hidden"><img style="display:block;width:100vw;height:100vh">')
+    await cover.webContents.executeJavaScript(`new Promise((r) => {
+      const i = document.images[0]
+      i.onload = () => requestAnimationFrame(() => requestAnimationFrame(r)); i.onerror = r; setTimeout(r, 500)
+      i.src = ${JSON.stringify(still.toDataURL())}
+    })`)
+    if (activeTabByWindow.get(rec.windowId) === rec.tabId) cover.setBounds(rec.view.getBounds())
+  } catch (err) {
+    log.warn('page-screenshot: cover failed', String(err))
+  }
+  return lift
+}
+
+const picturing = new Set<string>()
+
+export interface PageScreenshotResult { ok: boolean; shown?: number; total?: number; inner?: boolean }
+
+/** The palette's Copy Full Page Screenshot. Null: one of the tab is on its way. */
+export async function tabCopyScreenshot(tabId: string): Promise<PageScreenshotResult | null> {
+  const rec = tabs.get(tabId)
+  const win = rec ? BrowserWindow.fromId(rec.windowId) : null
+  if (!rec || !win || win.isDestroyed()) return { ok: false }
+  if (picturing.has(tabId)) return null
+  picturing.add(tabId)
+  const wc = rec.view.webContents
+  const lift = await coverTab(rec, win)
+  try {
+    const shot = await capturePageWhole(wc, isPageRepainted(wc) ? 0x12 : 0xff)
+    if (!shot) return { ok: false }
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(shot.image.toPNG())], { type: 'image/png' }) })])
+    const { image: _image, ...rest } = shot
+    log.info('page-screenshot: copied', { tabId, size: shot.image.getSize(), ...rest })
+    return { ok: true, ...rest }
+  } catch (err) {
+    log.warn('page-screenshot: not copied', { tabId, err: String(err) })
+    return { ok: false }
+  } finally {
+    lift()
+    picturing.delete(tabId)
   }
 }
 

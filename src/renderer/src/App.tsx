@@ -390,6 +390,7 @@ declare global {
       /** The page's zoom a step in or out, or back to actual size; the new factor. */
       tabZoom?: (tabId: string, step: 'in' | 'out' | 'reset') => Promise<number | null>
       tabSavePage?: (tabId: string) => Promise<boolean>
+      tabCopyScreenshot?: (tabId: string) => Promise<{ ok: boolean; shown?: number; total?: number; inner?: boolean } | null>
       tabFindInPage?: (
         tabId: string,
         text: string,
@@ -1243,6 +1244,22 @@ export default function App() {
           // Main owns the dialog + Chromium save call; fire-and-forget here.
           if (s.activeTabId) window.electronAPI.tabSavePage?.(s.activeTabId)
           break
+        case 'copy-screenshot': {
+          const tab = s.getActiveTab()
+          if (!tab?.url || isInternalUrl(tab.url)) {
+            showNotice('Screenshot:', 'only of a web page')
+            break
+          }
+          void window.electronAPI.tabCopyScreenshot?.(tab.id).then((r) => {
+            if (!r) return
+            const px = (n = 0): string => n.toLocaleString('en-US')
+            if (!r.ok) showNotice("Couldn't take a screenshot", 'of this page')
+            else if ((r.shown ?? 0) < (r.total ?? 0)) showNotice('Copied the top of the page only:', `it's too long, ${px(r.shown)} of ${px(r.total)} px fit`)
+            else if (r.inner) showNotice('Copied what is on screen:', 'this page scrolls inside itself')
+            else showNotice('Copied a screenshot of the whole page')
+          })
+          break
+        }
         case 'next-tab':
           cycleTab(1)
           break

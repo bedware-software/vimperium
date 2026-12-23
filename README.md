@@ -110,7 +110,7 @@ Separate session partitions keep cookies, logins, passwords and the Bookshelf ap
 
 ### Command Palette
 
-`Ctrl+p` or `:` fuzzy-searches every command of the app and runs the one picked.
+`Ctrl+p` or `:` fuzzy-searches every command of the app and runs the one picked. Among them is Copy Full Page Screenshot: the page from top to bottom, on the clipboard as one picture.
 
 ### Address bar
 

@@ -38,6 +38,8 @@ After touching how a tab's DevTools opens (`src/main/page-devtools.ts`) or anyth
 
 After touching Dark pages (`src/main/dark-pages.ts`, `src/preload/dark-pages-*.ts`, `src/shared/dark-pages*.ts`), after a build: `npx electron scripts/check-dark-pages.mjs`, `npx electron scripts/check-dark-pages-seafile.mjs` and `npx electron scripts/check-local-files.mjs` (pages from disk; also run it after touching what `webview-stealth.ts` overrides on `window`).
 
+After touching the whole-page screenshot (`src/main/page-screenshot.ts`) or `src/main/tab-debugger.ts`, after a build: `npx electron scripts/check-page-screenshot.mjs`.
+
 After touching when or how an extension's side panel view is shown (`src/main/extensions/side-panel.ts`, `side-panel-view.ts`): `npx electron scripts/check-side-panel-flash.mjs` — no light frame while the panel opens (`--old` must still fail, showing the check sees the flash).
 
 ## Website content

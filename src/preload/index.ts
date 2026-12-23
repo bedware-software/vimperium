@@ -275,6 +275,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('tab:zoom', tabId, step),
   tabSavePage: (tabId: string): Promise<boolean> =>
     ipcRenderer.invoke('tab:save-page', tabId),
+  tabCopyScreenshot: (tabId: string): Promise<unknown> =>
+    ipcRenderer.invoke('tab:copy-screenshot', tabId),
   // Find-in-page: fire-and-forget. Match results arrive on the existing
   // 'tab-event' channel as { type: 'found-in-page', ... } payloads.
   tabFindInPage: (

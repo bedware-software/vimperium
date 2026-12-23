@@ -80,6 +80,7 @@ const COMMANDS: CommandItem[] = [
   { id: 'find-in-page', label: 'Find in Page...', category: 'Navigation' },
   { id: 'go', label: 'Go: Pick a Link by Typing', category: 'Navigation', keywords: 'follow click link button hint jump' },
   { id: 'save-page', label: 'Save Page As…', category: 'Navigation' },
+  { id: 'copy-screenshot', label: 'Copy Full Page Screenshot', category: 'Navigation', keywords: 'capture image picture snapshot clipboard whole entire' },
   { id: 'copy-url', label: 'Copy Address', category: 'Navigation', keywords: 'url link clipboard' },
   { id: 'paste-url', label: 'Open Copied Address', category: 'Navigation', keywords: 'url link clipboard paste' },
   { id: 'paste-url-new-tab', label: 'Open Copied Address in New Tab', category: 'Navigation', keywords: 'url link clipboard paste' },

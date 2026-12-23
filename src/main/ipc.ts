@@ -50,6 +50,7 @@ import {
   tabReload,
   tabEmptyCacheReload,
   tabSavePage,
+  tabCopyScreenshot,
   tabSetAutoReload,
   tabSetMuted,
   tabStop,
@@ -583,6 +584,8 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('tab:save-page', (_e, tabId: string) => {
     return tabSavePage(tabId)
   })
+
+  ipcMain.handle('tab:copy-screenshot', (_e, tabId: string) => tabCopyScreenshot(tabId))
 
   // Find-in-page is intentionally an `on` (fire-and-forget) channel — the
   // request ID is delivered asynchronously through the `found-in-page`
