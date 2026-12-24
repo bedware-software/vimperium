@@ -41,7 +41,7 @@ app.whenReady().then(async () => {
   const main = await import(pathToFileURL(join(data, 'main.mjs')).href)
   main.registerDarkPagesIpc()
 
-  const shoot = async (name, html, { scroll = 0, zoom = 1, mode = 'off' } = {}) => {
+  const shoot = async (name, html, { scroll = 0, zoom = 1, mode = 'off', inside = 0 } = {}) => {
     console.log(name)
     main.applySyncedDarkPages({ mode, style: 'smart', sites: {} })
     const file = join(data, `${name.replace(/\W+/g, '-')}.html`)
@@ -52,10 +52,11 @@ app.whenReady().then(async () => {
     await win.loadFile(file)
     wc.setZoomFactor(zoom)
     await new Promise((r) => setTimeout(r, 600))
-    const state = `JSON.stringify([scrollY, document.documentElement.outerHTML.replace(/ loading="\\w+"/g, '')])`
-    await wc.executeJavaScript(`scrollTo(0, ${scroll}); 1`)
+    const state = `JSON.stringify([scrollY, document.querySelector('.scr')?.scrollTop, document.documentElement.outerHTML.replace(/ loading="\\w+"/g, '')])`
+    await wc.executeJavaScript(`scrollTo(0, ${scroll}); document.querySelector('.scr')?.scrollTo(0, ${inside}); 1`)
     await new Promise((r) => setTimeout(r, 200))
-    await wc.executeJavaScript(`window.scrolls = 0; addEventListener('scroll', () => scrolls++); 1`)
+    // Styles are put back as the browser writes them.
+    await wc.executeJavaScript(`for (const el of document.querySelectorAll('[style]')) el.style.cssText = el.style.cssText; window.scrolls = 0; addEventListener('scroll', () => scrolls++); 1`)
     const before = await wc.executeJavaScript(state)
     const held = main.holdsDebugger(wc, 'dark-pages')
     const t = Date.now()
@@ -106,7 +107,45 @@ app.whenReady().then(async () => {
     expect('cut, and says so', huge.shown < huge.total && huge.total === huge.full, `${huge.shown} of ${huge.total}`)
     huge.is('header on top', 200, 20, RED)
   }
-  const inner = await shoot('scrolls inside', `<!doctype html><body style="margin:0"><div style="height:100vh;overflow:auto">${'<p>text'.repeat(200)}</div>`)
-  if (inner) expect('says it scrolls inside', inner.inner, inner.inner)
+  // An app that scrolls inside itself (mail): opened up to its full length.
+  const mail = await shoot('scrolls inside', `<!doctype html><style>body{margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column}
+.bar{height:50px;background:#c00}.scr{flex:1;min-height:0;overflow:auto}.r{height:100px}.end{height:40px;background:#00c}</style>
+<div class=bar></div><div class=scr>${'<div class=r></div>'.repeat(30)}<div class=end></div></div>`, { inside: 900 })
+  if (mail) {
+    expect('all of it', !mail.inner && !mail.over && Math.abs(mail.total - 3090) < 2, mail.total)
+    mail.is('bar on top', 200, 20, RED)
+    mail.is('its end', 200, 3070, BLUE)
+  }
+
+  // A dialog over a scrolled page: the dialog in full, nothing of the page
+  // bare under it, the backdrop all the way down.
+  const board = (dialog) => `<!doctype html><style>body{margin:0;background:#fff}.page{height:5000px;background:#0a0}
+.back{position:fixed;inset:0;background:#fff}.r{height:100px}.end{height:40px;background:#00c}.head{position:sticky;top:0;height:60px;background:#c00}
+.chat{position:fixed;bottom:10px;right:10px;width:80px;height:50px;background:#f0f}</style><div class=page></div>${dialog}`
+  const body = `<div class=head></div>${'<div class=r></div>'.repeat(20)}<div class=end></div>`
+  const dialogs = {
+    'the overlay scrolls': `<div class="back scr" style="overflow:auto"><div style="width:500px;margin:50px auto;background:#ccf">${body}</div></div>`,
+    'the card scrolls': `<div class=back style="display:flex;align-items:center;justify-content:center"><div class=scr style="width:500px;max-height:80vh;overflow:auto;background:#ccf">${body}</div></div>`,
+    'the card beside its backdrop': `<div class=back></div><div role=dialog style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:500px;max-height:80vh;display:flex;flex-direction:column;background:#ccf"><div class=scr style="overflow:auto;min-height:0">${body}</div></div>`,
+  }
+  for (const [name, html] of Object.entries(dialogs)) {
+    for (const [scroll, zoom] of [[0, 1], [1500, 1.5], [99999, 1]]) {
+      const s = await shoot(`${name}, page at ${scroll}, zoom ${zoom}`, board(`<div class=chat></div>${html}`), { scroll, zoom, inside: 700 })
+      if (!s) continue
+      const H = s.height / s.per
+      const mid = s.right / 2
+      expect('the dialog, not the page', s.over && !s.inner && Math.abs(s.total - H) < 3 && H > 2180 && H < 2900, `${Math.round(H)}`)
+      const column = Array.from({ length: Math.floor(H) - 2 }, (_, y) => s.at(mid, y))
+      const rows = (want) => column.filter((c) => c.every((v, i) => Math.abs(v - want[i]) < 12)).length
+      expect('header once', Math.abs(rows(RED) - 60) < 4, rows(RED))
+      expect('its end', Math.abs(rows(BLUE) - 40) < 4, rows(BLUE))
+      expect('all rows', Math.abs(rows([204, 204, 255]) - 2000) < 6, rows([204, 204, 255]))
+      expect('no page showing beside it', Array.from({ length: Math.floor(H) - 2 }, (_, y) => s.at(4, y)).every((c) => c.every((v) => v > 240)), 'left edge')
+    }
+  }
+  const short = await shoot('short dialog', board('<div class=back><div role=dialog style="height:200px;margin:250px 100px;background:#c00"></div></div>'), { scroll: 1500 })
+  if (short) expect('the screen', short.over && Math.abs(short.total - short.vh) < 2, `${short.total} of ${short.vh}`)
+  const hero = await shoot('fixed hero, no dialog', board('').replace('<div class=page>', '<div class=back style="z-index:0"></div><div class=page>'))
+  if (hero) expect('the whole page', !hero.over && hero.total === hero.full, `${hero.total} of ${hero.full}`)
   app.exit(failed ? 1 : 0)
 }).catch((err) => { console.error(err); app.exit(1) })

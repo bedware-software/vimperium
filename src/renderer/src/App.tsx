@@ -390,7 +390,7 @@ declare global {
       /** The page's zoom a step in or out, or back to actual size; the new factor. */
       tabZoom?: (tabId: string, step: 'in' | 'out' | 'reset') => Promise<number | null>
       tabSavePage?: (tabId: string) => Promise<boolean>
-      tabCopyScreenshot?: (tabId: string) => Promise<{ ok: boolean; shown?: number; total?: number; inner?: boolean } | null>
+      tabCopyScreenshot?: (tabId: string) => Promise<{ ok: boolean; shown?: number; total?: number; inner?: boolean; over?: boolean } | null>
       tabFindInPage?: (
         tabId: string,
         text: string,
@@ -1256,6 +1256,7 @@ export default function App() {
             if (!r.ok) showNotice("Couldn't take a screenshot", 'of this page')
             else if ((r.shown ?? 0) < (r.total ?? 0)) showNotice('Copied the top of the page only:', `it's too long, ${px(r.shown)} of ${px(r.total)} px fit`)
             else if (r.inner) showNotice('Copied what is on screen:', 'this page scrolls inside itself')
+            else if (r.over) showNotice('Copied a screenshot of the open window:', 'all of it, not the page under it')
             else showNotice('Copied a screenshot of the whole page')
           })
           break

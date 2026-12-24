@@ -19,10 +19,18 @@ export interface PageScreenshot {
   /** Page heights in CSS pixels: what's in the picture and the whole. */
   shown: number
   total: number
-  /** The page scrolls inside itself: only what's on screen of that part. */
+  /** A part that scrolls inside itself couldn't be opened up: only what's on
+   *  screen of it. */
   inner: boolean
+  /** A dialog is open over the page: the picture is the screen, with the
+   *  dialog at its full length, not the page under it. */
+  over: boolean
 }
 
+// What scrolls inside the page (a dialog, a mail app's list) is made as tall
+// as its content, and everything around it grows by as much. Under a dialog
+// the page stays at its scroll: its other parts aren't what the user sees.
+//
 // Fixed things go to the page's top or bottom, whichever they're nearer to,
 // sticky ones back to their place in the flow. By `top`, not a transform: that
 // would become the frame of fixed things inside.
@@ -30,16 +38,36 @@ const PREPARE = `(async () => {
   const root = document.documentElement
   const H = Math.max(root.scrollHeight, document.body ? document.body.scrollHeight : 0)
   const undo = []
+  const kept = new Map()
   const set = (el, props) => {
-    const had = el.hasAttribute('style')
-    const old = Object.keys(props).map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)])
-    undo.push(() => {
-      for (const [p, v, prio] of old) v ? el.style.setProperty(p, v, prio) : el.style.removeProperty(p)
-      if (!had && !el.getAttribute('style')) el.removeAttribute('style')
-    })
-    for (const p in props) el.style.setProperty(p, props[p], 'important')
+    let was = kept.get(el)
+    if (!was) {
+      was = { attr: el.hasAttribute('style'), text: el.style.cssText, ours: '', old: {} }
+      kept.set(el, was)
+      undo.push(() => {
+        // Whole, unless the page changed it meanwhile: a longhand of an inset
+        // with a var() in it reads as empty.
+        if (el.style.cssText === was.ours) el.style.cssText = was.text
+        else for (const p in was.old) was.old[p][0] ? el.style.setProperty(p, ...was.old[p]) : el.style.removeProperty(p)
+        if (!was.attr && !el.getAttribute('style')) el.removeAttribute('style')
+      })
+    }
+    for (const p in props) {
+      was.old[p] ??= [el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]
+      el.style.setProperty(p, props[p], 'important')
+    }
+    was.ours = el.style.cssText
   }
-  globalThis.restorePage = () => { while (undo.length) undo.pop()() }
+  const frame = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 200) })
+  let scrolledBack = null
+  globalThis.restorePage = async () => {
+    while (undo.length) undo.pop()()
+    if (!scrolledBack) return
+    scrolledBack()
+    scrolledBack = null
+    await frame()
+    await frame()
+  }
   const lazy = [...document.images].filter((i) => i.loading === 'lazy' && !i.complete)
   for (const i of lazy) i.loading = 'eager'
   await Promise.race([
@@ -59,31 +87,92 @@ const PREPARE = `(async () => {
   }
   const all = (scope) => [...scope.querySelectorAll('*')].flatMap((el) => el.shadowRoot ? [el, ...all(el.shadowRoot)] : [el])
   const vh = innerHeight
+  const fixed = (el) => getComputedStyle(el).position === 'fixed'
+  const fills = (el) => { const r = el.getBoundingClientRect(); return r.height >= vh * 0.9 && r.width >= innerWidth * 0.9 }
+  const hits = document.elementsFromPoint(innerWidth / 2, vh / 2)
+  let hit = hits[0]
+  while (hit?.shadowRoot) {
+    const deeper = hit.shadowRoot.elementFromPoint(innerWidth / 2, vh / 2)
+    if (!deeper || deeper === hit) break
+    hit = deeper
+  }
+  const chain = []
+  for (let el = hit; el && el !== root; el = up(el)) chain.push(el)
+  const front = chain.findLastIndex(fixed)
+  // Only on evidence of a dialog: a page's fixed full-screen hero looks alike.
+  const scrolls = (el) => el !== document.body && el.clientHeight > 100 && el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY)
+  const inFront = chain.slice(0, front + 1)
+  const locked = [root, document.body].some((el) => el && /hidden|clip/.test(getComputedStyle(el).overflowY))
+  const over = front >= 0 && (inFront.some((el) => el.matches(':modal'))
+    || (hits.some((el) => fixed(el) && fills(el))
+      && (locked || inFront.some((el) => scrolls(el) || el.matches('[aria-modal=true],[role=dialog],[role=alertdialog]')))))
+  const area = (el) => el.clientWidth * el.clientHeight
+  const scroller = over ? inFront.filter(scrolls).sort((a, b) => area(b) - area(a))[0]
+    : H <= vh + 4 ? chain.filter((el) => scrolls(el) && area(el) > innerWidth * vh * 0.2).sort((a, b) => area(b) - area(a))[0]
+      : undefined
+  let grow = 0
+  if (scroller) {
+    const { scrollTop, scrollLeft } = scroller
+    scrolledBack = () => scroller.scrollTo({ top: scrollTop, left: scrollLeft, behavior: 'instant' })
+    scroller.scrollTo({ top: 0, left: scrollLeft, behavior: 'instant' })
+    // A header that folds on scroll unfolds now, before the measuring.
+    await frame()
+    await frame()
+    grow = scroller.scrollHeight - scroller.clientHeight
+  }
   const work = []
+  const pinned = []
+  const grown = new Set()
+  if (grow) {
+    const from = chain.indexOf(scroller)
+    const grows = over ? chain.slice(from, front + 1) : [...chain.slice(from), root]
+    for (const el of grows) {
+      const cs = getComputedStyle(el)
+      const parent = up(el)
+      const props = { height: parseFloat(cs.height) + grow + 'px', 'max-height': 'none', transition: 'none' }
+      if (parent && /flex/.test(getComputedStyle(parent).display) && /column/.test(getComputedStyle(parent).flexDirection)) {
+        props['flex-basis'] = 'auto'
+        props['flex-shrink'] = '0'
+      }
+      if (cs.position === 'fixed') {
+        props.top = cs.top
+        props.bottom = 'auto'
+        pinned.push([el, el.getBoundingClientRect().top])
+      }
+      grown.add(el)
+      work.push([el, props])
+    }
+  }
+  const pageTop = over ? scrollY : 0
+  const height = over || grow ? vh + grow : H
   for (const el of all(document)) {
+    if (grown.has(el)) continue
     const cs = getComputedStyle(el)
     if (cs.display === 'none') continue
-    if (cs.position === 'sticky' && !framed(el, true)) {
+    if (cs.position === 'sticky' && !over && !framed(el, true)) {
       work.push([el, { position: 'relative', top: 'auto', bottom: 'auto', isolation: 'isolate', transition: 'none' }])
-    } else if (cs.position === 'fixed' && !framed(el, false) && scrollY + (H - vh) > 0) {
+    } else if (cs.position === 'fixed' && !framed(el, false) && (over || scrollY + (height - vh) > 0)) {
       const r = el.getBoundingClientRect()
-      const low = r.top + r.height / 2 > vh / 2 && r.height < vh * 0.9
-      const by = low ? H - vh - scrollY : -scrollY
-      work.push([el, { top: parseFloat(cs.top) + by + 'px', bottom: 'auto', height: cs.height, transition: 'none' }])
+      const full = r.height >= vh * 0.9
+      const low = r.top + r.height / 2 > vh / 2 && !full
+      const by = pageTop - scrollY + (low ? height - vh : 0)
+      // What lies over the whole window (a backdrop) lies over all of it.
+      const tall = full && grow ? parseFloat(cs.height) + grow + 'px' : cs.height
+      work.push([el, { top: parseFloat(cs.top) + by + 'px', bottom: 'auto', height: tall, 'max-height': 'none', transition: 'none' }])
     }
   }
   for (const [el, props] of work) set(el, props)
-  await new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 200) })
-  let inner = false
-  if (H <= vh + 4) {
-    for (let el = document.elementFromPoint(innerWidth / 2, vh / 2); el && el !== root; el = up(el)) {
-      if (el.scrollHeight > el.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(el).overflowY)) inner = true
-    }
+  // Centred by a transform, it moved up as it grew.
+  for (const [el, top] of pinned) {
+    const off = top - el.getBoundingClientRect().top
+    if (Math.abs(off) > 0.5) set(el, { top: parseFloat(getComputedStyle(el).top) + off + 'px' })
   }
-  return { width: root.clientWidth || innerWidth, height: Math.max(H, 1), dpr: devicePixelRatio, inner }
+  await frame()
+  const inner = !!scroller && scroller.scrollHeight > scroller.clientHeight + 40
+  return { width: root.clientWidth || innerWidth, top: pageTop, height: Math.max(height, 1), dpr: devicePixelRatio, inner, over }
 })()`
 
-interface Prepared { width: number; height: number; dpr: number; inner: boolean }
+interface Prepared { width: number; top: number; height: number; dpr: number; inner: boolean; over: boolean }
 
 /** How the page fits the limit: at the screen's sharpness, else as sharp as
  *  fits, down to one pixel to a pixel; past that, its top. */
@@ -117,6 +206,7 @@ export async function capturePageWhole(wc: WebContents, behind: number): Promise
     const zoom = wc.getZoomFactor()
     const width = Math.round(page.width * zoom)
     const height = Math.floor(page.height * zoom)
+    const top = page.top * zoom
     const density = page.dpr / zoom
     const { scale, shown } = planScreenshot(width, height, density)
     const step = Math.max(1, Math.floor(STRIP_PX / (density * scale)))
@@ -128,7 +218,7 @@ export async function capturePageWhole(wc: WebContents, behind: number): Promise
         format: 'png',
         captureBeyondViewport: true,
         optimizeForSpeed: true,
-        clip: { x: 0, y, width, height: Math.min(step, shown - y), scale },
+        clip: { x: 0, y: top + y, width, height: Math.min(step, shown - y), scale },
       })) as { data: string }
       const strip = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
       const size = strip.getSize()
@@ -144,6 +234,7 @@ export async function capturePageWhole(wc: WebContents, behind: number): Promise
       shown: Math.round(shown / zoom),
       total: page.height,
       inner: page.inner,
+      over: page.over,
     }
   } catch (err) {
     log.warn('page-screenshot: failed', String(err))
