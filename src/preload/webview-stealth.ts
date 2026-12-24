@@ -655,12 +655,12 @@ function installDarkPagesComfort(): void {
   scope[flag] = true
 
   const fixes = STEALTH_ENABLED ? createDarkPagesFixes() : null
-  const tone = STEALTH_ENABLED ? createDarkPagesTone() : null
+  const tone = STEALTH_ENABLED ? createDarkPagesTone(() => fixes?.recheck()) : null
   let current = ''
   let key: string | null = null
   const apply = (look: unknown): void => {
-    const { css, repaint, dark } = (look && typeof look === 'object' ? look : {}) as { css?: unknown; repaint?: unknown; dark?: unknown }
-    tone?.setMode({ dark: dark === true, repaint: repaint === true })
+    const { css, repaint, dark, filtered } = (look && typeof look === 'object' ? look : {}) as Record<'css' | 'repaint' | 'dark' | 'filtered', unknown>
+    tone?.setMode({ dark: dark === true, repaint: repaint === true, filtered: filtered === true })
     fixes?.setActive(repaint === true)
     const next = typeof css === 'string' ? css : ''
     if (next === current) return
@@ -673,6 +673,8 @@ function installDarkPagesComfort(): void {
   }
   apply(ipcRenderer.sendSync('dark-pages:comfort-css', location.href))
   ipcRenderer.on('vimperium-dark-pages-css', (_e, look: unknown) => apply(look))
+  // The page is about to draw: main puts white under it (main/dark-pages.ts).
+  requestAnimationFrame(() => ipcRenderer.send('dark-pages:first-frame'))
 }
 
 // ── Mouse side buttons → host navigation ──────────────────────────────────

@@ -30,6 +30,11 @@ export const DARK_PHOTO_ATTR = 'data-vimperium-dark-photo'
  *  is darkened; 'only light' is what opts out. */
 export const LIGHT_SCHEME_CSS = 'html, body { color-scheme: light !important; }'
 
+/** The page's bare canvas drawn by its root: the comfort filter is the root's
+ *  and doesn't reach the colour Chromium puts under a page, which would show as
+ *  black strips by the page's grey. `Canvas` goes by the root's color-scheme. */
+export const BARE_CANVAS_CSS = 'html { background-color: Canvas; }'
+
 export function darkFixesCss(): string {
   // #121212 is what Chromium darkens white to; invert(.93) takes white there.
   return [

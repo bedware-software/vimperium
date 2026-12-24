@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { darkFixesCss, sampleLightness } from '../src/shared/dark-pages-fixes.ts'
+import { darkInkCss } from '../src/shared/dark-pages-ink.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const preload = join(root, 'out/preload/webview-stealth.js')
@@ -26,7 +27,7 @@ app.on('window-all-closed', () => {})
 
 let fixesOn = true
 ipcMain.on('dark-pages:comfort-css', (e) => {
-  e.returnValue = fixesOn ? { css: darkFixesCss(), repaint: true } : { css: '', repaint: false }
+  e.returnValue = fixesOn ? { css: `${darkFixesCss()}\n${darkInkCss()}`, dark: true, repaint: true } : { css: '', repaint: false }
 })
 ipcMain.handle('dark-pages:image', async (_e, url) => {
   // As main/dark-pages.ts does, file: included for the cases page.

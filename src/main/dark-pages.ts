@@ -40,6 +40,8 @@ import { holdDebugger, holdsDebugger, onDebuggerReleased, releaseDebugger } from
 import {
   DEFAULT_DARK_PAGES,
   SESSION_MARKER,
+  comfortAt,
+  comfortCss,
   darkPageCss,
   darkPageLook,
   darkPagesGloballyOn,
@@ -77,10 +79,10 @@ const AUTO_ATTACH = {
 const NEUTRAL: DarkPageLook = { dark: false, repaint: false, rule: null }
 
 /** What the tab preload gets: its stylesheet, whether the page is to be dark
- *  (it says if it stayed light), and whether Chromium repaints it — then it
- *  looks for what Chromium left light. */
-interface PageStyle { css: string; dark: boolean; repaint: boolean }
-const NO_STYLE: PageStyle = { css: '', dark: false, repaint: false }
+ *  (it says if it stayed light), whether Chromium repaints it — then it looks
+ *  for what Chromium left light — and whether the comfort filter is on. */
+interface PageStyle { css: string; dark: boolean; repaint: boolean; filtered: boolean }
+const NO_STYLE: PageStyle = { css: '', dark: false, repaint: false, filtered: false }
 
 const PREFERS_DARK = { name: 'prefers-color-scheme', value: 'dark' }
 
@@ -100,9 +102,15 @@ interface Page {
   /** Tabs: their view's resting colour (null = the view's own); popups:
    *  their window's. */
   setBackground: (color: string | null) => void
-  /** A popup window paints white where the page paints nothing; a tab's
-   *  view is see-through, onto Vimperium's own background. */
+  /** Paints from the start, white for a light page: a popup window. A tab's
+   *  view is see-through, onto Vimperium's own background, until its first
+   *  page draws — white any sooner would flash before a dark site. */
   opaque: boolean
+  /** The tab's first page has drawn: from then on it has a ground, as in any
+   *  browser. Pages count on it: one that paints none was black on black. */
+  drawn: boolean
+  /** By another page, which may write into its about:blank. */
+  opened: boolean
   held: boolean
   /** The look the session was last given, null when it hasn't been. */
   applied: DarkPageLook | null
@@ -239,15 +247,22 @@ function paint(page: Page): void {
   const look = page.held ? page.applied : null
   const color = page.opaque
     ? look?.repaint ? DARK_CANVAS : LIGHT_CANVAS
-    // A tab shows Vimperium's background through: dark already when Vimperium is.
-    : look?.repaint && !appDark ? DARK_CANVAS : null
+    : look?.repaint ? DARK_CANVAS : page.drawn ? LIGHT_CANVAS : null
   if (color === page.background) return
   page.background = color
   try { page.setBackground(color) } catch (err) { log.warn('dark-pages: background failed', String(err)) }
 }
 
+function setDrawn(page: Page): void {
+  const shown = safeUrl(page.wc)
+  // about:blank: a new tab, or a first page's wait for its look.
+  if (page.drawn || !shown || (shown === 'about:blank' && !page.opened)) return
+  page.drawn = true
+  paint(page)
+}
+
 function pageStyle(look: DarkPageLook, url: string): PageStyle {
-  return { css: darkPageCss(config, look, url), dark: look.dark, repaint: look.repaint }
+  return { css: darkPageCss(config, look, url), dark: look.dark, repaint: look.repaint, filtered: look.dark && comfortCss(comfortAt(config, url)) !== '' }
 }
 
 function pushComfort(page: Page): void {
@@ -330,7 +345,7 @@ function commit(next: DarkPagesConfig, why: string, fromSync = false): DarkPages
 }
 
 /** Track a page — a tab's, or a popup a tab opened — for its whole life. */
-export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: string | null) => void; opaque?: boolean; tabId?: string }): void {
+export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: string | null) => void; opaque?: boolean; tabId?: string; opened?: boolean }): void {
   if (wc.isDestroyed() || pages.has(wc.id)) return
   const page: Page = {
     wc,
@@ -339,6 +354,8 @@ export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: s
     ownDark: false,
     setBackground: opts.setBackground,
     opaque: opts.opaque === true,
+    drawn: false,
+    opened: opts.opened === true,
     held: false,
     applied: null,
     url: safeUrl(wc),
@@ -398,6 +415,8 @@ export function trackDarkPages(wc: WebContents, opts: { setBackground: (color: s
     setStillLight(page, false)
     setOwnDark(page, false)
   })
+  // For a page that says nothing itself: no preload in it, or no frame drawn.
+  wc.on('did-stop-loading', () => setDrawn(page))
   // DevTools is a second client of the page's emulation: opening it sets its
   // own emulated media and closing it clears the lot, taking the session's
   // marker with it — the guard then blacks the page out until a reload.
@@ -614,6 +633,11 @@ export function registerDarkPagesIpc(): void {
   ipcMain.on('dark-pages:comfort-css', (event, url: unknown) => {
     const frame = event.senderFrame
     event.returnValue = frame && !frame.parent ? comfortFor(event.sender, String(url ?? '')) : NO_STYLE
+  })
+  ipcMain.on('dark-pages:first-frame', (event) => {
+    const frame = event.senderFrame
+    const page = pages.get(event.sender.id)
+    if (page && frame && !frame.parent) setDrawn(page)
   })
   ipcMain.on('dark-pages:still-light', (event, still: unknown) => {
     const frame = event.senderFrame

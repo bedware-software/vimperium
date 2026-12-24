@@ -36,7 +36,7 @@ All three must be clean before a change is done — a type error is fixed, never
 
 After touching how a tab's DevTools opens (`src/main/page-devtools.ts`) or anything that sends `Emulation.*` to pages (Dark pages): `npx electron scripts/check-devtools-device-mode.mjs` — device mode must still shrink the page, give touch and a mobile User-Agent, and fit the page to its area when DevTools reopen (`--old` must still show the thumbnail).
 
-After touching Dark pages (`src/main/dark-pages.ts`, `src/preload/dark-pages-*.ts`, `src/shared/dark-pages*.ts`), after a build: `npx electron scripts/check-dark-pages.mjs`, `npx electron scripts/check-dark-pages-seafile.mjs` and `npx electron scripts/check-local-files.mjs` (pages from disk; also run it after touching what `webview-stealth.ts` overrides on `window`).
+After touching Dark pages (`src/main/dark-pages.ts`, `src/preload/dark-pages-*.ts`, `src/shared/dark-pages*.ts`), after a build: `npx electron scripts/check-dark-pages.mjs`, `npx electron scripts/check-dark-pages-seafile.mjs`, `npx electron scripts/check-page-ground.mjs` (the page's background, icons and greens; also after touching a tab view's background in `src/main/tab-views.ts`; it films its own window, keep it uncovered) and `npx electron scripts/check-local-files.mjs` (pages from disk; also run it after touching what `webview-stealth.ts` overrides on `window`).
 
 After touching the whole-page screenshot (`src/main/page-screenshot.ts`) or `src/main/tab-debugger.ts`, after a build: `npx electron scripts/check-page-screenshot.mjs`.
 

@@ -133,8 +133,8 @@ interface TabRecord {
    *  restore them when re-activating after hide (width=0 trick). */
   lastBounds: TabBounds
   /** The view's colour where the page paints nothing, outside fullscreen:
-   *  see-through, or dark while Dark pages darkens the page over Vimperium's
-   *  light theme (main/dark-pages.ts). */
+   *  see-through until its first page draws, then white, or dark while Dark
+   *  pages darkens the page (main/dark-pages.ts). */
   restingBackground: string
   /** Counts navigations startTabNavigation began: one that waited finds out
    *  whether a later one took over meanwhile. */
@@ -163,9 +163,9 @@ function dropPageDragRegions(wc: Electron.WebContents): void {
     .catch((err) => log.warn('tab: dropping page drag regions failed', String(err)))
 }
 
-// Tab views are normally transparent so the renderer shows through during
-// load. While a page is in HTML fullscreen we paint the view black as a
-// belt-and-suspenders backdrop behind the edge-to-edge video.
+// A tab's view is transparent until its first page draws, so the renderer
+// shows through instead of a white flash; then dark-pages.ts gives it a ground.
+// In HTML fullscreen it's black behind the edge-to-edge video.
 const TAB_BG_TRANSPARENT = '#00000000'
 const TAB_BG_FULLSCREEN = '#000000'
 const DEFAULT_WINDOW_BG = '#000000'
@@ -1189,6 +1189,7 @@ export function createTab(opts: {
   // Dark pages, set up before the first load so the first paint is dark.
   trackDarkPages(view.webContents, {
     tabId: opts.tabId,
+    opened: !!opened,
     setBackground: (color) => {
       rec.restingBackground = color ?? TAB_BG_TRANSPARENT
       // Fullscreen keeps its black until it ends.

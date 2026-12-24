@@ -19,6 +19,8 @@ import {
   type SampleRequest,
 } from '../shared/dark-pages-fixes'
 
+import { createDarkPagesInk } from './dark-pages-ink'
+
 export type Rgba = [number, number, number, number]
 type BackdropKind = 'dim' | 'invert' | 'before' | 'after'
 type ImageKind = Exclude<BackdropKind, 'invert'>
@@ -37,6 +39,10 @@ const HOLD_TIMEOUT_MS = 8000
 const THUMB = 48
 /** Small images fetched through main at a time. */
 const PHOTO_FETCHES = 6
+/** Long enough for a theme's colour transition. */
+const RECHECK_DELAY_MS = 700
+/** A page may write its body's style on every scroll. */
+const RECHECK_GAP_MS = 4000
 const MAX_CUTOUT_WIDTH = 6
 /** Up to this size (CSS px) an element is badge-like: its ring may match any
  *  colour behind it, not only the nearest. */
@@ -46,10 +52,35 @@ export const OPAQUE_TAGS = new Set(['IMG', 'CANVAS', 'VIDEO', 'IFRAME', 'OBJECT'
 
 export function parseColor(value: string): Rgba | null {
   const m = /^rgba?\(([^)]+)\)$/.exec(value.trim())
-  if (!m) return null
+  if (!m) return paintedColor(value)
   const parts = m[1].split(/[\s,/]+/).filter(Boolean).map(Number)
   if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null
   return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1]
+}
+
+const painted = new Map<string, Rgba | null>()
+let paintCtx: CanvasRenderingContext2D | null = null
+
+/** Colours computed styles keep in their own space: oklch(), color(srgb …). */
+function paintedColor(value: string): Rgba | null {
+  if (!/^(color|lab|lch|oklab|oklch)\(/.test(value)) return null
+  let c = painted.get(value)
+  if (c === undefined) {
+    if (!paintCtx) {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      paintCtx = canvas.getContext('2d', { willReadFrequently: true })
+    }
+    if (!paintCtx) return null
+    paintCtx.clearRect(0, 0, 1, 1)
+    paintCtx.fillStyle = value
+    paintCtx.fillRect(0, 0, 1, 1)
+    const d = paintCtx.getImageData(0, 0, 1, 1).data
+    c = [d[0], d[1], d[2], d[3] / 255]
+    if (painted.size > 500) painted.clear()
+    painted.set(value, c)
+  }
+  return c
 }
 
 function isSmall(el: Element): boolean {
@@ -63,6 +94,8 @@ function sameColor(a: Rgba, b: Rgba): boolean {
 
 export interface DarkPagesFixes {
   setActive(on: boolean): void
+  /** Look at the whole page again: its colours all changed. */
+  recheck(): void
 }
 
 export function createDarkPagesFixes(): DarkPagesFixes {
@@ -70,7 +103,7 @@ export function createDarkPagesFixes(): DarkPagesFixes {
   let observer: MutationObserver | null = null
 
   // ── Cutout borders ──
-  const checked = new WeakSet<Element>()
+  let checked = new WeakSet<Element>()
   let queue: Element[] = []
   let idle: number | null = null
   let behindCache = new WeakMap<Element, Behind[]>()
@@ -96,6 +129,7 @@ export function createDarkPagesFixes(): DarkPagesFixes {
     if (checked.has(el) || !el.isConnected) return
     checked.add(el)
     checkSmallBackground(el)
+    ink.check(el)
     if (el instanceof SVGGeometryElement) {
       if (isCutoutStroke(el)) el.setAttribute(DARK_STROKE_ATTR, '')
       else el.removeAttribute(DARK_STROKE_ATTR)
@@ -358,6 +392,23 @@ export function createDarkPagesFixes(): DarkPagesFixes {
     if (photoSeen.delete(el)) markPhoto(el, null)
   }
 
+  const ink = createDarkPagesInk({ parseColor, groundOf: (el) => colorsBehind(el)[0]?.c ?? null, imageUrl, pixelsOf })
+
+  let recheckTimer: ReturnType<typeof setTimeout> | null = null
+  let lastRecheck = 0
+  function recheck(): void {
+    if (!active || recheckTimer) return
+    recheckTimer = setTimeout(() => {
+      recheckTimer = null
+      if (!active) return
+      lastRecheck = Date.now()
+      checked = new WeakSet()
+      behindCache = new WeakMap()
+      queue = []
+      enqueue(document.documentElement)
+    }, Math.max(RECHECK_DELAY_MS, lastRecheck + RECHECK_GAP_MS - Date.now()))
+  }
+
   let imagesFrame: number | null = null
   /** In a frame callback: an image there already is judged before it paints. */
   function scheduleImages(): void {
@@ -517,6 +568,8 @@ export function createDarkPagesFixes(): DarkPagesFixes {
     for (const r of records) {
       if (r.type === 'attributes') {
         checked.delete(r.target as Element)
+        // A theme switched on the root changes colours all over.
+        if (r.target === document.documentElement || r.target === document.body) recheck()
         enqueue(r.target, false)
       } else {
         for (const n of r.addedNodes) enqueue(n)
@@ -534,14 +587,19 @@ export function createDarkPagesFixes(): DarkPagesFixes {
   }
   // A stylesheet that arrives late may give an element its image.
   const onLoaded = (e: Event): void => {
-    if (e.target instanceof HTMLImageElement) checkImage(e.target)
-    else if (e.target instanceof HTMLLinkElement) {
+    if (e.target instanceof HTMLImageElement) {
+      checkImage(e.target)
+      checked.delete(e.target)
+      enqueue(e.target)
+    } else if (e.target instanceof HTMLLinkElement) {
+      recheck()
       scheduleHold()
       scheduleImages()
     }
   }
 
   return {
+    recheck,
     setActive(on: boolean): void {
       if (on === active) return
       active = on
@@ -561,6 +619,10 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         observer?.disconnect()
         observer = null
         queue = []
+        checked = new WeakSet()
+        if (recheckTimer) clearTimeout(recheckTimer)
+        recheckTimer = null
+        ink.clear()
         if (scanTimer) clearTimeout(scanTimer)
         scanTimer = null
         if (holdFrame !== null) cancelAnimationFrame(holdFrame)

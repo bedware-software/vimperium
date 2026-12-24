@@ -13,6 +13,7 @@
 
 import { PSEUDO_FULLSCREEN_ROOT_ATTR } from './page-markers'
 import { darkFixesCss } from './dark-pages-fixes'
+import { darkInkCss } from './dark-pages-ink'
 
 export type DarkPagesMode = 'off' | 'on' | 'theme'
 export type DarkPagesStyle = 'smart' | 'native'
@@ -271,7 +272,7 @@ export function darkPageCss(config: DarkPagesConfig, look: DarkPageLook, url: st
   if (!look.dark) return ''
   const guard = `@media screen and (not (${SESSION_MARKER.name}: ${SESSION_MARKER.value})) { `
     + `html:not([${PSEUDO_FULLSCREEN_ROOT_ATTR}]), html[${PSEUDO_FULLSCREEN_ROOT_ATTR}] { filter: brightness(0.07) !important; } }`
-  return [comfortCss(comfortAt(config, url)), look.repaint ? darkFixesCss() : '', guard].filter(Boolean).join('\n')
+  return [comfortCss(comfortAt(config, url)), look.repaint ? `${darkFixesCss()}\n${darkInkCss()}` : '', guard].filter(Boolean).join('\n')
 }
 
 /** The site rule that toggles a page: Dark where it's light now, Light where

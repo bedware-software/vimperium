@@ -6,7 +6,7 @@
 // page is dark by its own colours, which Dark pages can't turn off. Top frame only.
 
 import { ipcRenderer, webFrame } from 'electron'
-import { LIGHT_SCHEME_CSS, type SampleRequest } from '../shared/dark-pages-fixes'
+import { BARE_CANVAS_CSS, LIGHT_SCHEME_CSS, type SampleRequest } from '../shared/dark-pages-fixes'
 import { OPAQUE_TAGS, parseColor } from './dark-pages-fixes'
 
 const CHECK_GAP_MS = 200
@@ -23,14 +23,18 @@ const LIGHT = 0.4
 const THEME_ATTRIBUTES = ['class', 'style', 'data-theme', 'data-bs-theme', 'data-color-mode', 'data-mode', 'theme']
 
 export interface DarkPagesTone {
-  setMode(mode: { dark: boolean; repaint: boolean }): void
+  /** `filtered`: the comfort filter is on the page's root. */
+  setMode(mode: { dark: boolean; repaint: boolean; filtered: boolean }): void
 }
 
-export function createDarkPagesTone(): DarkPagesTone {
+/** `onScheme`: the page's scheme was taken over or given back. */
+export function createDarkPagesTone(onScheme: () => void): DarkPagesTone {
   let dark = false
   let repaint = false
   let observer: MutationObserver | null = null
   let schemeKey: string | null = null
+  let filtered = false
+  let canvasKey: string | null = null
   let frame: number | null = null
   let checkTimer: ReturnType<typeof setTimeout> | null = null
   let reportTimer: ReturnType<typeof setTimeout> | null = null
@@ -47,6 +51,23 @@ export function createDarkPagesTone(): DarkPagesTone {
       try { webFrame.removeInsertedCSS(schemeKey) } catch { /* document gone */ }
       schemeKey = null
     }
+    onScheme()
+  }
+
+  function setBareCanvas(on: boolean): void {
+    if (on === (canvasKey !== null)) return
+    // User origin: any background of the page's own wins.
+    if (on) canvasKey = webFrame.insertCSS(BARE_CANVAS_CSS, { cssOrigin: 'user' })
+    else if (canvasKey !== null) {
+      try { webFrame.removeInsertedCSS(canvasKey) } catch { /* document gone */ }
+      canvasKey = null
+    }
+  }
+
+  /** The canvas takes the body's background only while the root has none. */
+  function bodyPaintsCanvas(): boolean {
+    const cs = getComputedStyle(document.body)
+    return cs.backgroundImage !== 'none' || (parseColor(cs.backgroundColor)?.[3] ?? 1) > 0
   }
 
   /** The schemes the page declares; not to be read while ours is over them. */
@@ -104,6 +125,7 @@ export function createDarkPagesTone(): DarkPagesTone {
   function check(): void {
     if (!dark || !document.body || document.hidden) return
     lastCheck = Date.now()
+    setBareCanvas(filtered && !bodyPaintsCanvas())
     if (repaint) {
       const applied = schemeKey !== null
       if (applied || /\b(dark|only)\b/.test(declared())) {
@@ -216,9 +238,11 @@ export function createDarkPagesTone(): DarkPagesTone {
   return {
     setMode(mode): void {
       const was = dark
-      if (mode.dark === dark && mode.repaint === repaint) return
+      if (mode.dark === dark && mode.repaint === repaint && mode.filtered === filtered) return
       dark = mode.dark
       repaint = mode.dark && mode.repaint
+      filtered = mode.dark && mode.filtered
+      if (!filtered) setBareCanvas(false)
       reported = null
       if (!repaint) setLightScheme(false)
       scheduleOwn()

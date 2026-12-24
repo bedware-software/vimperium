@@ -154,7 +154,7 @@ With Settings → Vim → Advanced address editor on, `e` opens this editor inst
 
 ### Dark pages
 
-A built-in dark mode for web pages: Chromium darkens each page as it paints — no white flash, frames included — and a site with a dark theme of its own shows it. `D` switches it for the site. The moon in the address bar (`oD`) sets brightness, contrast, warmth and mono — for all pages, or for this site alone over them — each with its own key; Settings keeps the per-site rules.
+A built-in dark mode for web pages: Chromium darkens each page as it paints — no white flash, frames included — and a site with a dark theme of its own shows it. Logos and icons that would stay black on it are made light, and greens and blues keep their brightness. `D` switches it for the site. The moon in the address bar (`oD`) sets brightness, contrast, warmth and mono — for all pages, or for this site alone over them — each with its own key; Settings keeps the per-site rules.
 
 ### Themes
 
