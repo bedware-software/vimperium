@@ -12,6 +12,9 @@ body{margin:0;font:13px sans-serif;background:#fff;color:#222}
 .wp>b,.wp>.bub{z-index:1}
 .ph::before{content:'';position:absolute;inset:0;background:url(photo.png) center/cover}
 .ph>b{z-index:1}
+.ink img,.ink video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ink>b{pointer-events:none}
+.t{position:absolute;left:20px;top:50px;font-size:20px}
 .wp[style]::before,.ph[style]::before{background-image:var(--late)}
 </style></head><body><div class="grid">
 <!-- data-probe: a point at the top-right of the panel, or the badge's border (data-at=border); data-expect: dark | light -->
@@ -30,6 +33,22 @@ body{margin:0;font:13px sans-serif;background:#fff;color:#222}
 <div class="p"><b>ring: box-shadow #fff</b><div class="av"><div class="badge" data-probe data-at="shadow" data-expect="dark" style="box-shadow:0 0 0 2px #fff">+</div></div></div>
 <div class="p"><b>ring: svg stroke = card</b><svg style="position:absolute;right:30px;bottom:30px" width="50" height="50" viewBox="0 0 50 50" fill="none"><circle cx="22" cy="22" r="18" fill="#cbe6ff"/><rect data-probe data-at="stroke" data-expect="dark" x="28.75" y="28.75" width="22.5" height="22.5" rx="11.25" stroke="white" stroke-width="2.5"/><circle cx="40" cy="40" r="10" fill="#4799e3"/><path data-probe data-at="center" data-expect="light" d="M39 34h2v12h-2zM34 39h12v2h-12z" fill="white"/></svg></div>
 <div class="p"><b>visible border stays</b><div class="av"><div class="badge" data-probe data-at="border" data-expect="light" style="border:2px solid #ccc">+</div></div></div>
+<!-- The ink itself: a block glyph is all text colour. -->
+<div class="p ink"><b>text on a light img</b><img src="light-photo.svg"><span class="t" data-probe data-at="center" data-expect="dark">████</span></div>
+<div class="p ink"><b>img after the text</b><span class="t" data-probe data-at="center" data-expect="dark" style="z-index:1;pointer-events:none">████</span><img src="light-photo.svg"></div>
+<div class="p ink" style="background:url(light-photo.svg) center/cover"><b>text on a light photo</b><span class="t" data-probe data-at="center" data-expect="dark">████</span></div>
+<div class="p ink"><b>text on a video</b><video poster="light-photo.svg"></video><span class="t" data-probe data-at="center" data-expect="dark">████</span></div>
+<div class="p ink" style="background:#c8c8c8"><b>text on a grey card</b><span class="t" data-probe data-at="center" data-expect="dark">████</span></div>
+<div class="p ink" style="background:linear-gradient(90deg,#aaa,#ccc)"><b>on a grey gradient</b><span class="t" data-probe data-at="center" data-expect="dark">████</span></div>
+<div class="p ink"><b>icon on a light img</b><img src="light-photo.svg"><svg data-probe data-at="center" data-expect="dark" style="position:absolute;left:20px;top:50px" width="24" height="24"><path d="M0 0h24v24H0z" fill="#222"/></svg></div>
+<div class="p ink"><b>link on a light img</b><img src="light-photo.svg"><a href="#" class="t" data-probe data-at="center" data-expect="dark" style="color:#0040a0">████</a></div>
+<div class="p ink"><b>text on its dark part</b><img src="light-photo.svg"><span class="t" data-probe data-at="center" data-expect="light" style="left:102px;top:100px;color:#111">████</span></div>
+<div class="p ink"><b>white chip on an img</b><img src="light-photo.svg"><div style="position:absolute;left:10px;top:40px;background:#fff;width:120px;height:50px"></div><div style="position:absolute;inset:0"><div style="position:absolute;left:10px;top:40px;background:#fff;width:120px;height:50px"><span data-probe data-at="center" data-expect="light" style="font-size:20px">████</span></div></div></div>
+<div class="p ink"><b>white fade over an img</b><img src="light-photo.svg"><div style="position:absolute;inset:0;background:linear-gradient(#fffffff0,#fffffff0)"></div><span class="t" data-probe data-at="center" data-expect="light">████</span></div>
+<div class="p ink"><b>see-through img</b><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='280' height='170'><circle cx='240' cy='140' r='20' fill='%23eee'/></svg>"><span class="t" data-probe data-at="center" data-expect="light">████</span></div>
+<div class="p ink" style="background:url(tile.png)"><b>text on a wallpaper</b><span class="t" data-probe data-at="center" data-expect="light">████</span></div>
+<div class="p ink"><b>hidden slide on top</b><img src="light-photo.svg" style="opacity:0"><span class="t" data-probe data-at="center" data-expect="light">████</span></div>
+<div class="p ink" style="background:linear-gradient(#fff,#e8e8f0)"><b>text on a pastel fade</b><span class="t" data-probe data-at="center" data-expect="light">████</span></div>
 </div>
 <script>
 let c=document.getElementById('cv').getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,280,170);c.fillStyle='#e4e8ec';for(let i=0;i<40;i++)c.fillRect(i*37%280,i*53%170,4,4)

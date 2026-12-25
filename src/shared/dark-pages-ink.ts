@@ -17,6 +17,9 @@ export const DARK_MASK_ATTR = 'data-vimperium-dark-mask'
 export const DARK_MASK_COLOR_ATTR = 'data-vimperium-dark-mask-color'
 /** A dark logo in a picture, see-through around. */
 export const DARK_LOGO_ATTR = 'data-vimperium-dark-logo'
+/** Text or a small icon over something Chromium leaves light: opted out of
+ *  darkening, so it keeps the page's own colour. */
+export const DARK_KEEP_ATTR = 'data-vimperium-dark-keep'
 
 /** Past this, a shape or a picture is an illustration, not ink. */
 export const INK_MAX_WIDTH = 400
@@ -30,6 +33,9 @@ export function darkInkCss(): string {
     `[${DARK_LINE_ATTR}] { stroke: attr(${DARK_LINE_ATTR} type(<color>)) !important; }`,
     // Out of darkening: a light background would be darkened.
     `[${DARK_MASK_ATTR}="self"], [${DARK_MASK_ATTR}="before"]::before, [${DARK_MASK_ATTR}="after"]::after { color-scheme: only light !important; background-color: ${color} !important; }`,
+    `[${DARK_KEEP_ATTR}] { color-scheme: only light !important; }`,
+    // What's inside is judged by itself. An svg's shapes go with it.
+    `:where([${DARK_KEEP_ATTR}]:not(svg) > *) { color-scheme: light; }`,
     `[${DARK_LOGO_ATTR}] { filter: invert(0.93) hue-rotate(180deg) !important; }`,
   ].join('\n')
 }
@@ -62,6 +68,23 @@ export function isDarkInk(c: InkColor): boolean {
  *  backgrounds brighter than 205 and leaves the rest. */
 export function isDarkGround(c: InkColor): boolean {
   return brightness(c) > 205 || lightness(c) < 30
+}
+
+/** Ink Chromium makes lighter than the page has it; it darkens one past L* 55,
+ *  which only helps on a light ground. */
+export function isFlipped(c: InkColor): boolean {
+  return brightness(c) < 150 && lightness(c) < 55
+}
+
+/** A background's colour as Chromium draws it; how dark exactly doesn't matter here. */
+export function drawnGround(c: InkColor): InkColor {
+  return brightness(c) > 205 ? [18, 18, 18, c[3]] : c
+}
+
+/** Whether the page's own dark ink is read better on a ground, as drawn, than
+ *  the lightened one: L* and 110 - L* are equally far from 55. */
+export function isLightGround(colors: InkColor[]): boolean {
+  return colors.filter((c) => lightness(c) > 55).length > colors.length / 2
 }
 
 /** The colour, its hue kept, made light enough to have this brightness. */

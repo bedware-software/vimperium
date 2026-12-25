@@ -41,12 +41,12 @@ ipcMain.handle('dark-pages:sample', async (e, req) => {
   return img.isEmpty() ? null : sampleLightness(img.toBitmap(), size.width, size.height, req)
 })
 
-async function open(url, fixes) {
+async function open(url, fixes, height = 800) {
   fixesOn = fixes
   const win = new BrowserWindow({
     show: false,
     width: 1200,
-    height: 800,
+    height,
     webPreferences: { offscreen: true, preload, contextIsolation: true, sandbox: true },
   })
   const wc = win.webContents
@@ -84,7 +84,7 @@ app.whenReady().then(async () => {
   } else {
     const page = pathToFileURL(join(root, 'scripts/dark-pages/cases.html')).href
     for (const fixes of [false, true]) {
-      const win = await open(page, fixes)
+      const win = await open(page, fixes, 1560)
       const img = await win.webContents.capturePage()
       if (process.env.SAVE) writeFileSync(join(process.env.SAVE, `cases-${fixes ? 'after' : 'before'}.png`), img.toPNG())
       const probes = await win.webContents.executeJavaScript(`[...document.querySelectorAll('[data-probe]')].map((e) => {

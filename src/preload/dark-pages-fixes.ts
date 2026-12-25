@@ -19,6 +19,7 @@ import {
   type SampleRequest,
 } from '../shared/dark-pages-fixes'
 
+import { createDarkPagesGround, type Picture } from './dark-pages-ground'
 import { createDarkPagesInk } from './dark-pages-ink'
 
 export type Rgba = [number, number, number, number]
@@ -43,6 +44,8 @@ const PHOTO_FETCHES = 6
 const RECHECK_DELAY_MS = 700
 /** A page may write its body's style on every scroll. */
 const RECHECK_GAP_MS = 4000
+/** What may put another picture under a text without a mutation. */
+const GROUND_EVENTS = ['scroll', 'transitionend', 'loadeddata'] as const
 const MAX_CUTOUT_WIDTH = 6
 /** Up to this size (CSS px) an element is badge-like: its ring may match any
  *  colour behind it, not only the nearest. */
@@ -248,8 +251,8 @@ export function createDarkPagesFixes(): DarkPagesFixes {
     return null
   }
 
-  /** An image's pixels, THUMB px square; null when its file couldn't be had. */
-  async function pixelsOf(url: string): Promise<Uint8ClampedArray | null> {
+  /** An image, its pixels THUMB px square; null when its file couldn't be had. */
+  async function pictureOf(url: string): Promise<Picture | null> {
     let src = url
     let blobUrl: string | null = null
     if (!url.startsWith('data:')) {
@@ -263,7 +266,7 @@ export function createDarkPagesFixes(): DarkPagesFixes {
       const img = new Image()
       img.src = src
       await img.decode()
-      return drawnPixels(img)
+      return drawnPicture(img)
     } catch {
       return null
     } finally {
@@ -271,8 +274,19 @@ export function createDarkPagesFixes(): DarkPagesFixes {
     }
   }
 
+  async function pixelsOf(url: string): Promise<Uint8ClampedArray | null> {
+    return (await pictureOf(url))?.pixels ?? null
+  }
+
+  function drawnPicture(source: HTMLImageElement | HTMLVideoElement): Picture | null {
+    const pixels = drawnPixels(source)
+    const [width, height] = source instanceof HTMLVideoElement
+      ? [source.videoWidth, source.videoHeight] : [source.naturalWidth, source.naturalHeight]
+    return pixels && { pixels, side: THUMB, width: width || THUMB, height: height || THUMB }
+  }
+
   /** Throws for an image from another origin. */
-  function drawnPixels(img: HTMLImageElement): Uint8ClampedArray | null {
+  function drawnPixels(img: HTMLImageElement | HTMLVideoElement): Uint8ClampedArray | null {
     const canvas = document.createElement('canvas')
     canvas.width = THUMB
     canvas.height = THUMB
@@ -295,23 +309,28 @@ export function createDarkPagesFixes(): DarkPagesFixes {
   const photoVerdicts = new Map<string, Promise<boolean | null>>()
   /** The address an element's image was judged by. */
   const photoSeen = new WeakMap<Element, string>()
-  const photoQueue: Array<() => void> = []
-  let photoFetches = 0
+  const fetchQueue: Array<() => void> = []
+  let fetches = 0
+
+  /** At most PHOTO_FETCHES at a time. */
+  async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    if (fetches >= PHOTO_FETCHES) await new Promise<void>((resolve) => fetchQueue.push(resolve))
+    fetches++
+    try {
+      return await work()
+    } finally {
+      fetches--
+      fetchQueue.shift()?.()
+    }
+  }
 
   function photoVerdict(url: string): Promise<boolean | null> {
     let verdict = photoVerdicts.get(url)
     if (!verdict) {
-      verdict = (async () => {
-        if (photoFetches >= PHOTO_FETCHES) await new Promise<void>((resolve) => photoQueue.push(resolve))
-        photoFetches++
-        try {
-          const pixels = await pixelsOf(url)
-          return pixels && isPhoto(pixels, THUMB)
-        } finally {
-          photoFetches--
-          photoQueue.shift()?.()
-        }
-      })().catch(() => null)
+      verdict = inTurn(async () => {
+        const pixels = await pixelsOf(url)
+        return pixels && isPhoto(pixels, THUMB)
+      }).catch(() => null)
       photoVerdicts.set(url, verdict)
       void verdict.then((v) => { if (v === null) photoVerdicts.delete(url) })
     }
@@ -392,7 +411,17 @@ export function createDarkPagesFixes(): DarkPagesFixes {
     if (photoSeen.delete(el)) markPhoto(el, null)
   }
 
-  const ink = createDarkPagesInk({ parseColor, groundOf: (el) => colorsBehind(el)[0]?.c ?? null, imageUrl, pixelsOf })
+  const ground = createDarkPagesGround({
+    parseColor,
+    imageUrl,
+    pictureOf: (url) => inTurn(() => pictureOf(url)),
+    drawnPicture,
+    onChange: (el) => {
+      if (el instanceof SVGElement) for (const shape of el.querySelectorAll('*')) ink.check(shape)
+      else ink.check(el)
+    },
+  })
+  const ink = createDarkPagesInk({ parseColor, groundOf: (el) => colorsBehind(el)[0]?.c ?? null, imageUrl, pixelsOf, ground })
 
   let recheckTimer: ReturnType<typeof setTimeout> | null = null
   let lastRecheck = 0
@@ -447,6 +476,7 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         backdrops.set(el, light === false ? BACKDROP_TRIES : 0)
         if (light === null) scheduleScan()
       }
+      ground.schedule()
     })
   }
 
@@ -552,6 +582,7 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         if (isLightBackdrop(samples.slice(s.from, s.to) as number[], s.kind !== 'invert')) {
           backdrops.set(s.el, s.kind)
           s.el.setAttribute(DARK_BACKDROP_ATTR, s.kind)
+          ground.schedule()
         } else {
           const tries = backdrops.get(s.el)
           backdrops.set(s.el, (typeof tries === 'number' ? tries : 0) + 1)
@@ -578,16 +609,19 @@ export function createDarkPagesFixes(): DarkPagesFixes {
     scheduleHold()
     scheduleImages()
     scheduleScan()
+    ground.schedule()
   }
 
   const onWake = (): void => {
     scheduleHold()
     scheduleImages()
     scheduleScan(300)
+    ground.schedule()
   }
   // A stylesheet that arrives late may give an element its image.
   const onLoaded = (e: Event): void => {
     if (e.target instanceof HTMLImageElement) {
+      ground.schedule()
       checkImage(e.target)
       checked.delete(e.target)
       enqueue(e.target)
@@ -612,6 +646,7 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         addEventListener('scroll', scheduleHold, { capture: true, passive: true })
         document.addEventListener('load', onLoaded, true)
         document.addEventListener('visibilitychange', onWake)
+        for (const type of GROUND_EVENTS) document.addEventListener(type, ground.schedule, { capture: true, passive: true })
         scheduleHold()
         scheduleImages()
         scheduleScan()
@@ -634,6 +669,8 @@ export function createDarkPagesFixes(): DarkPagesFixes {
         removeEventListener('scroll', scheduleHold, { capture: true })
         document.removeEventListener('load', onLoaded, true)
         document.removeEventListener('visibilitychange', onWake)
+        for (const type of GROUND_EVENTS) document.removeEventListener(type, ground.schedule, { capture: true })
+        ground.clear()
       }
     },
   }

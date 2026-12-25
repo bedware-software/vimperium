@@ -4,6 +4,7 @@
 
 import {
   DARK_FILL_ATTR,
+  DARK_KEEP_ATTR,
   DARK_LINE_ATTR,
   DARK_LOGO_ATTR,
   DARK_MASK_ATTR,
@@ -17,10 +18,12 @@ import {
   isDarkInk,
   isDarkLogo,
   isDulled,
+  isFlipped,
   lightInk,
   vividInk,
   type InkColor,
 } from '../shared/dark-pages-ink'
+import type { DarkPagesGround } from './dark-pages-ground'
 import { BACKDROP_MIN_HEIGHT, BACKDROP_MIN_WIDTH, ICON_MAX } from '../shared/dark-pages-fixes'
 
 /** An svg with more shapes is an illustration or a chart. */
@@ -33,6 +36,7 @@ interface Tools {
   groundOf(el: Element | null): InkColor | null
   imageUrl(background: string): string | null
   pixelsOf(url: string): Promise<Uint8ClampedArray | null>
+  ground: DarkPagesGround
 }
 
 export interface DarkPagesInk {
@@ -40,7 +44,7 @@ export interface DarkPagesInk {
   clear(): void
 }
 
-export function createDarkPagesInk({ parseColor, groundOf, imageUrl, pixelsOf }: Tools): DarkPagesInk {
+export function createDarkPagesInk({ parseColor, groundOf, imageUrl, pixelsOf, ground: grounds }: Tools): DarkPagesInk {
   const logos = new Map<string, Promise<boolean>>()
   const logoSeen = new WeakMap<Element, string>()
 
@@ -63,6 +67,22 @@ export function createDarkPagesInk({ parseColor, groundOf, imageUrl, pixelsOf }:
     return false
   }
 
+  function hasText(el: Element): boolean {
+    for (const n of el.childNodes) if (n.nodeType === Node.TEXT_NODE && n.nodeValue?.trim()) return true
+    return false
+  }
+
+  /** An icon Chromium lightens any part of. */
+  function isDarkIcon(svg: SVGSVGElement): boolean {
+    const box = svg.getBoundingClientRect()
+    if (!box.width || box.width > ICON_MAX || box.height > ICON_MAX) return false
+    const shapes = [...svg.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line, use')]
+    return shapes.length <= MAX_SHAPES && shapes.some((shape) => {
+      const { fill, line } = paintsOf(shape)
+      return (fill && isFlipped(fill)) || (line && isFlipped(line))
+    })
+  }
+
   function checkText(el: Element): void {
     const had = el.getAttribute(DARK_TEXT_ATTR)
     const read = (): InkColor | null => parseColor(getComputedStyle(el).color)
@@ -74,8 +94,10 @@ export function createDarkPagesInk({ parseColor, groundOf, imageUrl, pixelsOf }:
       el.setAttribute(DARK_TEXT_ATTR, had)
       return
     }
-    if (!c || c[3] < 0.05 || !isDulled(c)) return
-    const ground = groundOf(el)
+    const ink = !!c && c[3] >= 0.05 && isFlipped(c) && hasText(el)
+    const ground = ink || (c && isDulled(c)) ? groundOf(el) : null
+    grounds.setInk(el, ink, ground)
+    if (!c || c[3] < 0.05 || !isDulled(c) || el.hasAttribute(DARK_KEEP_ATTR)) return
     if (ground && isDarkGround(ground)) mark(el, DARK_TEXT_ATTR, vividInk(c))
   }
 
@@ -187,18 +209,25 @@ export function createDarkPagesInk({ parseColor, groundOf, imageUrl, pixelsOf }:
 
   return {
     check(el): void {
+      const kept = el.hasAttribute(DARK_KEEP_ATTR)
+      // Our own opting out isn't the page's.
+      if (kept) el.removeAttribute(DARK_KEEP_ATTR)
+      const scheme = getComputedStyle(el).colorScheme
+      if (kept) el.setAttribute(DARK_KEEP_ATTR, '')
       // Chromium leaves these to the page: its own dark theme, or opted out.
       // A <meta> is the root's scheme without showing in its style.
-      const scheme = getComputedStyle(el).colorScheme
       const declared = scheme === 'normal'
         ? document.querySelector<HTMLMetaElement>('meta[name="color-scheme" i]')?.content ?? '' : scheme
       if (/\b(dark|only)\b/i.test(declared) && !el.hasAttribute(DARK_MASK_ATTR)) {
         for (const attr of INK_ATTRS) el.removeAttribute(attr)
         logoSeen.delete(el)
+        grounds.setInk(el, false, null)
         return
       }
       if (el instanceof SVGGeometryElement) checkShape(el)
+      else if (el instanceof SVGSVGElement && !el.ownerSVGElement) grounds.setInk(el, isDarkIcon(el), groundOf(el))
       else if (el instanceof HTMLElement) {
+        grounds.note(el)
         checkText(el)
         checkMask(el)
         checkLogo(el)
